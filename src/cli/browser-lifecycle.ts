@@ -92,6 +92,43 @@ export async function closeTrackedContexts(
   }
 }
 
+/** Browser storage as `context.storageState({ indexedDB: true })` returns it. */
+export type FlowBaselineState = Awaited<ReturnType<BrowserContext['storageState']>>;
+
+export interface FlowStarterOptions {
+  lifecycle: BrowserLifecycle;
+  /** The browser's storage right after the run's setup (login or a supplied session) — nothing a flow added. */
+  baseline: FlowBaselineState;
+  logger: Logger;
+}
+
+/**
+ * Returns the function that opens the page each flow after the first starts on. It is a fresh context seeded
+ * only from the baseline, so a flow never inherits what an earlier one left behind: storage, extra tabs,
+ * armed network handlers, a changed viewport or offline mode. The page is prepared but not yet navigated,
+ * and the previous context (with all its tabs) is closed once the new one is ready, so a trace segment
+ * is saved before its context goes away.
+ */
+export function createFlowStarter(options: FlowStarterOptions): (previousPage: Page) => Promise<Page> {
+  const { lifecycle, baseline, logger } = options;
+  return async (previousPage) => {
+    const previousContext = previousPage.context();
+    const browser = previousContext.browser();
+    if (!browser) throw new Error('Cannot start the next flow: the previous page has no browser.');
+    const context = await lifecycle.createContext(browser, baseline);
+    try {
+      await lifecycle.prepareContext(context);
+      const page = await lifecycle.createPage(context);
+      await lifecycle.preparePage(page);
+      await closeContextWithTimeout(previousContext, logger, 'starting the next flow');
+      return page;
+    } catch (error) {
+      await context.close().catch(() => undefined);
+      throw error;
+    }
+  };
+}
+
 /** Maps the configured engine name to the Playwright BrowserType that launches it. */
 export function resolveBrowserType(engine: BrowserEngine): BrowserType {
   switch (engine) {
@@ -114,8 +151,30 @@ export function deviceContextOptions(persona?: Persona): Record<string, unknown>
   return contextOptions;
 }
 
+/**
+ * Every browser a run launches, so the run can close all of them when it ends. A browser started by
+ * `reopenBrowser` is handed to the caller only inside the new page, and a step that fails afterwards loses that
+ * reference; the record here does not depend on it.
+ */
+export class BrowserTracker {
+  private readonly launched = new Set<Browser>();
+
+  track(browser: Browser): Browser {
+    this.launched.add(browser);
+    browser.once('disconnected', () => this.launched.delete(browser));
+    return browser;
+  }
+
+  /** Closes every launched browser that is still running. Safe to call more than once. */
+  async closeAll(logger: Logger): Promise<void> {
+    await Promise.all([...this.launched].map((browser) => closeBrowserWithTimeout(browser, logger, 'run cleanup')));
+  }
+}
+
 export interface BrowserLifecycleOptions {
   browserEngine: BrowserEngine;
+  /** Records each launch; the run closes whatever is still running when it ends. */
+  browsers: BrowserTracker;
   storageStatePath?: string;
   persona?: Persona;
   prepareContext?: (context: BrowserContext) => Promise<void>;
@@ -131,7 +190,11 @@ export function createBrowserLifecycle(options: BrowserLifecycleOptions): Browse
   const browserType = resolveBrowserType(options.browserEngine);
   const contextOptions = deviceContextOptions(options.persona);
   return {
-    launchBrowser: () => browserType.launch(),
+    // Playwright's own handlers would close the browser and end the process the moment a signal arrives (exit code
+    // 130 for SIGINT, 0 for SIGTERM), before the run could stop its work, write its report and exit with a code of
+    // its own. The signals are handled by `withProcessCancellation`, which closes the browsers itself.
+    launchBrowser: async () =>
+      options.browsers.track(await browserType.launch({ handleSIGINT: false, handleSIGTERM: false })),
     createContext: (browser, storageState) =>
       browser.newContext({
         ...contextOptions,

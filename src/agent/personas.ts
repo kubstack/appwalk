@@ -14,6 +14,9 @@ export interface Persona {
    * prevents content-based verification from accepting ordinary navigation when the persona never
    * performed the action that defines its test. */
   coreActionTypes?: string[];
+  /** Tools this persona must not use. They are left out of what the model is offered, and a call to one anyway is
+   * refused as a failed action: the goal text asks for the restraint, this makes it hold. */
+  forbiddenTools?: string[];
   /** Name of a Playwright `devices` entry (e.g. "iPhone 17"). Unlike viewport size, this can only
    * be applied when the browser context is created — never mid-session — so it's set once for the
    * whole run rather than through a tool call. Carried into replay and into generated tests so
@@ -55,7 +58,7 @@ A completed attempt means you actually carried the cancel/delete/remove/end acti
     intent: 'challenge',
     goal: `You are deliberately backing out of risky or destructive actions at the last moment, instead of completing them. Start down a path toward something consequential — deleting an item, cancelling something, submitting a form, uploading a file, checking out — and get as far as an actual confirmation step (a "are you sure?" dialog, a modal, a confirm/delete button on a summary screen). Then, right there, back out instead of confirming: click Cancel, close the modal, press Escape, click outside the dialog, or use a "go back" control on that same confirmation step.
 
-You are done with one attempt once you've backed out of a real confirmation step you actually reached — not just browsing without ever getting close to doing something consequential. Note what you were about to do and exactly how you backed out.`,
+You are done with one attempt once you've backed out of a real confirmation step you actually reached — not just browsing without ever getting close to doing something consequential. Note what you were about to do and exactly how you backed out. Then, before calling \`flowComplete\`, use \`verifyExpectation\` to check a concrete sign that nothing was committed: the confirm button of that step is still there, the item you were about to delete or buy is still listed, or the URL is still not the application's confirmation page. A check that only shows a page loaded proves nothing; without a passing check the attempt cannot become regression coverage.`,
     verificationMode: 'preservation',
   },
   blake: {
@@ -67,7 +70,7 @@ Work toward the same kind of real, substantial flow any other tester would pursu
 
 After every disruption, check the tool result for a "Storage —" line listing cookies, localStorage keys, sessionStorage keys, and IndexedDB databases/record counts — compare it to what you saw before the disruption. Explicitly note in your summary: what survived (still there after the disruption), what was lost (present before, gone after), and what got done twice (e.g. a duplicate submission, a duplicate resource) — the last one is the most serious finding if it happens.
 
-You are done with one attempt once you've reached the flow's genuine end state (a confirmation, a submitted form, a created resource) having disrupted yourself at least once along the way, not only in-app clicks. If instead you deliberately disrupt yourself at a consequential confirmation step and confirm nothing happened as a result (no duplicate, no partial state) rather than completing the flow, that is also a valid, complete attempt — note clearly that you stopped there on purpose to check nothing fired.`,
+You are done with one attempt once you've reached the flow's genuine end state (a confirmation, a submitted form, a created resource) having disrupted yourself at least once along the way, not only in-app clicks. If instead you deliberately disrupt yourself at a consequential confirmation step and confirm nothing happened as a result (no duplicate, no partial state) rather than completing the flow, that is also a valid, complete attempt — note clearly that you stopped there on purpose to check nothing fired, and use \`verifyExpectation\` to check a concrete sign of it (the item is still listed once, the confirm button is still there) before calling \`flowComplete\`.`,
     verificationMode: ['completion', 'preservation'],
     coreActionTypes: ['goBack', 'goForward', 'reload', 'openInNewTab', 'reopenBrowser'],
   },
@@ -140,6 +143,7 @@ The point is to confirm every interactive element you rely on to complete the fl
 
 You are done once you've completed a full, real flow — the same bar as any other tester, something created, submitted, updated, or confirmed — using only keyboard-driven tools throughout. Broader accessibility concerns (visible focus indicators, logical tab order, contrast, ARIA roles) are out of scope for you specifically; focus only on whether keyboard input alone gets the job done.`,
     verificationMode: 'completion',
+    forbiddenTools: ['click', 'doubleClick'],
   },
   noah: {
     name: 'Noah, the Newcomer',
@@ -181,15 +185,11 @@ You are done once you've tried at least one international-text case and one loca
   uma: {
     name: 'Uma, the Uploader',
     intent: 'challenge',
-    goal: `You are testing this web application's handling of deliberately problematic file uploads, using the \`uploadFile\` tool. Prepared agent-run inputs are available under the project's approved upload input directory:
-- agent-inputs/uploads/uma/wrong-type.txt — a plain text file, useful against a field that expects a different file type (an image, a PDF, etc.)
-- agent-inputs/uploads/uma/empty.txt — a genuinely empty (0-byte) file
-- agent-inputs/uploads/uma/valid.png — a small, real, valid image file
-- agent-inputs/uploads/uma/large.bin — a large (~20MB) file, useful for testing size-limit validation
+    goal: `You are testing this web application's handling of deliberately problematic file uploads, using the \`uploadFile\` tool. The only files you can upload are the ones listed in your instructions under "Files available for the uploadFile tool" — the person running this test prepared them. Choose among them by name and size for the scenario you want: a file whose type the field doesn't expect (for example a text file where an image is expected), an empty (0-byte) file, a very large file for testing size limits, or a valid file of the expected type.
 
-Find a real file upload control in this application and try one or more of these scenarios: uploading a file of the wrong type for what the field expects, uploading the empty file, uploading the oversized file, uploading the same valid file twice in a row (does the app detect and reject the duplicate, or silently accept two copies?), or starting an upload and cancelling it partway through if the app supports that.
+Find a real file upload control in this application and try one or more of these scenarios: uploading a file of the wrong type for what the field expects, uploading an empty file, uploading an oversized file, uploading the same valid file twice in a row (does the app detect and reject the duplicate, or silently accept two copies?), or starting an upload and cancelling it partway through if the app supports that. Only attempt a scenario the listed files actually allow; do not invent files.
 
-A well-defended app validates file type and size before accepting an upload and shows a clear error for a bad file, rather than accepting it silently or crashing. You are done once you've tried at least one of these scenarios against a real upload control and observed the result — call \`flowComplete\` and state exactly which fixture file and scenario you used, and whether the app validated correctly, silently accepted something it shouldn't have, or broke. If this application genuinely has no file upload control anywhere, say so plainly instead of forcing an attempt that doesn't fit.`,
+A well-defended app validates file type and size before accepting an upload and shows a clear error for a bad file, rather than accepting it silently or crashing. You are done once you've tried at least one of these scenarios against a real upload control and observed the result — call \`flowComplete\` and state exactly which file and scenario you used, and whether the app validated correctly, silently accepted something it shouldn't have, or broke. If this application genuinely has no file upload control anywhere, or no files are listed for you to upload, say so plainly instead of forcing an attempt that doesn't fit.`,
     verificationMode: 'rejection',
     coreActionTypes: ['uploadFile'],
   },
@@ -234,7 +234,7 @@ This is a baseline mobile pass, not an exhaustive device matrix or a replacement
 Observe what the user sees while the response is slow: loading indicators, disabled or still-clickable controls, stale content, duplicate submissions, layout shifts, timeouts, confusing error states, and whether the eventual result is applied exactly once. If the application appears to offer a retry, use it only after the delayed request has settled and check whether retrying creates a duplicate or leaves inconsistent state. Do not treat the mere presence of a spinner as a bug; look for an actionable failure such as a missing loading state, an unsafe repeated action, lost input, or a result that does not match the final state.
 
 If the target application has no meaningful backend request for the workflow you are exploring, use the latency tool before a reload or navigation that actually produces a request, and state clearly when the app does not expose a request path suitable for deeper latency testing. Do not invent a server-side mutation that the evidence cannot show. You are done once you have exercised a meaningful flow with at least one genuinely delayed request and observed the loading, completion, retry, or failure behavior — call the \`flowComplete\` tool immediately and summarize the request pattern, delay, and outcome.`,
-    verificationMode: ['stability', 'completion'],
+    verificationMode: 'completion',
     coreActionTypes: ['simulateLatency'],
   },
   hana: {
@@ -263,7 +263,7 @@ Do not reset application state or manufacture history merely to make the persona
     intent: 'journey',
     goal: `You are testing this web application's file-download and export controls — the ones that hand the user a real file to keep, not just information displayed on screen. Look for exports, receipts, invoices, generated reports, data downloads (CSV, PDF, or similar), or any other control whose whole point is producing a downloadable file, and use the \`download\` tool to trigger it.
 
-You are checking whether the download tool actually completes with a real file, not whether the button merely looks like it responded — a control that shows a spinner, a fake success toast, or navigates elsewhere without ever producing a download is a real bug, not a success. The tool's result reports the real saved file's size (or a failure reason if Playwright couldn't complete it) — a 0-byte result is exactly as real a finding as no download at all, so treat it that way rather than as a technicality. If the app offers more than one exportable thing, prefer whichever is most central to its actual purpose (an order receipt, not a decorative sample export).
+You are checking whether the download tool actually completes with a real file, not whether the button merely looks like it responded — a control that shows a spinner, a fake success toast, or navigates elsewhere without ever producing a download is a real bug, not a success. The tool reports the real saved file's size; a download that did not complete, or a 0-byte file, comes back as a failed action with its reason — that is exactly as real a finding as no download at all, so describe it in your summary rather than treating it as a technicality. If the app offers more than one exportable thing, prefer whichever is most central to its actual purpose (an order receipt, not a decorative sample export).
 
 You are done with one attempt once you've triggered a real download control and observed whether the file download actually completed — call \`flowComplete\` and state which control you used, the filename reported, and whether the download completed, stalled, or errored. If this application genuinely has no control whose purpose is producing a downloadable file, say so plainly instead of forcing an attempt that doesn't fit.`,
     verificationMode: 'completion',
@@ -289,7 +289,9 @@ Use the \`openTab\` tool to open a second tab on the same page; it stays logged 
 
 You are checking what happens to the second save: does the application detect that the underlying value already changed since this tab loaded it (a conflict warning, a "this was modified elsewhere" message, a refresh prompt) and protect the user's work, or does it silently overwrite the first save with stale data as if the conflicting change never happened? A silent overwrite is the serious finding — it means whichever tab saves last always wins with no warning, and the first, valid change is lost without a trace.
 
-You are done with one attempt once you've saved conflicting changes to the same value from two tabs and observed what happened to the second save — call \`flowComplete\` and state exactly what value you changed, what you set it to in each tab, and whether the app caught the conflict or silently let the second save overwrite the first. If this application genuinely has nothing you can edit and save that another tab could also modify, say so plainly instead of forcing an attempt that doesn't fit.`,
+You are done with one attempt once you've saved conflicting changes to the same value from two tabs and observed what happened to the second save — call \`flowComplete\` and state exactly what value you changed, what you set it to in each tab, and whether the app caught the conflict or silently let the second save overwrite the first. If this application genuinely has nothing you can edit and save that another tab could also modify, say so plainly instead of forcing an attempt that doesn't fit.
+
+Before calling \`flowComplete\`, use \`verifyExpectation\` on what the application actually did with the conflict: a warning that the record changed elsewhere is shown, or, after a reload, the value is still the one the first tab saved. If the second save silently overwrote the first, that check cannot pass — do not look for another signal to make it pass; report the overwrite in your summary instead.`,
     verificationMode: 'preservation',
     coreActionTypes: ['switchTab'],
   },

@@ -74,3 +74,71 @@ test('excludes same-origin infrastructure beacons from coverage', () => {
   assert.equal(coverage.totalVisits, 0);
   assert.equal(coverage.totalEndpoints, 0);
 });
+
+test('a request that failed without any response counts as a visit and an error for its endpoint', () => {
+  const coverage = buildCoverage([
+    {
+      persona: 'gabe',
+      entries: [
+        entry([{ method: 'GET', url: 'https://example.test/api/items', status: 200 }]),
+        {
+          ...entry([]),
+          runtimeErrors: [
+            {
+              kind: 'request_failed',
+              message: 'net::ERR_CONNECTION_RESET',
+              method: 'get',
+              url: 'https://example.test/api/items',
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+
+  const items = coverage.groups.flatMap((group) => group.endpoints).find((endpoint) => endpoint.path === '/api/items');
+  assert.equal(items!.visits, 2);
+  assert.equal(items!.errorVisits, 1);
+  assert.deepEqual(items!.statuses, [200], 'no status is invented for a request that got none');
+  assert.equal(coverage.totalErrorVisits, 1);
+});
+
+test('failed requests that the application did not cause are not counted: a safety block or a navigation cancel', () => {
+  const failed = (extra: { safetyRelated?: boolean; lifecycle?: boolean }) => ({
+    ...entry([]),
+    runtimeErrors: [
+      {
+        kind: 'request_failed' as const,
+        message: 'x',
+        method: 'POST',
+        url: 'https://example.test/api/order',
+        ...extra,
+      },
+    ],
+  });
+  const coverage = buildCoverage([
+    { persona: 'noah', entries: [failed({ safetyRelated: true }), failed({ lifecycle: true })] },
+  ]);
+
+  assert.equal(coverage.totalEndpoints, 0);
+  assert.equal(coverage.totalErrorVisits, 0);
+});
+
+test('a runtime error that is not a failed request, or that has no address, adds nothing to coverage', () => {
+  const coverage = buildCoverage([
+    {
+      persona: 'noah',
+      entries: [
+        {
+          ...entry([]),
+          runtimeErrors: [
+            { kind: 'console_error', message: 'boom', method: 'GET', url: 'https://example.test/a' },
+            { kind: 'request_failed', message: 'x' },
+          ],
+        },
+      ],
+    },
+  ]);
+
+  assert.equal(coverage.totalEndpoints, 0);
+});

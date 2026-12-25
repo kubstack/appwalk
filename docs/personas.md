@@ -25,15 +25,15 @@ Each persona is a full, specific brief, not just a label; the descriptions below
 
 Journey personas that use the application the way a real person would, but each through a different lens of situation, ability, or device.
 
-| Persona | Intent  | Focus                                                                                                                                                                       |
-| ------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `noah`  | journey | **The Newcomer.** A first-time visitor taking the most direct, obvious path a normal user would; a confusing control is a usability finding, not something to push through. |
-| `wade`  | journey | **The Wanderer.** An inefficient real user who clicks around, backtracks, and changes approach mid-way, but still completes a real flow by the end.                         |
-| `rosa`  | journey | **The Regular.** A returning, authenticated user checking that existing history, drafts, and saved state are visible, correct, and usable.                                  |
-| `mia`   | journey | **The Mobile Baseline.** Runs on a real phone profile (viewport, touch, device identity) and sweeps across several flows checking layout and reachability.                  |
-| `kai`   | journey | **The Keyboard-only.** Completes a real flow using only the keyboard, never `click`, to catch controls that look clickable but ignore Enter/Space.                          |
-| `hana`  | journey | **The Hoverless.** Finds hover-dependent content (menus, tooltips) and checks whether it's reachable without hovering, for touch/keyboard users.                            |
-| `priya` | journey | **The Polyglot.** Enters legitimate international text (non-Latin scripts, right-to-left, diacritics) and locale formats (dates, decimals, currency).                       |
+| Persona | Intent  | Focus                                                                                                                                                                                                                                |
+| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `noah`  | journey | **The Newcomer.** A first-time visitor taking the most direct, obvious path a normal user would; a confusing control is a usability finding, not something to push through.                                                          |
+| `wade`  | journey | **The Wanderer.** An inefficient real user who clicks around, backtracks, and changes approach mid-way, but still completes a real flow by the end.                                                                                  |
+| `rosa`  | journey | **The Regular.** A returning, authenticated user checking that existing history, drafts, and saved state are visible, correct, and usable.                                                                                           |
+| `mia`   | journey | **The Mobile Baseline.** Runs on a real phone profile (viewport, touch, device identity) and sweeps across several flows checking layout and reachability.                                                                           |
+| `kai`   | journey | **The Keyboard-only.** Completes a real flow using only the keyboard, to catch controls that look clickable but ignore Enter/Space. `click` and `doubleClick` are withheld from it, and a call to one is refused as a failed action. |
+| `hana`  | journey | **The Hoverless.** Finds hover-dependent content (menus, tooltips) and checks whether it's reachable without hovering, for touch/keyboard users.                                                                                     |
+| `priya` | journey | **The Polyglot.** Enters legitimate international text (non-Latin scripts, right-to-left, diacritics) and locale formats (dates, decimals, currency).                                                                                |
 
 ### Non-linear and stateful flows
 
@@ -64,7 +64,7 @@ Challenge personas that feed the application data it shouldn't accept, or should
 | --------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `freddie` | challenge | **The Form Breaker.** Submits invalid, malformed, or hostile values (empty fields, bad formats, script/SQL-injection-shaped strings) and records whether the app rejects or silently accepts them. |
 | `dana`    | challenge | **The Duplicator.** Creates the same thing twice with identical values and checks whether the app detects the duplicate or silently creates a second, indistinguishable copy.                      |
-| `uma`     | challenge | **The Uploader.** Uploads deliberately problematic files (wrong type, empty, oversized, a repeat) using prepared fixtures and checks whether validation actually holds.                            |
+| `uma`     | challenge | **The Uploader.** Uploads deliberately problematic files (wrong type, empty, oversized, a repeat) from the files you provide and checks whether validation actually holds.                         |
 
 ### Access control and entitlements
 
@@ -91,6 +91,8 @@ Challenge personas that exploit timing: two things happening at once, or backing
 | Persona | Intent    | Focus                                                                                                                                                                                                                |
 | ------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `gabe`  | challenge | **The Glitch.** Injects a targeted network failure (500, timeout, offline, malformed) or a full connectivity drop before a real request and checks whether the app recovers cleanly or ends up broken or duplicated. |
+
+`uma` can only upload what is in the upload directory (`./agent-inputs/uploads` by default, or `--uploads-dir`); Appwalk ships no files. Without any, `uma` reports that there was nothing to upload. Put in the files your upload fields should be tested with, for example a valid file, an empty file, a text file where an image is expected, and an oversized one (`truncate -s 20m agent-inputs/uploads/large.bin` creates one). The agent is told which files exist and picks by name and size, so descriptive names such as `empty.txt` or `wrong-type.txt` help.
 
 The persona list is intentionally finite and explicit. A target application does not need to support every persona; a persona should adapt to the application and report when its defining surface does not exist instead of inventing one.
 

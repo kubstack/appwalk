@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildExecutionReport, type ReportSafety } from '../../src/report/contract.js';
 import { renderHtmlReport } from '../../src/report/html-report.js';
+import { renderExecutionSummary } from '../../src/report/terminal-summary.js';
 
 const safety: ReportSafety = {
   blockedRequests: 2,
@@ -10,6 +11,8 @@ const safety: ReportSafety = {
   byMethod: { PATCH: 2 },
   samples: [{ phase: 'exploration', method: 'PATCH', url: 'https://example.test/api/cart' }],
   safetyRelatedRuntimeErrors: 0,
+  redirectedPastRules: 0,
+  redirectSamples: [],
 };
 
 function reportInput(overrides: Partial<Parameters<typeof buildExecutionReport>[0]> = {}) {
@@ -71,6 +74,36 @@ test('incomplete and safety-limited coverage is inconclusive', () => {
   assert.equal(report.runs[0]?.stopReason, 'budget_exhausted');
 });
 
+test('a redirect past a block rule is summed, and shown in the terminal and in report.html even when nothing was blocked', () => {
+  const input = reportInput();
+  const run = input.runs[0]!;
+  run.safety = {
+    ...run.safety,
+    blockedRequests: 0,
+    explorationBlocked: 0,
+    replayBlocked: 0,
+    byMethod: {},
+    samples: [],
+    redirectedPastRules: 2,
+    redirectSamples: [{ phase: 'exploration', method: 'GET', url: 'https://example.test/danger/logout' }],
+  };
+  const report = buildExecutionReport(input);
+  assert.equal(report.summary.redirectedPastRules, 2);
+  assert.equal(report.summary.safetyBlockedRequests, 0);
+  assert.match(
+    renderExecutionSummary(report, '/tmp/out'),
+    /redirected past rule\s+2 request\(s\) reached a blocked URL/,
+  );
+  const html = renderHtmlReport(report);
+  assert.match(html, /2 requests reached a blocked URL through a redirect/);
+  assert.match(html, /GET https:\/\/example\.test\/danger\/logout/);
+
+  const quiet = buildExecutionReport(reportInput());
+  assert.equal(quiet.summary.redirectedPastRules, 0);
+  assert.doesNotMatch(renderExecutionSummary(quiet, '/tmp/out'), /redirected past rule/);
+  assert.doesNotMatch(renderHtmlReport(quiet), /through a redirect/);
+});
+
 test('report.html surfaces the inconclusive outcome and persona identity', () => {
   const html = renderHtmlReport(buildExecutionReport(reportInput()));
   assert.match(html, /inconclusive — coverage incomplete or nothing replay-confirmed/);
@@ -79,9 +112,8 @@ test('report.html surfaces the inconclusive outcome and persona identity', () =>
   assert.match(html, /class="mono">explore<\/span>|class="chip muted">explore<\/span>/);
   assert.match(html, /https:\/\/example\.test/);
   assert.match(html, /execution-1/);
-  // Diagnostic noise (the raw runtime error message) never leaks into the report body
-  // unless it belongs to a flow's own runtimeIssues — this run has no flows at all.
-  assert.doesNotMatch(html, /Failed to sync cart/);
+  // An error the browser raised while exploring is shown under its run, flows or none.
+  assert.match(html, /Runtime · exploration[^]*Failed to sync cart/);
 });
 
 test('a complete replay remains confirmed', () => {
@@ -98,6 +130,8 @@ test('a complete replay remains confirmed', () => {
           byMethod: {},
           samples: [],
           safetyRelatedRuntimeErrors: 0,
+          redirectedPastRules: 0,
+          redirectSamples: [],
         },
         runtimeErrors: [],
       },
@@ -122,6 +156,8 @@ test('runtime issues on a flow do not change its replay-confirmed status', () =>
           byMethod: {},
           samples: [],
           safetyRelatedRuntimeErrors: 0,
+          redirectedPastRules: 0,
+          redirectSamples: [],
         },
         runtimeErrors: [],
         flows: [
@@ -152,7 +188,7 @@ test('runtime issues on a flow do not change its replay-confirmed status', () =>
   const html = renderHtmlReport(buildExecutionReport(input));
   assert.match(
     html,
-    /<h3>Manage cart<\/h3><span class="chip-group"><span class="chip success">replay confirmed<\/span>/,
+    /<h3>Manage cart<\/h3><span class="chip-group"><span class="chip muted">(?:not verified in discovery|discovery verified)<\/span><span class="chip success">replay confirmed<\/span>/,
   );
   // The request line (method + status + url) already carries the status — the message field's
   // fixed "HTTP <status> response" template must not be repeated on top of it.
@@ -236,6 +272,8 @@ test('lifecycle request cancellations do not make coverage incomplete', () => {
           byMethod: {},
           samples: [],
           safetyRelatedRuntimeErrors: 0,
+          redirectedPastRules: 0,
+          redirectSamples: [],
         },
         runtimeErrors: [
           {
@@ -268,6 +306,8 @@ test('report.html explains a replay failure with its summarized reason, not the 
           byMethod: {},
           samples: [],
           safetyRelatedRuntimeErrors: 0,
+          redirectedPastRules: 0,
+          redirectSamples: [],
         },
         runtimeErrors: [
           {
@@ -347,6 +387,8 @@ test('a confirmed finding renders as a critical flow status with its summary', (
           byMethod: {},
           samples: [],
           safetyRelatedRuntimeErrors: 0,
+          redirectedPastRules: 0,
+          redirectSamples: [],
         },
         runtimeErrors: [],
         flows: [
@@ -389,6 +431,8 @@ test('response variant planning surfaces fixtures, confirmed scenarios, and skip
           byMethod: {},
           samples: [],
           safetyRelatedRuntimeErrors: 0,
+          redirectedPastRules: 0,
+          redirectSamples: [],
         },
         runtimeErrors: [],
         flows: [
@@ -449,6 +493,8 @@ test('response variant report surfaces planner rejections with their reasons', (
               byMethod: {},
               samples: [],
               safetyRelatedRuntimeErrors: 0,
+              redirectedPastRules: 0,
+              redirectSamples: [],
             },
             runtimeErrors: [],
             flows: [
@@ -506,6 +552,8 @@ test('marks a similar baseline flow without changing its own title', () => {
               byMethod: {},
               samples: [],
               safetyRelatedRuntimeErrors: 0,
+              redirectedPastRules: 0,
+              redirectSamples: [],
             },
             runtimeErrors: [],
             flows: [
@@ -557,6 +605,8 @@ test('keeps a confirmed response scenario nested under its baseline flow', () =>
               byMethod: {},
               samples: [],
               safetyRelatedRuntimeErrors: 0,
+              redirectedPastRules: 0,
+              redirectSamples: [],
             },
             runtimeErrors: [],
             flows: [
@@ -594,4 +644,300 @@ test('keeps a confirmed response scenario nested under its baseline flow', () =>
     html,
     /<div class="variants">[\s\S]*Checkout — Cancelled order[\s\S]*<span class="chip muted">derived scenario<\/span>/,
   );
+});
+
+test('a cancelled run makes the whole execution cancelled and exits with the signal code', () => {
+  const run = { ...reportInput().runs[0]!, stopReason: 'cancelled' as const, exhausted: false };
+  // An execution error in another run does not outrank the user's cancellation.
+  const failed = { ...run, id: 'run-2', stopReason: 'error' as const, error: 'boom' };
+  const interrupted = buildExecutionReport(reportInput({ runs: [run, failed], cancelledBy: 'SIGINT' }));
+  assert.equal(interrupted.exitCode, 130);
+  assert.equal(interrupted.summary.cancelled, true);
+  assert.equal(buildExecutionReport(reportInput({ runs: [run], cancelledBy: 'SIGTERM' })).exitCode, 143);
+  assert.equal(buildExecutionReport(reportInput()).summary.cancelled, false);
+});
+
+test('a cancelled execution is described as cancelled, not as inconclusive or failed', () => {
+  const run = { ...reportInput().runs[0]!, stopReason: 'cancelled' as const, exhausted: false };
+  const report = buildExecutionReport(reportInput({ runs: [run], cancelledBy: 'SIGINT' }));
+  assert.match(renderHtmlReport(report), /cancelled — stopped before finishing/);
+  assert.match(renderExecutionSummary(report, '/tmp/out'), /cancelled — stopped before finishing/);
+});
+
+test('a flow skipped at generation is an issue and makes the outcome inconclusive, not failed', () => {
+  const run = { ...reportInput().runs[0]!, exhausted: false, stopReason: 'completed' as const, runtimeErrors: [] };
+  const clean = { ...run, safety: { ...safety, blockedRequests: 0, samples: [] } };
+  const report = buildExecutionReport(
+    reportInput({
+      runs: [clean],
+      issues: [{ source: 'generation', severity: 'warning', message: 'Flow "Order" was not generated: unknown tool' }],
+    }),
+  );
+  assert.equal(report.exitCode, 3);
+  assert.equal(report.issues[0]?.source, 'generation');
+});
+
+test('an error issue from generation fails the execution', () => {
+  const run = { ...reportInput().runs[0]!, exhausted: false, stopReason: 'completed' as const, runtimeErrors: [] };
+  const report = buildExecutionReport(
+    reportInput({
+      runs: [{ ...run, safety: { ...safety, blockedRequests: 0, samples: [] } }],
+      issues: [{ source: 'generation', severity: 'error', message: 'No tests were generated: boom' }],
+    }),
+  );
+  assert.equal(report.exitCode, 2);
+});
+
+test('report.html lists the issues of the execution', () => {
+  const html = renderHtmlReport(
+    buildExecutionReport(
+      reportInput({
+        issues: [
+          { source: 'generation', severity: 'warning', message: 'Flow "Order" was not generated: unknown tool' },
+        ],
+      }),
+    ),
+  );
+  assert.match(html, /Flow &quot;Order&quot; was not generated: unknown tool/);
+});
+
+test('the persona intent is escaped like every other value in the HTML report', () => {
+  const [run] = reportInput().runs;
+  const hostile = '"><img src=x onerror=alert(1)>';
+  const html = renderHtmlReport(
+    buildExecutionReport(reportInput({ runs: [{ ...run!, personaIntent: hostile as never }] })),
+  );
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.equal(html.split('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;').length - 1, 4);
+});
+
+test('the stamp in report.html and the terminal summary say what the exit code says, issues included', () => {
+  const clean = {
+    ...reportInput().runs[0]!,
+    exhausted: false,
+    stopReason: 'completed' as const,
+    runtimeErrors: [],
+    safety: { ...safety, blockedRequests: 0, samples: [] },
+  };
+  const warning = { source: 'generation' as const, severity: 'warning' as const, message: 'not generated' };
+  const error = { source: 'generation' as const, severity: 'error' as const, message: 'boom' };
+  const finding = {
+    id: 'f1',
+    runId: 'run-1',
+    runName: 'Noah baseline',
+    flowIndex: 0,
+    status: 'confirmed' as const,
+    summary: 'It redirects.',
+  };
+  const scenarios: Array<{
+    name: string;
+    overrides: Parameters<typeof reportInput>[0];
+    exitCode: number;
+    tone: string;
+    label: RegExp;
+  }> = [
+    {
+      name: 'clean',
+      overrides: { runs: [clean] },
+      exitCode: 0,
+      tone: 'success',
+      label: /^passed — every confirmed flow verified cleanly$/,
+    },
+    {
+      name: 'a warning issue',
+      overrides: { runs: [clean], issues: [warning] },
+      exitCode: 3,
+      tone: 'warning',
+      label: /^inconclusive — 1 issue with the evidence or/,
+    },
+    {
+      name: 'two issues',
+      overrides: { runs: [clean], issues: [warning, warning] },
+      exitCode: 3,
+      tone: 'warning',
+      label: /^inconclusive — 2 issues with the evidence/,
+    },
+    {
+      name: 'an error issue',
+      overrides: { runs: [clean], issues: [error] },
+      exitCode: 2,
+      tone: 'critical',
+      label: /^failed — an error in the evidence or the generated/,
+    },
+    {
+      name: 'a finding and an issue',
+      overrides: { runs: [{ ...clean, findings: [finding] }], issues: [warning] },
+      exitCode: 3,
+      tone: 'warning',
+      label: /^inconclusive — 1 issue .*; 1 finding confirmed$/,
+    },
+    {
+      name: 'a finding',
+      overrides: { runs: [{ ...clean, findings: [finding] }] },
+      exitCode: 1,
+      tone: 'warning',
+      label: /^1 finding confirmed$/,
+    },
+    {
+      name: 'a failed run',
+      overrides: { runs: [{ ...clean, error: 'boom' }] },
+      exitCode: 2,
+      tone: 'critical',
+      label: /^failed — an execution error stopped/,
+    },
+  ];
+  for (const { name, overrides, exitCode, tone, label } of scenarios) {
+    const report = buildExecutionReport(reportInput(overrides));
+    assert.equal(report.exitCode, exitCode, name);
+    const match = /<div class="stamp ([a-z]+)"><span class="dot"><\/span>([^<]*)<\/div>/.exec(renderHtmlReport(report));
+    assert.equal(match?.[1], tone, `${name}: tone of the stamp`);
+    assert.match(match?.[2] ?? '', label, `${name}: stamp in report.html`);
+    assert.ok(renderExecutionSummary(report, '/tmp/out').includes(match![2]!), `${name}: terminal summary`);
+  }
+});
+
+test('report.html shows what the documentation promises for a flow that needs review and for the run it belongs to', () => {
+  const [base] = reportInput().runs;
+  const flow = {
+    id: 'run-1-flow-1',
+    title: 'Checkout',
+    summary: 'Buys something',
+    origin: 'discovered' as const,
+    discoveryVerified: true,
+    replayConfirmed: false,
+    runtimeIssues: [],
+    steps: [{ number: 1, action: 'click', target: 'Pay' }],
+    replayFailure: {
+      reason: 'Click failed',
+      cause: 'action' as const,
+      step: 3,
+      action: 'click',
+      error: 'locator not found',
+      lastUrl: 'https://example.test/cart-LASTURL',
+      lastSnapshot: 'SNAPSHOT <b>TEXT</b>',
+    },
+    finding: { status: 'inconclusive' as const, summary: 'FINDINGSUMMARY' },
+  };
+  const run = {
+    ...base!,
+    exhausted: true,
+    stopReason: 'budget_exhausted' as const,
+    runtimeErrors: [
+      {
+        phase: 'exploration' as const,
+        kind: 'console_error' as const,
+        message: 'EXPLORATIONERR',
+        occurrences: 1,
+        safetyRelated: true,
+      },
+      {
+        phase: 'exploration' as const,
+        kind: 'request_failed' as const,
+        message: 'LIFECYCLENOISE',
+        occurrences: 1,
+        lifecycle: true,
+      },
+    ],
+    flows: [flow],
+    findings: [
+      { id: 'f', runId: 'run-1', runName: 'Noah baseline', flowIndex: 0, status: 'inconclusive' as const, summary: '' },
+    ],
+  };
+  const html = renderHtmlReport(buildExecutionReport(reportInput({ runs: [run] })));
+  for (const [what, expected] of [
+    ['the failed step and action', /step 3: Click/],
+    ['the cause', /cause: action/],
+    ['the error', /locator not found/],
+    ['the last URL', /https:\/\/example\.test\/cart-LASTURL/],
+    ['the last page state, escaped, folded away', /<details>[^]*SNAPSHOT &lt;b&gt;TEXT&lt;\/b&gt;[^]*<\/details>/],
+    ['the summary of an inconclusive finding', /Finding · inconclusive[^]*FINDINGSUMMARY/],
+    ['that discovery verified the flow', /discovery verified/],
+    ['why the run stopped', /action budget used up/],
+    ['an exploration runtime error, labelled safety-related', /safety-related[^]*EXPLORATIONERR/],
+  ] as const) {
+    assert.match(html, expected, what);
+  }
+  assert.doesNotMatch(html, /LIFECYCLENOISE/, 'navigation noise stays out');
+});
+
+test('a derived scenario whose baseline is not in the report is still shown', () => {
+  const [base] = reportInput().runs;
+  const flow = (id: string, extra: object = {}) => ({
+    id,
+    title: id,
+    summary: '',
+    origin: 'discovered' as const,
+    discoveryVerified: true,
+    replayConfirmed: true,
+    runtimeIssues: [],
+    steps: [],
+    ...extra,
+  });
+  const run = {
+    ...base!,
+    flows: [
+      flow('run-1-flow-1'),
+      flow('derived-with-parent', { origin: 'derived', parentFlowId: 'run-1-flow-1' }),
+      flow('derived-without-parent', { origin: 'derived' }),
+      flow('derived-unknown-parent', { origin: 'derived', parentFlowId: 'run-9-flow-9' }),
+    ],
+  };
+  const html = renderHtmlReport(buildExecutionReport(reportInput({ runs: [run] })));
+  for (const title of ['derived-with-parent', 'derived-without-parent', 'derived-unknown-parent']) {
+    assert.equal(html.split(`<h3>${title}</h3>`).length - 1, 1, `${title} is shown once`);
+  }
+});
+
+test('a long unbroken locator or URL wraps instead of being cut off by the card', () => {
+  const html = renderHtmlReport(buildExecutionReport(reportInput()));
+  for (const selector of ['.flow', '.note']) {
+    const rule = new RegExp(`\\s${selector.replace('.', '\\.')}\\{[^}]*overflow-wrap:anywhere`);
+    assert.match(html, rule, selector);
+  }
+});
+
+test('a coverage group is headed with its path prefix as written, not capitalised', () => {
+  const html = renderHtmlReport(buildExecutionReport(reportInput()));
+  assert.doesNotMatch(html, /text-transform:\s*capitalize/);
+});
+
+test('the terminal summary shows what makes the outcome what it is: flows to review, failed runs and issues', () => {
+  const clean = {
+    ...reportInput().runs[0]!,
+    exhausted: false,
+    stopReason: 'completed' as const,
+    runtimeErrors: [],
+    safety: { ...safety, blockedRequests: 0, samples: [] },
+  };
+  const warning = { source: 'generation' as const, severity: 'warning' as const, message: 'not generated' };
+  const text = renderExecutionSummary(
+    buildExecutionReport(reportInput({ runs: [{ ...clean, error: 'boom' }], issues: [warning] })),
+    '/tmp/out',
+  );
+  assert.match(text, /runs failed\s+1/);
+  assert.match(text, /issues\s+1, see the report/);
+  const quiet = renderExecutionSummary(buildExecutionReport(reportInput({ runs: [clean] })), '/tmp/out');
+  assert.doesNotMatch(quiet, /runs failed|issues\s|needs review/);
+  const review = buildExecutionReport(
+    reportInput({
+      runs: [
+        {
+          ...clean,
+          flows: [
+            {
+              id: 'run-1-flow-1',
+              title: 'Flow',
+              summary: '',
+              origin: 'discovered' as const,
+              discoveryVerified: false,
+              replayConfirmed: false,
+              runtimeIssues: [],
+              steps: [],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.match(renderExecutionSummary(review, '/tmp/out'), /needs review\s+1 flow\(s\)/);
 });

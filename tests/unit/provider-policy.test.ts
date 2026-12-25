@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ProviderRequestError, withHostedProviderRequest } from '../../src/providers/request-policy.js';
 import { OpenAIProvider } from '../../src/providers/openai.js';
+import { RateLimitCoordinator } from '../../src/providers/rate-limit.js';
 
 function jsonRateLimitResponse(body: unknown, remainingTokens: number, resetTokens = '5s'): () => Response {
   return () =>
@@ -67,7 +68,7 @@ test('OpenAI adapter rejects malformed successful responses instead of silently 
     new Response('not-json', { status: 200, headers: { 'content-type': 'application/json' } });
   try {
     await assert.rejects(
-      new OpenAIProvider('test-key', 'malformed-response-model').start({
+      new OpenAIProvider('test-key', 'test-model', undefined, new RateLimitCoordinator()).start({
         systemPrompt: 'test',
         tools: [],
         initialInput: 'test',
@@ -99,9 +100,11 @@ test("a persona's inflated conversation-size estimate is not diluted by a concur
     usage: { input_tokens: inputTokens, output_tokens: 5, total_tokens: inputTokens + 5 },
   });
   try {
-    const model = 'shared-inflation-model';
-    const providerA = new OpenAIProvider('test-key', model);
-    const providerB = new OpenAIProvider('test-key', model);
+    const model = 'test-model';
+    // One coordinator for this test alone, shared by both providers as the process-wide one is in a real run.
+    const rateLimits = new RateLimitCoordinator();
+    const providerA = new OpenAIProvider('test-key', model, undefined, rateLimits);
+    const providerB = new OpenAIProvider('test-key', model, undefined, rateLimits);
 
     // A's first turn reports a large true server-side history (5000 input tokens) and leaves
     // the shared account with 2000 tokens remaining — enough for a small request, nowhere near

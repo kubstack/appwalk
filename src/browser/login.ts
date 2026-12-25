@@ -126,8 +126,8 @@ export async function login(
   const remainsOnLoginRoute = new RegExp(LOGIN_CONTRACT.loginRoutePattern).test(finalPath);
   // A changed URL is not proof of authentication: some apps route failed submits to /login.
   // Do not start exploration until the login has at least left the login route and hidden the
-  // password field. Otherwise the caller would explore a session whose auth state is unknown.
-  if (stillOnPasswordField || page.url() === loginPageUrl || remainsOnLoginRoute) {
+  // password field. A modal login keeps the address, so an unchanged URL is not a failure by itself.
+  if (stillOnPasswordField || remainsOnLoginRoute) {
     const message = stillOnPasswordField
       ? 'Login did not complete. Check credentials or use --storage-state for 2FA, SSO, or CAPTCHA.'
       : 'Login outcome could not be verified. Use --storage-state if the app keeps the login route after authentication.';
@@ -142,7 +142,11 @@ export async function login(
     throw new Error(message);
   }
 
-  logger?.debug('auth.login_succeeded', 'Login navigated to a non-login route', { url: page.url() });
+  logger?.debug(
+    'auth.login_succeeded',
+    'Login completed: no password field remains and the route is not a login route',
+    { url: page.url() },
+  );
 
   return toStepResult(page);
 }

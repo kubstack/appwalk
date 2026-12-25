@@ -32,7 +32,7 @@ test('keeps non-sensitive replay input while masking password-like targets', () 
       name: 'fill',
       locator: 'input[type=password]',
       value: 'secret-value',
-      filePaths: ['agent-inputs/uploads/uma/valid.png'],
+      filePaths: ['uma/valid.png'],
     },
   };
 
@@ -41,7 +41,7 @@ test('keeps non-sensitive replay input while masking password-like targets', () 
       name: 'fill',
       locator: 'input[type=password]',
       value: REDACTED_VALUE,
-      filePaths: ['agent-inputs/uploads/uma/valid.png'],
+      filePaths: ['uma/valid.png'],
     },
   });
   assert.deepEqual(redactor.redact(input), {
@@ -154,4 +154,91 @@ test('hasSensitiveData() terminates on a self-referential object instead of recu
 
   node.password = 'super-secret-password';
   assert.equal(redactor.hasSensitiveData(node), true);
+});
+
+test('url() blanks a sensitive query value and keeps every parameter that follows it', () => {
+  const redactor = new Redactor();
+  assert.equal(
+    redactor.url('http://app.test/api?token=abc&page=2&q=x'),
+    'http://app.test/api?token=%5BREDACTED%5D&page=2&q=x',
+  );
+  assert.equal(
+    redactor.url('http://app.test/api?page=2&password=hunter2&sort=asc'),
+    'http://app.test/api?page=2&password=%5BREDACTED%5D&sort=asc',
+  );
+});
+
+test('text that merely starts with a slash or a question mark is not rewritten as a URL', () => {
+  const redactor = new Redactor();
+  for (const text of [
+    '/checkout failed: "Card declined"',
+    '/usr/local/bin is the path',
+    '?what happened here',
+    '/a\nb',
+    'saw page=2 in log',
+  ]) {
+    assert.equal(redactor.text(text), text);
+  }
+});
+
+test('a key=value secret ends at an ampersand, so the parameters after it survive', () => {
+  const redactor = new Redactor();
+  assert.equal(redactor.text('saw token=abc&page=2 in log'), `saw token=${REDACTED_VALUE}&page=2 in log`);
+  assert.equal(redactor.text('password: hunter2, next'), `password=${REDACTED_VALUE}, next`);
+});
+
+test('a value the agent typed that starts with a slash is stored exactly as typed', () => {
+  const entry = { input: { locator: 'Notes', value: '/usr/local/bin is the path "quoted"' } };
+  assert.deepEqual(new Redactor().redact(entry, { preserveToolInputs: true }), entry);
+});
+
+test('a string that is a single URL is still redacted by its query and hash', () => {
+  const redactor = new Redactor();
+  assert.equal(redactor.text('/cb?token=abc&page=2'), `/cb?token=${encodeURIComponent(REDACTED_VALUE)}&page=2`);
+  assert.equal(redactor.text('/cb#access_token=abc'), `/cb#${REDACTED_VALUE}`);
+});
+
+test('a login written into an address is blanked, in a URL on its own and inside text', () => {
+  const redactor = new Redactor();
+  const blank = encodeURIComponent(REDACTED_VALUE);
+  assert.equal(
+    redactor.text('https://bob:hunter2@staging.example.com/app?x=1'),
+    `https://${blank}:${blank}@staging.example.com/app?x=1`,
+  );
+  assert.equal(
+    redactor.text('open https://bob:hunter2@staging.example.com/ now'),
+    `open https://${blank}:${blank}@staging.example.com/ now`,
+  );
+  assert.equal(redactor.text('https://bob@host/'), `https://${blank}@host/`);
+  assert.equal(redactor.url('https://bob:hunter2@host/p'), `https://${blank}:${blank}@host/p`);
+  assert.equal(redactor.diagnosticUrl('https://bob:hunter2@host/p?x=1'), `https://${blank}:${blank}@host/p`);
+  assert.equal(redactor.text('https://host/p'), 'https://host/p');
+});
+
+test('a secret is also blanked in the encoded forms it travels in', () => {
+  const redactor = new Redactor(['p@ss word"1']);
+  assert.equal(redactor.text('typed p@ss word"1 ok'), `typed ${REDACTED_VALUE} ok`);
+  assert.equal(redactor.text('/login?pw=p%40ss%20word%221 ok'), `/login?pw=${REDACTED_VALUE} ok`);
+  assert.equal(redactor.text('body=p%40ss+word%221&x=1'), `body=${REDACTED_VALUE}&x=1`);
+  assert.equal(redactor.text('{"pw":"p@ss word\\"1"}'), `{"pw":"${REDACTED_VALUE}"}`);
+  assert.equal(redactor.hasSensitiveData('pw=p%40ss%20word%221'), true);
+});
+
+test('secrets learned later are blanked too, and one shorter than three characters is ignored', () => {
+  const redactor = new Redactor(['ab']);
+  assert.equal(redactor.text('about ab'), 'about ab');
+  redactor.learn(['session-value-123', undefined, 'zz']);
+  assert.equal(redactor.text('sid=session-value-123 zz'), `sid=${REDACTED_VALUE} zz`);
+  assert.equal(redactor.text('about ab'), 'about ab');
+});
+
+test('the short parameter names are sensitive only as a whole name', () => {
+  const redactor = new Redactor();
+  const blank = encodeURIComponent(REDACTED_VALUE);
+  for (const name of ['code', 'sig', 'signature', 'key', 'auth', 'jwt', 'otp', 'sid', 'KEY']) {
+    assert.equal(redactor.text(`https://x.test/cb?${name}=v1&page=2`), `https://x.test/cb?${name}=${blank}&page=2`);
+  }
+  for (const name of ['keyword', 'zip_code', 'author', 'monkey', 'page']) {
+    assert.equal(redactor.text(`https://x.test/cb?${name}=v1`), `https://x.test/cb?${name}=v1`);
+  }
 });

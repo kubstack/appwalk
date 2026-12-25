@@ -10,6 +10,7 @@ import {
   optionalInteger,
   optionalStatus,
   optionalString,
+  optionalText,
   recordAt,
   requiredInteger,
   requiredString,
@@ -45,7 +46,8 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
   enumValue(object, 'status', path, new Set(['met', 'violated', 'unknown']), issues, true);
   enumValue(object, 'assertion', path, EXPECTATION_ASSERTIONS, issues, true);
   optionalString(object, 'locator', path, issues);
-  optionalString(object, 'value', path, issues);
+  // An empty value is a real expectation: a cleared field.
+  optionalText(object, 'value', path, issues);
   optionalInteger(object, 'expectedCount', path, issues, 0);
   requiredString(object, 'detail', path, issues);
 }

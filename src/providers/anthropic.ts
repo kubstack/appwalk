@@ -6,6 +6,7 @@ import {
   rateLimitHeadersSummary,
   rateLimitRetryDelayMs,
   sharedRateLimitCoordinator,
+  type RateLimitCoordinator,
 } from './rate-limit.js';
 import { Logger } from '../logging/logger.js';
 import {
@@ -30,7 +31,13 @@ export class AnthropicProvider implements LlmProvider {
   private requestIndex = 0;
   private readonly logger: Logger;
 
-  constructor(apiKey: string, model: string, logger = new Logger('quiet')) {
+  constructor(
+    apiKey: string,
+    model: string,
+    logger = new Logger('quiet'),
+    /** Shared by every provider of the process, since they all draw on one account's quota; a test passes its own. */
+    private readonly rateLimits: RateLimitCoordinator = sharedRateLimitCoordinator,
+  ) {
     // The SDK retries 429s by default with its own backoff, blind to the reset time in the
     // response headers. We disable that and retry ourselves (see send()) so the wait actually
     // matches the window the provider reported instead of a generic exponential guess.
@@ -116,8 +123,9 @@ export class AnthropicProvider implements LlmProvider {
       tools,
       // Our loop executes one action at a time — without this, Claude can return
       // multiple tool_use blocks in one turn, and we'd only ever resolve the first,
-      // leaving the rest without a tool_result (Anthropic's API rejects that on the next call).
-      tool_choice: { type: 'auto' as const, disable_parallel_tool_use: true },
+      // leaving the rest without a tool_result (Anthropic's API rejects that on the next call). A request without
+      // tools (the response planner's) has nothing to choose between and must not name a choice.
+      ...(tools.length > 0 ? { tool_choice: { type: 'auto' as const, disable_parallel_tool_use: true } } : {}),
     };
     this.logger.debug('provider.request_started', 'Anthropic request started', {
       provider: 'anthropic',
@@ -133,7 +141,7 @@ export class AnthropicProvider implements LlmProvider {
         signal,
         logger: this.logger,
         beforeAttempt: (attemptSignal) =>
-          sharedRateLimitCoordinator.acquire(
+          this.rateLimits.acquire(
             `anthropic:${this.model}`,
             estimateRequestTokens(request, maxOutputTokens),
             this.logger,
@@ -146,7 +154,7 @@ export class AnthropicProvider implements LlmProvider {
       },
     );
     const response: Anthropic.Message = result.data;
-    sharedRateLimitCoordinator.observe(`anthropic:${this.model}`, result.response.headers);
+    this.rateLimits.observe(`anthropic:${this.model}`, result.response.headers);
     this.logger.debug('provider.rate_limits_observed', 'Anthropic rate limits observed', {
       provider: 'anthropic',
       model: this.model,

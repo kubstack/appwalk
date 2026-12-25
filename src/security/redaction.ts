@@ -1,10 +1,13 @@
+import { containsJsonWebToken, replaceJsonWebTokens } from './json-web-token.js';
+import { stripTerminalControls } from './terminal-controls.js';
+
 export const REDACTED_VALUE = '[REDACTED]';
 /** Distinct from REDACTED_VALUE so a truncated cycle is diagnosable as a shape problem in the
  * input, not mistaken for an ordinary redacted secret. */
 const CIRCULAR_REFERENCE_VALUE = '[REDACTED: circular reference]';
 
 export interface RedactOptions {
-  /** Keep tool inputs usable for later deterministic replay where possible. */
+  /** Keep the values the agent gave a tool, so a stored step still says what it did. Secrets inside them are still blanked; replay does not read stored steps, see `toPersistedEntry`. */
   preserveToolInputs?: boolean;
   /** Keep path metadata needed to locate a user-supplied artifact, while still redacting its value if it matches a known secret. */
   preservePathFields?: boolean;
@@ -20,19 +23,18 @@ const DEFAULT_OPTIONS: Required<RedactOptions> = {
 
 const SENSITIVE_KEY =
   /(?:^|[-_])(api[-_]?key|authorization|cookie|set[-_]?cookie|password|passwd|secret|token|access[-_]?token|refresh[-_]?token|id[-_]?token|storage(?:state)?|credential|client[-_]?secret|private[-_]?key|session(?:[-_]?id)?)(?:$|[-_])/i;
-const SENSITIVE_QUERY =
-  /(api[-_]?key|authorization|cookie|password|passwd|secret|token|access_token|refresh_token|session|credential)/i;
-const SENSITIVE_TEXT = /(Bearer\s+)[^\s]+|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/i;
-const SENSITIVE_TEXT_REPLACE = /(Bearer\s+)[^\s]+|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/gi;
+// A name that merely contains one of the first words is sensitive; the short names after the bar (`key`, `code`)
+// are sensitive only as the whole name, because they also sit inside harmless ones (`keyword`, `zip_code`).
+export const SENSITIVE_QUERY =
+  /(api[-_]?key|authorization|cookie|password|passwd|secret|token|access_token|refresh_token|session|credential)|^(?:code|sig|signature|key|auth|jwt|otp|sid)$/i;
+const BEARER_TOKEN = /(Bearer\s+)[^\s]+/i;
+const BEARER_TOKEN_REPLACE = /(Bearer\s+)[^\s]+/gi;
 const KEY_VALUE_SECRET =
-  /\b(password|passwd|api[_-]?key|authorization|token|secret|client[_-]?secret)\s*[:=]\s*([^,\s}]+)/i;
+  /\b(password|passwd|api[_-]?key|authorization|token|secret|client[_-]?secret)\s*[:=]\s*([^,\s}&]+)/i;
 const KEY_VALUE_SECRET_REPLACE =
-  /\b(password|passwd|api[_-]?key|authorization|token|secret|client[_-]?secret)\s*[:=]\s*([^,\s}]+)/gi;
+  /\b(password|passwd|api[_-]?key|authorization|token|secret|client[_-]?secret)\s*[:=]\s*([^,\s}&]+)/gi;
 const ABSOLUTE_URL = /https?:\/\/[^\s"'<>]+/gi;
 const RELATIVE_URL_WITH_QUERY = /(^|[\s(])((?:\/|\?)[^\s"'<>]*\?[^\s"'<>]+)/g;
-// eslint-disable-next-line no-control-regex -- deliberately matches the ESC control char to strip ANSI escape sequences
-const ANSI_ESCAPE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
-const ENCODED_ANSI_ESCAPE = /%1b\[[0-?]*[ -/]*[@-~]/gi;
 const SENSITIVE_LOCATOR =
   /password|passwd|secret|token|authorization|api[-_ ]?key|card(?:[-_ ]?number)?|cvv|cvc|ssn|social[-_ ]?security/i;
 
@@ -53,6 +55,19 @@ function isAbsoluteUrl(value: string): boolean {
   return /^[a-z][a-z\d+.-]*:\/\//i.test(value);
 }
 
+const MIN_SECRET_LENGTH = 3;
+
+/** A secret as it is written once it has been encoded: in a URL, in a form body (`+` for a space), and inside a
+ * JSON string. The plain text alone would miss every request or error that carries it in one of those forms. */
+function secretForms(secret: string): string[] {
+  return [
+    secret,
+    encodeURIComponent(secret),
+    new URLSearchParams({ s: secret }).toString().slice(2),
+    JSON.stringify(secret).slice(1, -1),
+  ];
+}
+
 function replaceLiteral(value: string, secret: string): string {
   return value.split(secret).join(REDACTED_VALUE);
 }
@@ -69,6 +84,9 @@ function redactUrlValue(value: string, options: RedactOptions): string {
         if (SENSITIVE_QUERY.test(name)) parsed.searchParams.set(name, REDACTED_VALUE);
       }
     }
+    // A login written into the address is a secret whatever the query holds; the host and path stay readable.
+    if (parsed.username) parsed.username = REDACTED_VALUE;
+    if (parsed.password) parsed.password = REDACTED_VALUE;
     if (parsed.hash && /(token|secret|auth|session|state)/i.test(parsed.hash)) parsed.hash = REDACTED_VALUE;
     return absolute ? parsed.toString() : `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
@@ -76,20 +94,28 @@ function redactUrlValue(value: string, options: RedactOptions): string {
   }
 }
 
-function redactString(value: string, secrets: readonly string[], options: RedactOptions): string {
+/** `keyValueText` is off for a URL: its query is redacted by name in `redactUrlValue`, and the free-text
+ * `key=value` pattern would also swallow every parameter that follows a sensitive one (`token=x&page=2`). */
+function redactString(value: string, secrets: readonly string[], options: RedactOptions, keyValueText = true): string {
   let result = value;
   for (const secret of secrets) result = replaceLiteral(result, secret);
 
-  result = result.replace(SENSITIVE_TEXT_REPLACE, (_match, prefix: string | undefined) =>
-    prefix ? `${prefix}${REDACTED_VALUE}` : REDACTED_VALUE,
+  result = replaceJsonWebTokens(
+    result.replace(BEARER_TOKEN_REPLACE, (_match, prefix: string) => `${prefix}${REDACTED_VALUE}`),
+    REDACTED_VALUE,
   );
-  result = result.replace(KEY_VALUE_SECRET_REPLACE, (_match, key: string) => `${key}=${REDACTED_VALUE}`);
+  if (keyValueText) {
+    result = result.replace(KEY_VALUE_SECRET_REPLACE, (_match, key: string) => `${key}=${REDACTED_VALUE}`);
+  }
   result = result.replace(ABSOLUTE_URL, (url) => redactUrlValue(url, options));
   result = result.replace(
     RELATIVE_URL_WITH_QUERY,
     (_match, prefix: string, url: string) => `${prefix}${redactUrlValue(url, options)}`,
   );
-  return redactUrlValue(result, options).replace(ANSI_ESCAPE, '').replace(ENCODED_ANSI_ESCAPE, '');
+  // Only a string that is one URL token is parsed as a URL; parsing prose that happens to start with `/` or `?`
+  // would percent-encode its spaces and quotes and drop its line breaks. URLs inside prose are handled above.
+  if (!/\s/.test(result)) result = redactUrlValue(result, options);
+  return stripTerminalControls(result);
 }
 
 function isToolInputSensitive(input: Record<string, unknown>): boolean {
@@ -97,12 +123,21 @@ function isToolInputSensitive(input: Record<string, unknown>): boolean {
 }
 
 export class Redactor {
-  private readonly secrets: string[];
+  private secrets: string[] = [];
 
   constructor(secrets: readonly (string | undefined)[] = []) {
-    this.secrets = [
-      ...new Set(secrets.filter((secret): secret is string => typeof secret === 'string' && secret.length >= 3)),
-    ].sort((left, right) => right.length - left.length);
+    this.learn(secrets);
+  }
+
+  /** Adds secrets that become known while the program runs, such as the session a login created. Shorter than
+   * three characters is ignored: blanking `ab` would damage every word that contains it. */
+  learn(secrets: readonly (string | undefined)[]): void {
+    const forms = secrets
+      .filter((secret): secret is string => typeof secret === 'string' && secret.length >= MIN_SECRET_LENGTH)
+      .flatMap(secretForms);
+    this.secrets = [...new Set([...this.secrets, ...forms])]
+      .filter((form) => form.length >= MIN_SECRET_LENGTH)
+      .sort((left, right) => right.length - left.length);
   }
 
   text(value: string, options: RedactOptions = {}): string {
@@ -110,7 +145,7 @@ export class Redactor {
   }
 
   url(value: string, options: RedactOptions = {}): string {
-    return redactUrlValue(redactString(value, this.secrets, options), options);
+    return redactUrlValue(redactString(value, this.secrets, options, false), options);
   }
 
   diagnosticUrl(value: string): string {
@@ -122,7 +157,8 @@ export class Redactor {
     if (typeof value === 'string') {
       return (
         this.secrets.some((secret) => value.includes(secret)) ||
-        SENSITIVE_TEXT.test(value) ||
+        BEARER_TOKEN.test(value) ||
+        containsJsonWebToken(value) ||
         KEY_VALUE_SECRET.test(value)
       );
     }

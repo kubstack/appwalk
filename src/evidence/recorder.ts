@@ -2,6 +2,18 @@ import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
 import { type Logger } from '../logging/logger.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 
+/**
+ * The most characters kept of one console message, page error or WebSocket frame. The page writes these as freely as
+ * it likes, and a single record over the evidence reader's line limit makes the whole log unreadable to `generate`.
+ */
+export const MAX_CAPTURED_TEXT_CHARS = 20_000;
+
+/** Applied to text that has already been redacted, never before: a cut through a secret would keep half of it. */
+function clipCapturedText(text: string): string {
+  if (text.length <= MAX_CAPTURED_TEXT_CHARS) return text;
+  return `${text.slice(0, MAX_CAPTURED_TEXT_CHARS)}… [truncated, ${text.length} characters in all]`;
+}
+
 export interface NetworkEntry {
   method: string;
   url: string;
@@ -121,7 +133,7 @@ export class EvidenceRecorder {
     this.webSocketFrames.push({
       ...entry,
       url: this.redactor.url(entry.url),
-      payload: this.redactor.text(entry.payload),
+      payload: clipCapturedText(this.redactor.text(entry.payload)),
     });
   }
 
@@ -164,7 +176,7 @@ export class EvidenceRecorder {
     });
 
     context.on('console', (msg: ConsoleMessage) => {
-      const text = this.redactor.text(msg.text());
+      const text = clipCapturedText(this.redactor.text(msg.text()));
       this.consoleLog.push({ type: msg.type(), text });
       if (msg.type() === 'error') {
         this.runtimeErrors.push({
@@ -179,7 +191,7 @@ export class EvidenceRecorder {
     // aggregated across every page in the context instead of bound to just one.
     context.on('weberror', (webError) => {
       const error = webError.error();
-      this.runtimeErrors.push({ kind: 'page_error', message: this.redactor.text(error.message) });
+      this.runtimeErrors.push({ kind: 'page_error', message: clipCapturedText(this.redactor.text(error.message)) });
       this.logger?.debug('browser.page_error', 'Page JavaScript error', { error: error.message });
     });
     context.on('requestfailed', (request) => {

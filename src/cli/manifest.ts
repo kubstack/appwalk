@@ -9,14 +9,21 @@ import type { CliArgs } from './args.js';
 import { createExecutionDirectory } from './execution.js';
 import { logCodegenCompleted, logCodegenPlan } from './codegen-log.js';
 import { appLogger } from './logger-state.js';
-import { writeGeneratedSuite } from './generated-suite.js';
+import { codegenStartUrl, fixtureBaseId } from './run-types.js';
+import type { EvidenceEntry } from '../evidence/log.js';
+import { accountsOf, DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
+import { applyConfigGenerationInputs } from './args.js';
+import { loadAppwalkConfig, validateCredentialPair } from '../config.js';
+import { createUploadInputPolicy } from '../security/upload-inputs.js';
+import { ignoredCredentialsNotice, resolveAuthMethod, type AuthMethod } from '../auth-method.js';
+import { skippedTestsNotice, toCodegenAccounts, writeGeneratedSuite } from './generated-suite.js';
 import { formatArtifactIssues, MAX_ARTIFACT_FILE_BYTES, validateDiscoveryManifest } from '../artifacts/validation.js';
 import { renderArtifactPanel, type ArtifactRow } from '../report/terminal-summary.js';
 
 export interface DiscoveryManifestFlow {
   id: number;
-  runId?: string;
-  runFlowIndex?: number;
+  runId: string;
+  runFlowIndex: number;
   name: string;
   title?: string;
   verified: boolean;
@@ -37,28 +44,29 @@ export interface DiscoveryManifestFlow {
 }
 
 export interface DiscoveryManifest {
-  version: 1 | 2;
+  version: 3;
   executionId?: string;
   url: string;
   createdAt: string;
   exhausted: boolean;
-  setup: {
-    requiresLogin: boolean;
-    storageStatePath?: string;
-  };
   intent: {
     scope?: string;
     expectations: string[];
   };
-  runs?: DiscoveryManifestRun[];
+  runs: DiscoveryManifestRun[];
   flows: DiscoveryManifestFlow[];
 }
 
 export interface DiscoveryManifestRun {
   id: string;
   name: string;
+  /** The account the run signed in as, and how: `generate` must be given that account's login or session again. */
+  account: string;
+  auth: AuthMethod;
   persona?: string;
   personaIntent?: PersonaIntent;
+  /** The persona's Playwright device profile, so `generate` reproduces the emulation the run explored with. */
+  devicePreset?: string;
   maxSteps: number;
   scope?: string;
   expectations: string[];
@@ -110,6 +118,69 @@ function selectManifestFlows(manifest: DiscoveryManifest, selection: number[] | 
   return selected;
 }
 
+/**
+ * The flows a manifest's selected entries describe, each with the evidence of its own steps and with what its run
+ * carries: device, account, and the grouping of a base flow with its variants. This is the mirror of what `run`
+ * hands to code generation straight from its exploration.
+ */
+export function flowsFromManifest(
+  manifest: DiscoveryManifest,
+  entries: EvidenceEntry[],
+  selected: DiscoveryManifestFlow[],
+): FlowEntries[] {
+  const runs = new Map(manifest.runs.map((run) => [run.id, run]));
+  return selected.map((flow) => {
+    const run = runs.get(flow.runId)!;
+    const flowEntries = entries.filter((entry) =>
+      flow.origin === 'derived'
+        ? entry.runId === flow.runId && entry.scenarioId === flow.scenarioId
+        : entry.runId === flow.runId && entry.scenarioId === undefined && entry.flowIndex === flow.runFlowIndex,
+    );
+    return {
+      name: `${run.name}: ${flow.name}`,
+      title: flow.title,
+      entries: flowEntries,
+      startUrl: codegenStartUrl(flow.runFlowIndex, flow.startUrl),
+      responseFixtures: flow.responseFixtures,
+      origin: flow.origin,
+      fixtureBaseId: fixtureBaseId(flow.runId, flow.runFlowIndex),
+      baseResponseFixtures:
+        flow.origin === 'derived'
+          ? manifest.flows.find((candidate) => candidate.id === flow.sourceFlowId)?.responseFixtures
+          : undefined,
+      responseVariant: flow.responseVariant,
+      devicePreset: run.devicePreset,
+      account: run.account,
+    };
+  });
+}
+
+/**
+ * Every account a selected flow signed in as during discovery must be given again: a manifest keeps no login and no
+ * path to a session. A default account is given with `-e/-p` or `--storage-state`, a named one under `accounts` in
+ * `--config`; the same account supplied by both is the config's concern, not this check's. An account that was
+ * anonymous during discovery needs nothing.
+ */
+function requireAccounts(runs: DiscoveryManifestRun[], supplied: Accounts): void {
+  const checked = new Set<string>();
+  for (const run of runs) {
+    if (checked.has(run.account)) continue;
+    checked.add(run.account);
+    const account = supplied[run.account] ?? {};
+    const notice = ignoredCredentialsNotice(account, run.account);
+    if (notice) appLogger.warn(notice);
+    if (run.auth !== 'anonymous' && resolveAuthMethod(account) === 'anonymous') {
+      const how =
+        run.account === DEFAULT_ACCOUNT
+          ? 'Pass -e/-p or --storage-state, or define auth in --config'
+          : `Define it under accounts in --config`;
+      throw new Error(
+        `Run "${run.name}" signed in as account "${run.account}" (${run.auth === 'storageState' ? 'a stored session' : 'credentials'}), and generating from it needs that account again. ${how}.`,
+      );
+    }
+  }
+}
+
 export function generateFromManifest(args: CliArgs): void {
   const { manifestPath, inputDir } = resolveDiscoveryInput(args.url);
   const manifest = loadManifest(manifestPath);
@@ -124,35 +195,16 @@ export function generateFromManifest(args: CliArgs): void {
   }
   const entries = evidence.entries;
   const selected = selectManifestFlows(manifest, args.flowSelection);
-  const storageStatePath = args.storageStatePath ?? manifest.setup.storageStatePath;
-  if (manifest.setup.requiresLogin && !storageStatePath && !(args.email && args.password)) {
-    throw new Error('This discovery used login. Pass -e/-p or --storage-state when generating from it.');
-  }
+  if (args.configPath) applyConfigGenerationInputs(args, loadAppwalkConfig(args.configPath));
+  validateCredentialPair(args.email, args.password, 'CLI options');
+  const runs = new Map(manifest.runs.map((run) => [run.id, run]));
+  const accounts = accountsOf(args);
+  requireAccounts(
+    selected.map((flow) => runs.get(flow.runId)!),
+    accounts,
+  );
 
-  const runNames = new Map((manifest.runs ?? []).map((run) => [run.id, run.name]));
-  const flows: FlowEntries[] = selected.map((flow) => {
-    const flowEntries = entries.filter((entry) =>
-      flow.origin === 'derived'
-        ? entry.runId === flow.runId && entry.scenarioId === flow.scenarioId
-        : flow.runId
-          ? entry.runId === flow.runId && entry.scenarioId === undefined && entry.flowIndex === (flow.runFlowIndex ?? 0)
-          : entry.flowIndex === flow.id - 1,
-    );
-    return {
-      name: flow.runId && runNames.has(flow.runId) ? `${runNames.get(flow.runId)}: ${flow.name}` : flow.name,
-      title: flow.title,
-      entries: flowEntries,
-      startUrl: flow.id === 1 ? undefined : flow.startUrl,
-      responseFixtures: flow.responseFixtures,
-      origin: flow.origin,
-      fixtureBaseId: flow.sourceFlowId !== undefined ? `flow-${flow.sourceFlowId}` : `flow-${flow.id}`,
-      baseResponseFixtures:
-        flow.origin === 'derived'
-          ? manifest.flows.find((candidate) => candidate.id === flow.sourceFlowId)?.responseFixtures
-          : undefined,
-      responseVariant: flow.responseVariant,
-    };
-  });
+  const flows = flowsFromManifest(manifest, entries, selected);
   const emptyFlows = flows.filter((flow) => flow.entries.length === 0).map((flow) => flow.name);
   if (emptyFlows.length > 0) {
     throw new Error('Discovery evidence is missing for selected flow(s): ' + emptyFlows.join(', '));
@@ -161,19 +213,24 @@ export function generateFromManifest(args: CliArgs): void {
   const execution = createExecutionDirectory(args.output);
   const generatedSuite = writeGeneratedSuite(execution.path, flows, {
     url: manifest.url,
-    username: args.email,
-    password: args.password,
-    storageStatePath,
+    accounts: toCodegenAccounts(accounts),
+    allowedOrigins: args.allowOrigins,
+    uploadInputs: createUploadInputPolicy(args.uploadsDir),
   });
-  logCodegenCompleted(appLogger, 'generate', flows);
+  const skippedIndexes = new Set(generatedSuite.skippedFlows.map((flow) => flow.index));
+  for (const flow of generatedSuite.skippedFlows) {
+    appLogger.warn(`Flow "${flow.name}" was not generated: ${flow.reason}`);
+  }
+  const generatedFlows = flows.filter((_, index) => !skippedIndexes.has(index));
+  logCodegenCompleted(appLogger, 'generate', generatedFlows);
+  const skippedNotice = skippedTestsNotice(generatedSuite.fixmeTests);
+  if (skippedNotice) appLogger.warn(skippedNotice);
   const rows: ArtifactRow[] = [
     { label: 'execution', value: execution.path },
-    { label: `test suite (${flows.length})`, value: generatedSuite.specPath },
+    { label: `test suite (${generatedFlows.length})`, value: generatedSuite.specPath },
     ...(generatedSuite.fixtureHelperPath ? [{ label: 'fixtures', value: generatedSuite.fixtureHelperPath }] : []),
     ...(generatedSuite.credentialsPath ? [{ label: 'local credentials', value: generatedSuite.credentialsPath }] : []),
-    ...(generatedSuite.storageStatePath
-      ? [{ label: 'local storage state', value: generatedSuite.storageStatePath }]
-      : []),
+    ...generatedSuite.storageStatePaths.map((path) => ({ label: 'local storage state', value: path })),
   ];
   process.stdout.write(renderArtifactPanel('Generated', rows));
 }

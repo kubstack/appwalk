@@ -39,3 +39,58 @@ test('looksLikeSuccessBySnapshot does not match "changes" and "saved" out of ord
 test('looksLikeSuccessBySnapshot does not treat an empty result state as success', () => {
   assert.ok(!looksLikeSuccessBySnapshot('- text: No results found for your search'));
 });
+
+test('looksLikeSuccessByUrl reads words, so the opposite of a success word is not a success', () => {
+  for (const path of [
+    '/payment/unsuccessful',
+    '/orders/incomplete',
+    '/shop?autocomplete=1',
+    '/checkout/uncompleted',
+    '/not-confirmed',
+    '/order/failed-confirmation',
+    '/settings?unsaved=true',
+  ]) {
+    assert.ok(!looksLikeSuccessByUrl(`https://example.test${path}`), path);
+  }
+});
+
+test('looksLikeSuccessByUrl still recognizes success words in the usual URL shapes', () => {
+  for (const path of [
+    '/checkout/success',
+    '/payment/successful',
+    '/thank-you',
+    '/thankyou',
+    '/order_complete',
+    '/orderComplete',
+    '/order/confirmation/123',
+    '/settings?saved=true',
+    '/search/results/?q=Prague',
+  ]) {
+    assert.ok(looksLikeSuccessByUrl(`https://example.test${path}`), path);
+  }
+});
+
+test('looksLikeSuccessBySnapshot does not take a negated or failed outcome for success', () => {
+  for (const text of [
+    'The item was not saved successfully',
+    'Order was not placed successfully',
+    'We were unable to save: your changes were never saved',
+    '0 results found',
+    'Your order has been cancelled',
+  ]) {
+    assert.ok(!looksLikeSuccessBySnapshot(`- text: ${text}`), text);
+  }
+});
+
+test('looksLikeSuccessBySnapshot counts results only when there are some, in any number format', () => {
+  assert.ok(looksLikeSuccessBySnapshot('- heading "1 result found"'));
+  assert.ok(looksLikeSuccessBySnapshot('- heading "10 results found"'));
+  assert.ok(looksLikeSuccessBySnapshot('- heading "1,204 results found"'));
+});
+
+test('looksLikeSuccessBySnapshot does not read the greeting on a sign-in form as being signed in', () => {
+  const form = '- heading "Welcome back"\n- textbox "Email"\n- textbox "Password"\n- button "Sign in"';
+  assert.ok(!looksLikeSuccessBySnapshot(form));
+  assert.ok(looksLikeSuccessBySnapshot('- heading "Welcome back, Jan"\n- button "Sign out"'));
+  assert.ok(looksLikeSuccessBySnapshot('- text: Item saved successfully\n- button "Sign in"'));
+});

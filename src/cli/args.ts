@@ -1,19 +1,23 @@
 import {
   loadAppwalkConfig,
+  type AppwalkConfig,
   validateResolvedOptions,
   type BrowserEngine,
   type RunConfig,
   type ProviderName,
 } from '../config.js';
+import { dirname, resolve } from 'node:path';
 import type { LogLevel } from '../logging/logger.js';
-import { DEFAULT_BLOCK_METHODS, normalizeBlockMethods } from '../safety/methods.js';
 import { EXIT_CODES } from '../exit-codes.js';
+import { PERSONAS } from '../agent/personas.js';
+import { normalizeOrigin } from '../safety/origin-policy.js';
+import { DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
+import packageJson from '../../package.json' with { type: 'json' };
+import { findOption, usageText, type Command, type OptionSpec } from './options.js';
 
 const DEFAULT_OUTPUT_DIR = './appwalk-output';
 const DEFAULT_MAX_STEPS = 25;
 const DEFAULT_MAX_CONCURRENT_PERSONAS = 1;
-
-type Command = 'explore' | 'generate' | 'run';
 
 export interface CliArgs {
   command: Command;
@@ -27,9 +31,16 @@ export interface CliArgs {
   provider?: ProviderName;
   browserEngine: BrowserEngine;
   allowDestructive: boolean;
-  blockMethods: string[];
+  /** Origins besides the target's own that `navigate` and `apiRequest` may reach, each written as a browser reports it. */
+  allowOrigins: string[];
   safetyConfigPath?: string;
   storageStatePath?: string;
+  /** The named accounts of the config. The default account is `email`/`password`/`storageStatePath` above. */
+  accounts: Accounts;
+  /** The account this run signs in as; a run's own `CliArgs` carry that account's login in the fields above. */
+  accountName: string;
+  /** Directory of files the agent may upload; defaults to ./agent-inputs/uploads. */
+  uploadsDir?: string;
   screenshots: boolean;
   trace: boolean;
   responseVariantMax?: number;
@@ -44,233 +55,161 @@ export interface CliArgs {
   logLevel: LogLevel;
 }
 
-function printUsage(error?: string): never {
+function printUsage(error?: string, command?: Command): never {
   if (error) console.error(error);
-  console.error(
-    [
-      'Usage:',
-      '  appwalk explore <url> [options]',
-      '  appwalk generate <discovery-dir> [--flows 1,3] [-o output] [-e email] [-p password] [--storage-state path]',
-      '  appwalk run <url> [options]',
-      '',
-      'Explore/run options:',
-      '  -e, --email <email>                         Login username/email',
-      '  -p, --password <password>                   Login password',
-      '  -o, --output <dir>                          Output root; each CLI execution gets a subdirectory (default: ./appwalk-output)',
-      '  -n, --max-steps <number>                    Exploration action budget (default: 25)',
-      '      --max-concurrent-personas <number>       How many persona runs explore at once (default: 1)',
-      '  -m, --model <model>                         Provider model (required)',
-      '      --provider anthropic|gemini|ollama|grok|openai (required)',
-      '      --browser chromium|firefox|webkit         Browser engine to drive (default: chromium)',
-      '      --allow-destructive',
-      '      --block-methods METHOD,...',
-      '      --safety-config <path>',
-      '      --storage-state <path>',
-      '      --screenshots',
-      '      --trace                                    Save a Playwright trace (.zip) for exploration and each replayed flow',
-      '      --response-variant-max <number>           Maximum derived response scenarios',
-      '      --response-fixture-max-bytes <number>     Maximum captured fixture size',
-      '      --persona <name>',
-      '      --scope <text>                           Natural-language exploration objective',
-      '      --expect <text>                           Acceptance criterion (repeatable; requires --scope)',
-      '      --config <path>                           Global YAML config',
-      '      --quiet                                    Only final results and errors',
-      '      --verbose                                  Detailed user-facing progress',
-      '      --debug                                    Developer diagnostics',
-      '',
-      'Generate reads discovery.json and evidence.jsonl from the discovery directory.',
-      "The old 'test' command is no longer the full pipeline; use 'run'.",
-    ].join('\n'),
-  );
+  console.error(usageText(command));
   process.exit(EXIT_CODES.executionError);
 }
 
-function parseFlowSelection(value: string): number[] {
-  const ids = value.split(',').map((part) => Number(part.trim()));
-  if (ids.length === 0 || ids.some((id) => !Number.isInteger(id) || id < 1)) {
-    printUsage('Invalid --flows value "' + value + '". Use a comma-separated list such as 1,3.');
-  }
-  return [...new Set(ids)];
+/** What was asked for rather than done wrong: said on stdout, and the command succeeds. */
+function printAndExit(text: string): never {
+  process.stdout.write(`${text}\n`);
+  process.exit(EXIT_CODES.success);
 }
 
+function appwalkVersion(): string {
+  return (packageJson as { version: string }).version;
+}
+
+/** The text of a value for an option that takes one, or the error saying why it cannot be taken. */
+function valueFor(option: OptionSpec, flag: string, raw: string | undefined): unknown {
+  if (raw === undefined) throw new Error(`${flag} requires a value.`);
+  // A value that is itself an option means the value was left out: `--scope --verbose`.
+  if (findOption(raw) || HELP_FLAGS.has(raw) || VERSION_FLAGS.has(raw)) {
+    throw new Error(`${flag} requires a value, but the next argument is the option "${raw}".`);
+  }
+  if (raw === '') throw new Error(`Option "${flag}" needs a value that is not empty.`);
+  if (option.kind === 'integer') {
+    if (!/^\d+$/.test(raw)) throw new Error(`Option "${flag}" needs a whole number, got "${raw}".`);
+    return Number(raw);
+  }
+  return option.read ? option.read(raw) : raw;
+}
+
+const HELP_FLAGS = new Set(['-h', '--help']);
+const VERSION_FLAGS = new Set(['-V', '--version']);
+
 export function parseArgs(argv: string[]): CliArgs {
-  const [commandValue, ...commandArgs] = argv;
-  if (commandValue === 'test') {
+  const [first, ...rest] = argv;
+  if (first !== undefined && HELP_FLAGS.has(first)) printAndExit(usageText());
+  if (first !== undefined && VERSION_FLAGS.has(first)) printAndExit(appwalkVersion());
+  if (first === 'test') {
     printUsage("The 'test' command is reserved for running generated tests. Use 'run' for the full Appwalk workflow.");
   }
-  if (commandValue !== 'explore' && commandValue !== 'generate' && commandValue !== 'run') {
-    return printUsage();
-  }
-  const rest = [...commandArgs];
-  const url = rest[0] && !rest[0].startsWith('-') ? rest.shift() : undefined;
+  if (first !== 'explore' && first !== 'generate' && first !== 'run') return printUsage();
+  const command: Command = first;
+  if (rest.some((token) => HELP_FLAGS.has(token))) printAndExit(usageText(command));
 
   const args: CliArgs = {
-    command: commandValue,
-    url: url ?? '',
+    command,
+    url: '',
     output: DEFAULT_OUTPUT_DIR,
     maxSteps: DEFAULT_MAX_STEPS,
     maxConcurrentPersonas: DEFAULT_MAX_CONCURRENT_PERSONAS,
     browserEngine: 'chromium',
     allowDestructive: false,
-    blockMethods: [...DEFAULT_BLOCK_METHODS],
+    allowOrigins: [],
     screenshots: false,
     trace: false,
+    accounts: {},
+    accountName: DEFAULT_ACCOUNT,
     expectations: [],
     cliSpecified: new Set<string>(),
     logLevel: 'normal',
   };
-  if (url) args.cliSpecified.add('url');
-  const flagKeys = new Map([
-    ['--flows', 'flowSelection'],
-    ['-e', 'email'],
-    ['--email', 'email'],
-    ['-p', 'password'],
-    ['--password', 'password'],
-    ['-o', 'output'],
-    ['--output', 'output'],
-    ['-n', 'maxSteps'],
-    ['--max-steps', 'maxSteps'],
-    ['--max-concurrent-personas', 'maxConcurrentPersonas'],
-    ['--response-variant-max', 'responseVariantMax'],
-    ['--response-fixture-max-bytes', 'responseFixtureMaxBytes'],
-    ['-m', 'model'],
-    ['--model', 'model'],
-    ['--provider', 'provider'],
-    ['--browser', 'browserEngine'],
-    ['--block-methods', 'blockMethods'],
-    ['--safety-config', 'safetyConfigPath'],
-    ['--storage-state', 'storageStatePath'],
-    ['--persona', 'personaName'],
-    ['--scope', 'scope'],
-    ['--expect', 'expectations'],
-    ['--config', 'configPath'],
-    ['--allow-destructive', 'allowDestructive'],
-    ['--screenshots', 'screenshots'],
-    ['--trace', 'trace'],
-    ['--quiet', 'logLevel'],
-    ['--verbose', 'logLevel'],
-    ['--debug', 'logLevel'],
-  ]);
-  const valueFlags = new Set([
-    '--flows',
-    '-e',
-    '--email',
-    '-p',
-    '--password',
-    '-o',
-    '--output',
-    '-n',
-    '--max-steps',
-    '--max-concurrent-personas',
-    '--response-variant-max',
-    '--response-fixture-max-bytes',
-    '-m',
-    '--model',
-    '--provider',
-    '--browser',
-    '--block-methods',
-    '--safety-config',
-    '--storage-state',
-    '--persona',
-    '--scope',
-    '--expect',
-    '--config',
-  ]);
-  const repeatableFlags = new Set(['expectations']);
-  const seenFlags = new Set<string>();
+  const fields = args as unknown as Record<string, unknown>;
+  const positionals: string[] = [];
+  /** Which spelling gave each field, to say "more than once" and to refuse `--quiet --debug`. */
+  const givenAs = new Map<string, string>();
 
   for (let i = 0; i < rest.length; i += 1) {
-    const flag = rest[i]!;
-    const flagKey = flagKeys.get(flag);
-    if (flagKey === undefined) {
-      return printUsage(
-        flag.startsWith('-') ? `Unknown option "${flag}".` : `Unexpected positional argument "${flag}".`,
-      );
-    }
-    if (!repeatableFlags.has(flagKey)) {
-      if (seenFlags.has(flagKey)) return printUsage(`Option "${flag}" was specified more than once.`);
-      seenFlags.add(flagKey);
-    }
-    if (flag === '--allow-destructive') {
-      args.allowDestructive = true;
-      args.cliSpecified.add('allowDestructive');
+    const token = rest[i]!;
+    if (!token.startsWith('-') || token === '-') {
+      positionals.push(token);
       continue;
     }
-    if (flag === '--screenshots') {
-      args.screenshots = true;
-      args.cliSpecified.add('screenshots');
-      continue;
+    // `--max-steps=5` is `--max-steps 5`.
+    const equals = token.startsWith('--') ? token.indexOf('=') : -1;
+    const flag = equals > 0 ? token.slice(0, equals) : token;
+    const inline = equals > 0 ? token.slice(equals + 1) : undefined;
+    const option = findOption(flag);
+    if (!option) {
+      if (flag === '--block-methods') {
+        return printUsage(
+          'Option "--block-methods" is no longer supported: only GET, HEAD and OPTIONS pass unless --allow-destructive is set; allow a single address with a URL allow rule instead.',
+        );
+      }
+      return printUsage(`Unknown option "${flag}".`, command);
     }
-    if (flag === '--trace') {
-      args.trace = true;
-      args.cliSpecified.add('trace');
-      continue;
+    if (!option.commands.includes(command)) {
+      return printUsage(`Option "${flag}" does not apply to '${command}'.`, command);
     }
-    if (flag === '--quiet' || flag === '--verbose' || flag === '--debug') {
-      args.logLevel = flag.slice(2) as LogLevel;
-      args.cliSpecified.add('logLevel');
-      continue;
+    if (!option.repeatable) {
+      const earlier = givenAs.get(option.key);
+      if (earlier !== undefined) {
+        return printUsage(
+          earlier === flag
+            ? `Option "${flag}" was specified more than once.`
+            : `Options "${earlier}" and "${flag}" cannot be combined.`,
+          command,
+        );
+      }
+      givenAs.set(option.key, flag);
     }
-    const value = rest[i + 1];
-    if (valueFlags.has(flag) && value === undefined) {
-      return printUsage(`${flag} requires a value.`);
+    let value: unknown;
+    if (option.kind === 'flag') {
+      if (inline !== undefined) return printUsage(`Option "${flag}" takes no value.`, command);
+      value = option.sets ?? true;
+    } else {
+      const raw = inline ?? rest[i + 1];
+      try {
+        value = valueFor(option, flag, raw);
+      } catch (error) {
+        return printUsage((error as Error).message, command);
+      }
+      if (inline === undefined) i += 1;
     }
-    if (flag === '--flows' && value) args.flowSelection = parseFlowSelection(value);
-    else if ((flag === '-e' || flag === '--email') && value) {
-      args.email = value;
-      args.cliSpecified.add('email');
-    } else if ((flag === '-p' || flag === '--password') && value) {
-      args.password = value;
-      args.cliSpecified.add('password');
-    } else if ((flag === '-o' || flag === '--output') && value) {
-      args.output = value;
-      args.cliSpecified.add('output');
-    } else if ((flag === '-n' || flag === '--max-steps') && value) {
-      args.maxSteps = Number(value);
-      args.cliSpecified.add('maxSteps');
-    } else if (flag === '--max-concurrent-personas' && value) {
-      args.maxConcurrentPersonas = Number(value);
-      args.cliSpecified.add('maxConcurrentPersonas');
-    } else if (flag === '--response-variant-max' && value) {
-      args.responseVariantMax = Number(value);
-      args.cliSpecified.add('responseVariantMax');
-    } else if (flag === '--response-fixture-max-bytes' && value) {
-      args.responseFixtureMaxBytes = Number(value);
-      args.cliSpecified.add('responseFixtureMaxBytes');
-    } else if ((flag === '-m' || flag === '--model') && value) {
-      args.model = value;
-      args.cliSpecified.add('model');
-    } else if (flag === '--provider' && value) {
-      args.provider = value as ProviderName;
-      args.cliSpecified.add('provider');
-    } else if (flag === '--browser' && value) {
-      args.browserEngine = value as BrowserEngine;
-      args.cliSpecified.add('browserEngine');
-    } else if (flag === '--block-methods' && value) {
-      args.blockMethods = normalizeBlockMethods(value.split(','));
-      args.cliSpecified.add('blockMethods');
-    } else if (flag === '--safety-config' && value) {
-      args.safetyConfigPath = value;
-      args.cliSpecified.add('safetyConfigPath');
-    } else if (flag === '--storage-state' && value) {
-      args.storageStatePath = value;
-      args.cliSpecified.add('storageStatePath');
-    } else if (flag === '--persona' && value) {
-      args.personaName = value;
-      args.cliSpecified.add('personaName');
-    } else if (flag === '--scope' && value) {
-      args.scope = value;
-      args.cliSpecified.add('scope');
-    } else if (flag === '--expect' && value) {
-      args.expectations.push(value);
-      args.cliSpecified.add('expectations');
-    } else if (flag === '--config' && value) {
-      args.configPath = value;
-      args.cliSpecified.add('configPath');
-    } else continue;
-    i += 1;
+    if (option.repeatable) (fields[option.key] as unknown[]).push(value);
+    else fields[option.key] = value;
+    if (option.remembered !== false) args.cliSpecified.add(option.key);
+  }
+
+  if (positionals.length > 1) return printUsage(`Unexpected positional argument "${positionals[1]}".`, command);
+  if (positionals[0] !== undefined) {
+    args.url = positionals[0];
+    args.cliSpecified.add('url');
+  } else if (command === 'generate') {
+    return printUsage('generate needs the discovery directory of an earlier execution.', command);
   }
   return args;
+}
+
+/** A path written inside the config file is relative to that file, so the same config behaves the same from any
+ * working directory. (A path given on the command line stays relative to the working directory.) */
+function fromConfig(args: CliArgs, path: string): string {
+  return resolve(dirname(resolve(args.configPath!)), path);
+}
+
+/** What a config gives a command that generates tests, and a run: the accounts it declares and the origins it allows.
+ * A flag given on the command line wins over the config, as for every other option. */
+export function applyConfigGenerationInputs(args: CliArgs, config: AppwalkConfig): void {
+  if (!args.cliSpecified.has('allowOrigins') && config.safety?.allowOrigins) {
+    args.allowOrigins = config.safety.allowOrigins.map(normalizeOrigin);
+  }
+  if (!args.cliSpecified.has('email') && config.auth?.email) args.email = config.auth.email;
+  if (!args.cliSpecified.has('password') && config.auth?.password) args.password = config.auth.password;
+  if (!args.cliSpecified.has('storageStatePath') && config.auth?.storageState)
+    args.storageStatePath = fromConfig(args, config.auth.storageState);
+  args.accounts = Object.fromEntries(
+    Object.entries(config.accounts ?? {}).map(([name, account]) => [
+      name,
+      {
+        email: account.email,
+        password: account.password,
+        storageState: account.storageState ? fromConfig(args, account.storageState) : undefined,
+      },
+    ]),
+  );
 }
 
 export function applyConfig(args: CliArgs): CliArgs {
@@ -279,17 +218,15 @@ export function applyConfig(args: CliArgs): CliArgs {
     if (!args.provider) return printUsage('Missing provider. Pass --provider or define provider in --config.');
     if (!args.model) return printUsage('Missing model. Pass --model or define model in --config.');
     validateResolvedCliOptions(args);
-    if (args.expectations.length > 0 && !args.scope) {
-      return printUsage(
-        '--expect requires --scope. Expectations describe what should hold within a scoped exploration.',
-      );
-    }
+    validatePersonaNames(args);
+    validateExpectationScopes(args);
     return args;
   }
 
   const config = loadAppwalkConfig(args.configPath);
+  applyConfigGenerationInputs(args, config);
   if (!args.cliSpecified.has('url') && config.url) args.url = config.url;
-  if (!args.cliSpecified.has('output') && config.output) args.output = config.output;
+  if (!args.cliSpecified.has('output') && config.output) args.output = fromConfig(args, config.output);
   if (!args.cliSpecified.has('provider') && config.provider) args.provider = config.provider;
   if (!args.cliSpecified.has('model') && config.model) args.model = config.model;
   if (!args.cliSpecified.has('browserEngine') && config.browser) args.browserEngine = config.browser;
@@ -299,15 +236,12 @@ export function applyConfig(args: CliArgs): CliArgs {
     args.maxConcurrentPersonas = config.maxConcurrentPersonas;
   if (!args.cliSpecified.has('screenshots') && config.screenshots !== undefined) args.screenshots = config.screenshots;
   if (!args.cliSpecified.has('trace') && config.trace !== undefined) args.trace = config.trace;
-  if (!args.cliSpecified.has('email') && config.auth?.email) args.email = config.auth.email;
-  if (!args.cliSpecified.has('password') && config.auth?.password) args.password = config.auth.password;
-  if (!args.cliSpecified.has('storageStatePath') && config.auth?.storageState)
-    args.storageStatePath = config.auth.storageState;
   if (!args.cliSpecified.has('allowDestructive') && config.safety?.allowDestructive !== undefined)
     args.allowDestructive = config.safety.allowDestructive;
-  if (!args.cliSpecified.has('blockMethods') && config.safety?.blockMethods)
-    args.blockMethods = normalizeBlockMethods(config.safety.blockMethods);
-  if (!args.cliSpecified.has('safetyConfigPath') && config.safety?.config) args.safetyConfigPath = config.safety.config;
+  if (!args.cliSpecified.has('safetyConfigPath') && config.safety?.config)
+    args.safetyConfigPath = fromConfig(args, config.safety.config);
+  if (!args.cliSpecified.has('uploadsDir') && config.uploads?.dir)
+    args.uploadsDir = fromConfig(args, config.uploads.dir);
   if (!args.cliSpecified.has('scope') && config.scope) args.scope = config.scope;
   if (!args.cliSpecified.has('expectations') && config.expect) args.expectations = config.expect;
   args.runs = config.runs;
@@ -323,16 +257,35 @@ export function applyConfig(args: CliArgs): CliArgs {
     args.responseFixtureMaxBytes = config.responses.maxFixtureBytes;
   }
   validateResolvedCliOptions(args);
-  if (args.expectations.length > 0 && !args.scope) {
-    return printUsage('--expect requires --scope. Expectations describe what should hold within a scoped exploration.');
-  }
-  const invalidRunExpectation = args.runs?.find((run) => run.expect?.length && !(run.scope ?? args.scope)?.trim());
-  if (invalidRunExpectation) {
-    return printUsage(
-      'runs.expect requires a run scope or a global scope. Expectations describe what should hold within a scoped exploration.',
-    );
-  }
+  validatePersonaNames(args);
+  validateExpectationScopes(args);
   return args;
+}
+
+/** Expectations describe what should hold within a scoped exploration, so each run that has some needs a scope: its
+ * own, or the global one. A global `expect` is fine when every run that inherits it has a scope of its own. */
+function validateExpectationScopes(args: CliArgs): void {
+  const runs = args.runs?.length ? args.runs : [{ name: undefined, expect: undefined, scope: undefined }];
+  for (const run of runs) {
+    const expectations = run.expect ?? args.expectations;
+    const scope = run.scope ?? args.scope;
+    if (expectations.length > 0 && !scope?.trim()) {
+      const which = run.name ? `Run "${run.name}" has` : 'The run has';
+      printUsage(
+        `${which} expectations but no scope. Pass --scope, or set scope globally or on that run: expectations describe what should hold within a scoped exploration.`,
+      );
+    }
+  }
+}
+
+/** The one place a persona name is checked against the known ones, so a misspelt name stops the command before any
+ * run has started, not when its run begins after the earlier runs have already used their budget. */
+function validatePersonaNames(args: CliArgs): void {
+  const names = [args.personaName, ...(args.runs ?? []).map((run) => run.persona)];
+  const unknown = names.find((name) => name !== undefined && !Object.hasOwn(PERSONAS, name));
+  if (unknown !== undefined) {
+    printUsage(`Unknown persona "${unknown}". Available: ${Object.keys(PERSONAS).join(', ')}`);
+  }
 }
 
 function validateResolvedCliOptions(args: CliArgs): void {

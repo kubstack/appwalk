@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { chip, dim, paint, streamSupportsColor, type LogTone } from '../logging/logger.js';
 import { EXIT_CODES } from '../exit-codes.js';
-import type { ExecutionReport } from './contract.js';
+import { describeOutcome, type ExecutionReport, type OutcomeDescription } from './contract.js';
 
 export interface ArtifactRow {
   label: string;
@@ -26,20 +26,21 @@ export function renderArtifactPanel(
   return `\n${chip(title, colorEnabled)}\n${renderRows(rows, colorEnabled).join('\n')}\n`;
 }
 
+const OUTCOME_TONE: Record<OutcomeDescription['tone'], LogTone> = {
+  success: 'success',
+  warning: 'warn',
+  critical: 'error',
+};
+
 function outcomeFor(report: ExecutionReport): { tone: LogTone; message: string } {
-  switch (report.exitCode) {
-    case EXIT_CODES.success:
-      return { tone: 'success', message: 'passed — every confirmed flow verified cleanly' };
-    case EXIT_CODES.findings:
-      return {
-        tone: 'warn',
-        message: `${report.summary.confirmedFindings} finding${report.summary.confirmedFindings === 1 ? '' : 's'} confirmed — see report.html`,
-      };
-    case EXIT_CODES.executionError:
-      return { tone: 'error', message: 'execution failed — see report.json for details' };
-    default:
-      return { tone: 'warn', message: 'inconclusive — coverage incomplete or nothing replay-confirmed' };
-  }
+  const { tone, label } = describeOutcome(report);
+  const pointer =
+    report.exitCode === EXIT_CODES.findings
+      ? ' — see report.html'
+      : report.exitCode === EXIT_CODES.executionError
+        ? ' — see report.json for details'
+        : '';
+  return { tone: OUTCOME_TONE[tone], message: `${label}${pointer}` };
 }
 
 /** Renders the same `ExecutionReport` that drives report.json/report.html as a terminal panel,
@@ -67,8 +68,16 @@ export function renderExecutionSummary(
           },
         ]
       : []),
+    ...(summary.needsReview > 0 ? [{ label: 'needs review', value: `${summary.needsReview} flow(s)` }] : []),
+    ...(summary.errors > 0 ? [{ label: 'runs failed', value: String(summary.errors) }] : []),
+    ...(summary.evidenceWarnings > 0
+      ? [{ label: 'issues', value: `${summary.evidenceWarnings}, see the report` }]
+      : []),
     ...(summary.safetyBlockedRequests > 0
       ? [{ label: 'safety blocked', value: `${summary.safetyBlockedRequests} request(s)` }]
+      : []),
+    ...(summary.redirectedPastRules > 0
+      ? [{ label: 'redirected past rule', value: `${summary.redirectedPastRules} request(s) reached a blocked URL` }]
       : []),
     ...(summary.runtimeErrors > 0 ? [{ label: 'runtime errors', value: String(summary.runtimeErrors) }] : []),
   ];

@@ -8,8 +8,8 @@ test('a flow with no expectation, no failed request, and no runtime error has no
 });
 
 test('a flow with no expectation but only successful requests still has no evidence', () => {
-  // The exact shape of iris's 19 wrongly-"confirmed" flows in round 2: two bare navigates, both
-  // returning 200, nothing else observed.
+  // Two bare navigates, both returning 200, and nothing else observed: such a flow confirms
+  // nothing, because replaying a non-observation reproduces the same non-observation.
   const network: NetworkEntry[] = [
     { method: 'GET', url: 'https://example.test/orders', status: 200 },
     { method: 'GET', url: 'https://example.test/orders/1', status: 200 },
@@ -22,7 +22,7 @@ test('an explicit expectation counts as evidence on its own', () => {
 });
 
 test('a failed (4xx/5xx) request counts as evidence on its own', () => {
-  // The one genuinely confirmed case in round 2: a direct API call that got a real 401.
+  // A direct API call that got a real 401 is evidence.
   const network: NetworkEntry[] = [{ method: 'GET', url: 'https://example.test/api/admin/users', status: 401 }];
   assert.equal(hasMinimumChallengeEvidence(0, network, []), true);
 });
@@ -37,4 +37,12 @@ test('a recorded runtime error counts as evidence on its own', () => {
     { kind: 'request_failed', message: 'net::ERR_CONNECTION_RESET', url: 'https://example.test/api/orders' },
   ];
   assert.equal(hasMinimumChallengeEvidence(0, [], runtimeErrors), true);
+});
+
+test('navigation noise and errors caused by the safety guard are not evidence', () => {
+  const noise: RuntimeErrorEntry[] = [
+    { kind: 'request_failed', message: 'net::ERR_ABORTED', url: 'https://example.test/a', lifecycle: true },
+    { kind: 'request_failed', message: 'blocked', url: 'https://example.test/api/orders', safetyRelated: true },
+  ];
+  assert.equal(hasMinimumChallengeEvidence(0, [], noise), false);
 });

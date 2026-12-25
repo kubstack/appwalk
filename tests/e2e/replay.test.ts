@@ -4,7 +4,7 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 import { installResponseFixtures, type ResponseFixture, type ResponseVariant } from '../../src/response/variants.js';
 import { EvidenceRecorder } from '../../src/evidence/recorder.js';
-import { replay } from '../../src/verify/replay.js';
+import { expectedObservations, extractActions, replay } from '../../src/verify/replay.js';
 import type { ToolCall } from '../../src/providers/provider.js';
 
 const startUrl = 'https://example.test/start';
@@ -63,7 +63,7 @@ async function runVariantReplay(fetchOnClick: boolean) {
   return result;
 }
 
-test('does not reuse a fixture for an unknown URL in the same dynamic pattern', async () => {
+test('does not reuse a fixture for another resource under the same path', async () => {
   const server = createServer((request, response) => {
     if (request.url === '/start') {
       response.writeHead(200, { 'content-type': 'text/html' });
@@ -95,7 +95,6 @@ test('does not reuse a fixture for an unknown URL in the same dynamic pattern', 
         {
           method: 'GET',
           url: `${origin}/api/orders/42`,
-          urlPattern: `${origin}/api/orders/*`,
           occurrence: 1,
           status: 200,
           body: { status: 'captured' },
@@ -134,4 +133,257 @@ test('confirms a response variant only after its source response was applied', a
   assert.equal(result.variantExpectationResult?.expectation?.status, 'met');
   assert.equal(result.variantExpectationStep, 0);
   assert.equal(result.reproduced, true);
+});
+
+// Replay applies the same verdict as exploration, so it must not call stability satisfied when no burst ran.
+test('replay does not pass stability verification for actions that contain no burst', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<button aria-label="Save">Save</button>');
+    const recorder = new EvidenceRecorder(page.context());
+    const actions: ToolCall[] = [{ id: '1', name: 'click', input: { locator: 'role=button[name="Save"]' } }];
+
+    const result = await replay(page, actions, 'stability', recorder);
+
+    assert.equal(result.verificationPassed, false);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The check of a variant's expected outcome runs between replayed steps. It is not one of the recorded actions
+// and must not change how they run, and it must not hold the replay up while the outcome is not there yet.
+const VARIANT_PAGE = `<button id="first">First</button>
+<button id="second" onclick="document.getElementById('out').textContent = confirm('sure?') ? 'accepted' : 'declined'">Second</button>
+<output id="out"></output>`;
+const variantSource = {
+  selector: { method: 'GET', url: 'https://example.test/api', occurrence: 1 },
+  isMatched: () => true,
+};
+
+async function replayVariant(
+  actions: ToolCall[],
+  expectation: { assertion: 'containsText'; locator: string; value: string },
+) {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(VARIANT_PAGE);
+    const startedAt = Date.now();
+    const result = await replay(
+      page,
+      actions,
+      'completion',
+      new EvidenceRecorder(page.context()),
+      [],
+      expectation,
+      undefined,
+      undefined,
+      variantSource,
+    );
+    return { result, elapsedMs: Date.now() - startedAt, output: await page.locator('#out').textContent() };
+  } finally {
+    await browser.close();
+  }
+}
+
+test('the variant outcome check does not discard a handler armed by a recorded step', async () => {
+  const { result, output } = await replayVariant(
+    [
+      { id: '1', name: 'handleDialog', input: { behavior: 'accept' } },
+      { id: '2', name: 'click', input: { locator: '#second' } },
+    ],
+    { assertion: 'containsText', locator: '#out', value: 'accepted' },
+  );
+
+  assert.equal(output, 'accepted', 'the click met the dialog the previous step armed to accept');
+  assert.equal(result.variantExpectationResult?.expectation?.status, 'met');
+  assert.equal(result.variantExpectationStep, 1);
+});
+
+test('the variant outcome check does not wait out an outcome that has not happened yet between steps', async () => {
+  const { result, elapsedMs } = await replayVariant(
+    [
+      { id: '1', name: 'click', input: { locator: '#first' } },
+      { id: '2', name: 'click', input: { locator: '#first' } },
+      { id: '3', name: 'handleDialog', input: { behavior: 'accept' } },
+      { id: '4', name: 'click', input: { locator: '#second' } },
+    ],
+    { assertion: 'containsText', locator: '#out', value: 'accepted' },
+  );
+
+  assert.equal(result.variantExpectationResult?.expectation?.status, 'met');
+  // Three unmet checks used to wait up to 5 s each before the outcome appeared at the last step.
+  assert.ok(elapsedMs < 6000, `took ${elapsedMs} ms`);
+});
+
+test('an outcome that never appears is still waited for once, after the last step, and reported as unmet', async () => {
+  const { result, elapsedMs } = await replayVariant([{ id: '1', name: 'click', input: { locator: '#first' } }], {
+    assertion: 'containsText',
+    locator: '#out',
+    value: 'never',
+  });
+
+  assert.equal(result.variantExpectationResult, undefined, 'never observed');
+  assert.ok(elapsedMs >= 4500, 'the final check still tolerates a late render');
+  assert.ok(elapsedMs < 9000, `but only that one: ${elapsedMs} ms`);
+});
+
+// A variant is meant to end differently from the flow it was derived from — an out-of-stock response never reaches
+// the order confirmation the base flow ends on. Its verdict is therefore its own expectation, observed after the
+// patched response was applied, and not the base persona's verification mode. Pinned so that tightening replay
+// verification cannot quietly make every such variant unconfirmable.
+const OUT_OF_STOCK_PAGE =
+  '<button id="buy">Buy</button><p id="notice"></p><script>document.getElementById("buy").onclick = () => { document.getElementById("notice").textContent = "Out of stock"; };</script>';
+
+async function replayOutOfStock(options: { withExpectation: boolean; responseApplied: boolean }) {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(OUT_OF_STOCK_PAGE);
+    return await replay(
+      page,
+      [{ id: '1', name: 'click', input: { locator: '#buy' } }],
+      'completion',
+      new EvidenceRecorder(page.context()),
+      [],
+      options.withExpectation ? { assertion: 'containsText', locator: '#notice', value: 'Out of stock' } : undefined,
+      undefined,
+      undefined,
+      options.withExpectation
+        ? { selector: variantSource.selector, isMatched: () => options.responseApplied }
+        : undefined,
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
+test("a variant is confirmed by its own expectation even though the base flow's outcome is not reached", async () => {
+  const base = await replayOutOfStock({ withExpectation: false, responseApplied: false });
+  const variant = await replayOutOfStock({ withExpectation: true, responseApplied: true });
+
+  assert.equal(base.verificationPassed, false, 'without the variant, "Out of stock" is not a completed flow');
+  assert.equal(variant.verificationPassed, true);
+  assert.equal(variant.reproduced, true);
+});
+
+test('a variant whose response was never applied is not confirmed, whatever the page shows', async () => {
+  const variant = await replayOutOfStock({ withExpectation: true, responseApplied: false });
+
+  assert.equal(
+    variant.variantExpectationResult,
+    undefined,
+    'the expectation is not even evaluated before the response',
+  );
+  assert.equal(variant.reproduced, false);
+});
+
+// Replay reproduces what the agent did, so it has to be given what the agent did. A field that validates its
+// input shows the difference: the account's own e-mail is valid, the blanked placeholder evidence keeps is not.
+const VALIDATING_PAGE = `<input id="mail" type="email" aria-label="Contact e-mail">
+<button id="check" onclick="document.getElementById('verdict').textContent = document.getElementById('mail').checkValidity() ? 'Valid address' : 'Invalid address'">Check</button>
+<output id="verdict"></output>`;
+
+async function replayContactForm(email: string) {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(VALIDATING_PAGE);
+    const steps = [
+      { toolCall: { name: 'fill', input: { locator: 'role=textbox[name="Contact e-mail"]', value: email } } },
+      { toolCall: { name: 'click', input: { locator: '#check' } } },
+      {
+        toolCall: {
+          name: 'verifyExpectation',
+          input: { expectationIndex: 1, assertion: 'containsText', locator: '#verdict', value: 'Valid address' },
+        },
+        result: { expectation: { status: 'met' as const, detail: 'Locator #verdict contains the expected text.' } },
+      },
+    ];
+    return await replay(
+      page,
+      extractActions(steps),
+      'completion',
+      new EvidenceRecorder(page.context()),
+      expectedObservations(steps),
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
+test('replay of the steps as they ran reproduces a check that depends on the typed account e-mail', async () => {
+  const result = await replayContactForm('qa.tester@example.com');
+
+  assert.equal(result.expectationsReproduced, true);
+  assert.equal(result.reproduced, true);
+});
+
+test('replay of the same steps with the e-mail blanked, as evidence keeps it, cannot reproduce them', async () => {
+  const result = await replayContactForm('[REDACTED]');
+
+  assert.equal(result.expectationsReproduced, false, 'the blanked value is not an e-mail address');
+  assert.equal(result.reproduced, false);
+});
+
+// Absence checks count only for something seen before. Replay runs the recorded steps in order, so the check
+// that saw the element and the action that removed it are replayed before the "hidden" check.
+async function replayRemoval(withPresenceCheck: boolean) {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(
+      `<ul><li id="row">Item <button id="remove" onclick="document.getElementById('row').remove()">Remove</button></li></ul>`,
+    );
+    const expectation = (assertion: string, status: 'met') => ({
+      toolCall: { name: 'verifyExpectation', input: { expectationIndex: 1, assertion, locator: '#row' } },
+      result: { expectation: { status, detail: '' } },
+    });
+    const steps = [
+      ...(withPresenceCheck ? [expectation('visible', 'met')] : []),
+      { toolCall: { name: 'click', input: { locator: '#remove' } } },
+      expectation('hidden', 'met'),
+    ];
+    return await replay(
+      page,
+      extractActions(steps),
+      'removal',
+      new EvidenceRecorder(page.context()),
+      expectedObservations(steps),
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
+test('replay reproduces a removal whose element was checked before it was removed', async () => {
+  const result = await replayRemoval(true);
+
+  assert.equal(result.expectationsReproduced, true);
+  assert.equal(result.reproduced, true);
+});
+
+test('replay cannot reproduce a "hidden" check on an element that was never seen', async () => {
+  const result = await replayRemoval(false);
+
+  assert.equal(result.expectationsReproduced, false);
+});
+
+test('a failed replay step is numbered from 1, the way a person counts the recorded steps', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<button id="ok" onclick="this.textContent = \'Done\'">Go</button>');
+    const steps = [
+      { toolCall: { name: 'click', input: { locator: '#ok' } } },
+      { toolCall: { name: 'click', input: { locator: '#missing' } } },
+    ];
+    const result = await replay(page, extractActions(steps), 'completion', new EvidenceRecorder(page.context()), []);
+    assert.equal(result.failedAt?.step, 2);
+    assert.equal(result.failedAt?.action, 'click');
+  } finally {
+    await browser.close();
+  }
 });

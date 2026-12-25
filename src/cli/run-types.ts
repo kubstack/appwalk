@@ -9,6 +9,25 @@ export interface FlowFinding {
   failure?: string;
 }
 
+/**
+ * The start URL a generated test navigates to before its flow, or none when the flow starts where the test's own
+ * setup already lands. The first flow of a run starts on the run's entry page (the setup's navigation or login);
+ * every later flow starts from the page the first one began on, which the test has to open itself. The rule is the
+ * flow's position within its run, never within the whole execution, so `run` and `generate` cannot disagree on it.
+ */
+/**
+ * What groups a base flow with the response variants derived from it, so they share one captured set of fixtures.
+ * It names the flow by its run and its position in the run, which `run` knows while it explores and a discovery
+ * manifest records for every flow, so both ways of generating group flows identically.
+ */
+export function fixtureBaseId(runId: string, runFlowIndex: number): string {
+  return `${runId}-flow-${runFlowIndex + 1}`;
+}
+
+export function codegenStartUrl(runFlowIndex: number, startUrl: string): string | undefined {
+  return runFlowIndex === 0 ? undefined : startUrl;
+}
+
 export interface ConfirmedFlow extends FlowEntries {
   origin: 'discovered' | 'derived';
   sourceFlowIndex?: number;

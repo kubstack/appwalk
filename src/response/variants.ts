@@ -7,4 +7,5 @@ export * from './types.js';
 export * from './extraction.js';
 export * from './variant-parsing.js';
 export * from './variant-prompt.js';
+export * from './fixture-url.js';
 export * from './install-fixtures.js';

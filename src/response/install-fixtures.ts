@@ -1,45 +1,61 @@
 import type { Page } from 'playwright';
-import { responseFixtureUrlPattern } from './extraction.js';
+import { canonicalFixtureUrl } from './fixture-url.js';
 import type { ResponseFixture, ResponseFixtureInstallOptions } from './types.js';
+
+/**
+ * The fixture for the n-th request (1-based) of one method and URL. A request past the last captured
+ * occurrence repeats the last one, so a poll that runs once more than during discovery stays stable;
+ * a request inside the captured range whose own response was not captured gets none.
+ */
+export function selectFixture(
+  fixtures: readonly ResponseFixture[],
+  requestNumber: number,
+): ResponseFixture | undefined {
+  const numbered = fixtures.map((fixture, index) => ({ fixture, occurrence: fixture.occurrence ?? index + 1 }));
+  const exact = numbered.find((item) => item.occurrence === requestNumber);
+  if (exact) return exact.fixture;
+  const last = numbered.reduce((best, item) => (item.occurrence > best.occurrence ? item : best));
+  return requestNumber > last.occurrence ? last.fixture : undefined;
+}
 
 export async function installResponseFixtures(
   page: Page,
   fixtures: ResponseFixture[],
   options: ResponseFixtureInstallOptions = {},
 ): Promise<void> {
-  type FixtureQueue = { items: ResponseFixture[]; next: number };
-  const patternGroups = new Map<string, ResponseFixture[]>();
+  // One sequence per method and exact URL: a fixture answers only the request it was captured from.
+  const sequences = new Map<string, { fixtures: ResponseFixture[]; requests: number }>();
+  const urls = new Set<string>();
   for (const fixture of fixtures) {
-    const pattern = fixture.urlPattern ?? responseFixtureUrlPattern(fixture.url);
-    const group = patternGroups.get(pattern) ?? [];
-    group.push(fixture);
-    patternGroups.set(pattern, group);
+    const url = canonicalFixtureUrl(fixture.url);
+    urls.add(url);
+    const key = `${fixture.method} ${url}`;
+    const sequence = sequences.get(key) ?? { fixtures: [], requests: 0 };
+    sequence.fixtures.push(fixture);
+    sequences.set(key, sequence);
   }
+  if (sequences.size === 0) return;
 
-  for (const [pattern, group] of patternGroups) {
-    const exactQueues = new Map<string, FixtureQueue>();
-    for (const fixture of group) {
-      const exactKey = `${fixture.method} ${fixture.url}`;
-      const exactQueue = exactQueues.get(exactKey) ?? { items: [], next: 0 };
-      exactQueue.items.push(fixture);
-      exactQueues.set(exactKey, exactQueue);
-    }
-
-    await page.route(pattern, async (route) => {
-      const method = route.request().method();
-      const exactQueue = exactQueues.get(`${method} ${route.request().url()}`);
-      if (!exactQueue || exactQueue.items.length === 0) {
-        await route.continue();
+  await page.route(
+    (url) => urls.has(canonicalFixtureUrl(url.href)),
+    async (route) => {
+      const request = route.request();
+      const sequence = sequences.get(`${request.method()} ${canonicalFixtureUrl(request.url())}`);
+      // The n-th request for a URL gets the response captured as its n-th occurrence.
+      const fixture = sequence && selectFixture(sequence.fixtures, (sequence.requests += 1));
+      if (!fixture) {
+        // Another method on a captured URL, or a request whose own response was not captured. Page routes run
+        // before the context-level safety guard, so sending it with `continue()` would skip the guard;
+        // `fallback()` hands it on so the guard still decides.
+        await route.fallback();
         return;
       }
-      const fixture = exactQueue.items[Math.min(exactQueue.next, exactQueue.items.length - 1)]!;
-      exactQueue.next += 1;
       await route.fulfill({
         status: fixture.status,
         contentType: 'application/json',
         body: JSON.stringify(fixture.body),
       });
-      options.onFixtureApplied?.(fixture, route.request().url());
-    });
-  }
+      options.onFixtureApplied?.(fixture, request.url());
+    },
+  );
 }

@@ -18,8 +18,12 @@ export interface ToolResult {
   screenshot?: string;
 }
 
-/** Tool calls are intentionally small; a large completion only increases token pressure. */
-export const AGENT_MAX_OUTPUT_TOKENS = 1024;
+/**
+ * Upper bound of one model answer, not a target: only generated tokens are billed. A tool call is small, but a model
+ * that thinks before answering spends this budget on the thinking first, and a limit that is too low ends the turn
+ * empty before any call is made.
+ */
+export const AGENT_MAX_OUTPUT_TOKENS = 4096;
 
 export type ProviderTurn =
   { type: 'tool_call'; toolCall: ToolCall } | { type: 'text'; text: string; incompleteReason?: string };

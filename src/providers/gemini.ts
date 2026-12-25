@@ -2,7 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import type { Content, Part } from '@google/genai';
 import type { LlmProvider, ProviderCallOptions, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
 import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
-import { estimateRequestTokens, sharedRateLimitCoordinator } from './rate-limit.js';
+import { estimateRequestTokens, sharedRateLimitCoordinator, type RateLimitCoordinator } from './rate-limit.js';
 import { Logger } from '../logging/logger.js';
 import { providerStatus, withHostedProviderRequest, HOSTED_PROVIDER_REQUEST_TIMEOUT_MS } from './request-policy.js';
 
@@ -18,6 +18,13 @@ function toGeminiTools(tools: ToolDefinition[]) {
   ];
 }
 
+/** Gemini says how long to wait in the body of a 429: `{"@type":".../RetryInfo","retryDelay":"37s"}`. */
+export function geminiRetryDelayMs(error: unknown): number | undefined {
+  const message = error instanceof Error ? error.message : '';
+  const seconds = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(message)?.[1];
+  return seconds === undefined ? undefined : Math.ceil(Number(seconds) * 1000) + 1_000;
+}
+
 export class GeminiProvider implements LlmProvider {
   private readonly client: GoogleGenAI;
   private readonly model: string;
@@ -27,9 +34,17 @@ export class GeminiProvider implements LlmProvider {
   // repeated prefix if it's literally present in the request.
   private contents: Content[] = [];
   private requestIndex = 0;
+  /** The id the model gave its pending tool call, if it gave one; the answer must carry the same. */
+  private pendingCallId: string | undefined;
   private readonly logger: Logger;
 
-  constructor(apiKey: string, model: string, logger = new Logger('quiet')) {
+  constructor(
+    apiKey: string,
+    model: string,
+    logger = new Logger('quiet'),
+    /** Shared by every provider of the process, since they all draw on one account's quota; a test passes its own. */
+    private readonly rateLimits: RateLimitCoordinator = sharedRateLimitCoordinator,
+  ) {
     this.client = new GoogleGenAI({
       apiKey,
       httpOptions: { timeout: HOSTED_PROVIDER_REQUEST_TIMEOUT_MS, retryOptions: { attempts: 1 } },
@@ -60,6 +75,7 @@ export class GeminiProvider implements LlmProvider {
     const parts: Part[] = [
       {
         functionResponse: {
+          ...(this.pendingCallId ? { id: this.pendingCallId } : {}),
           name: toolResult.toolName,
           response: { output: toolResult.result },
         },
@@ -103,19 +119,21 @@ export class GeminiProvider implements LlmProvider {
         signal,
         logger: this.logger,
         beforeAttempt: (attemptSignal) =>
-          sharedRateLimitCoordinator.acquire(
+          this.rateLimits.acquire(
             `gemini:${this.model}`,
             estimateRequestTokens(request, maxOutputTokens),
             this.logger,
             attemptSignal,
           ),
         retryDelayMs: (error) =>
-          providerStatus(error) === 429 ? sharedRateLimitCoordinator.retryDelayMs(`gemini:${this.model}`) : undefined,
+          providerStatus(error) === 429
+            ? (geminiRetryDelayMs(error) ?? this.rateLimits.retryDelayMs(`gemini:${this.model}`))
+            : undefined,
       },
     );
     const response = result;
     const responseHeaders = response.sdkHttpResponse?.responseInternal.headers;
-    if (responseHeaders) sharedRateLimitCoordinator.observe(`gemini:${this.model}`, responseHeaders);
+    if (responseHeaders) this.rateLimits.observe(`gemini:${this.model}`, responseHeaders);
 
     const usage = response.usageMetadata;
     this.logger.debug('provider.response_received', 'Gemini response received', {
@@ -151,6 +169,7 @@ export class GeminiProvider implements LlmProvider {
       this.contents.push({ role: 'model', parts: firstCallPart ? [firstCallPart] : [] });
 
       const [call] = functionCalls;
+      this.pendingCallId = call?.id;
       return {
         type: 'tool_call',
         toolCall: {

@@ -1,3 +1,5 @@
+import { parseTextLocator } from '../locator-syntax.js';
+
 const ROLE_PATTERN = /^role=([a-z]+)\[name="([^"]*)"\](?:\s*>>\s*nth=(\d+))?$/i;
 const TEXT_EXACT_PATTERN = /^text="([^"]*)"$/;
 const TEXT_REGEX_PATTERN = /^text=\/(.+)\/([a-z]*)$/;
@@ -17,6 +19,17 @@ export function serializeJsValue(value: unknown): string {
   const serialized = JSON.stringify(value);
   if (serialized === undefined) throw new Error('Cannot serialize value into generated JavaScript.');
   return serialized.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}
+
+function assertValidRegExp(pattern: string, flags: string): void {
+  try {
+    new RegExp(pattern, flags);
+  } catch (error) {
+    throw new Error(
+      `Invalid text locator regular expression: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
 }
 
 /** Turns one of our internal Playwright locator strings into readable generated-test source. */
@@ -39,6 +52,14 @@ function toLocatorExpressionFromRoot(locator: string, root: string): string {
     return expr;
   }
 
+  const textLocator = parseTextLocator(locator);
+  if (textLocator) {
+    const { text } = textLocator;
+    if (text.kind === 'string') return `${root}.${textLocator.method}('${escapeJsString(text.text)}')`;
+    assertValidRegExp(text.pattern, text.flags);
+    return `${root}.${textLocator.method}(new RegExp(${serializeJsValue(text.pattern)}, ${serializeJsValue(text.flags)}))`;
+  }
+
   const textExactMatch = locator.match(TEXT_EXACT_PATTERN);
   if (textExactMatch) {
     return `${root}.getByText('${escapeJsString(textExactMatch[1]!)}', { exact: true })`;
@@ -48,14 +69,7 @@ function toLocatorExpressionFromRoot(locator: string, root: string): string {
   if (textRegexMatch) {
     const pattern = textRegexMatch[1]!;
     const flags = textRegexMatch[2]!;
-    try {
-      new RegExp(pattern, flags);
-    } catch (error) {
-      throw new Error(
-        `Invalid text locator regular expression: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
-    }
+    assertValidRegExp(pattern, flags);
     return `${root}.getByText(new RegExp(${serializeJsValue(pattern)}, ${serializeJsValue(flags)}))`;
   }
 

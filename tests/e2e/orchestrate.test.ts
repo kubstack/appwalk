@@ -1,29 +1,28 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium, devices, type Browser } from 'playwright';
+import { applyConfig, parseArgs } from '../../src/cli/args.js';
 import {
   attachCrashDetection,
+  exploreRuns,
+  runOutcome,
   attachPopupDetection,
   attachWebSocketCapture,
   createTraceSession,
   deviceContextOptions,
   startTracing,
   stopTracing,
-  writeDiscoveryArtifacts,
-  type ExplorationBatch,
 } from '../../src/cli/orchestrate.js';
-import { createBrowserLifecycle } from '../../src/cli/browser-lifecycle.js';
+import { BrowserTracker, createBrowserLifecycle } from '../../src/cli/browser-lifecycle.js';
 import type { Persona } from '../../src/agent/personas.js';
 import { executeToolCall, type TabRegistryHandle } from '../../src/agent/tools.js';
 import { EvidenceRecorder } from '../../src/evidence/recorder.js';
 import { Logger } from '../../src/logging/logger.js';
-import { Redactor } from '../../src/security/redaction.js';
-import type { CliArgs } from '../../src/cli/args.js';
 
 const WEBSOCKET_ACCEPT_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -96,90 +95,6 @@ function spyLogger(): { logger: Logger; verboseMessages: string[] } {
   logger.debug = () => {};
   return { logger, verboseMessages };
 }
-
-test('discovery manifest does not persist captured flow state', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'appwalk-discovery-state-'));
-  const state = JSON.stringify({
-    cookies: [{ name: 'session', value: 'secret-token', domain: 'example.test', path: '/' }],
-    origins: [],
-  });
-  const args = {
-    url: 'https://example.test',
-    maxSteps: 25,
-    expectations: [],
-    output: directory,
-  } as unknown as CliArgs;
-
-  try {
-    const manifestPath = writeDiscoveryArtifacts({
-      executionId: 'execution-1',
-      args,
-      evidencePath: join(directory, 'evidence.jsonl'),
-      allEntries: [],
-      evidenceIssues: [],
-      redactor: new Redactor(['secret-token']),
-      confirmedFlows: [
-        {
-          name: 'Account flow',
-          title: 'Account flow',
-          entries: [],
-          startUrl: 'https://example.test/account',
-          startStorageState: state,
-          origin: 'discovered',
-          sourceFlowIndex: 0,
-        },
-      ],
-      runs: [
-        {
-          runId: 'run-1',
-          runName: 'baseline',
-          args,
-          evidencePath: join(directory, 'evidence.jsonl'),
-          allEntries: [],
-          confirmedFlows: [],
-          replayConfirmedIds: [1],
-          findings: [],
-          responseVariantAudits: [],
-          safety: {
-            blockedRequests: 0,
-            explorationBlocked: 0,
-            replayBlocked: 0,
-            byMethod: {},
-            samples: [],
-            safetyRelatedRuntimeErrors: 0,
-          },
-          runtimeErrors: [],
-          replayFailures: {},
-          discovery: {
-            history: [],
-            flows: [
-              {
-                startIndex: 0,
-                endIndex: 0,
-                finalText: 'Account flow',
-                title: 'Account flow',
-                verified: true,
-                startUrl: 'https://example.test/account',
-                startStorageState: state,
-              },
-            ],
-            exhausted: false,
-            stopReason: 'completed',
-            expectationResults: [],
-          },
-        },
-      ],
-    } as unknown as ExplorationBatch);
-
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { flows: Array<Record<string, unknown>> };
-    assert.equal('startStorageState' in manifest.flows[0]!, false);
-    assert.equal('startStorageStatePath' in manifest.flows[0]!, false);
-    assert.doesNotMatch(readFileSync(manifestPath, 'utf8'), /secret-token/);
-    assert.equal(existsSync(join(directory, 'storage-state')), false);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
 
 async function routedPage(browser: import('playwright').Browser) {
   const context = await browser.newContext();
@@ -258,7 +173,7 @@ test('a popup the page opens itself is reachable via switchTab, not just logged'
       }),
     ]);
 
-    // Phase 1 (logging) already proved the event is observed; this proves it's actually usable —
+    // The popup was seen by the listener; this proves what it saw is usable —
     // the tab registry the agent's next switchTab call reads now contains the popup.
     assert.equal(tabRegistryHandle.tabs.size, 2);
     assert.ok(
@@ -534,17 +449,14 @@ test('trace session follows reopenBrowser into a second trace segment', async ()
     await page.goto('data:text/html,<h1>before restart</h1>');
     const traceSession = await createTraceSession(context, join(directory, 'flow.zip'), logger);
     const browserLifecycle = createBrowserLifecycle({
+      browsers: new BrowserTracker(),
       browserEngine: 'chromium',
       preparePage: async (preparedPage) => traceSession.switchTo(preparedPage),
     });
-    const result = await executeToolCall(
-      page,
-      { id: 'reopen', name: 'reopenBrowser', input: {} },
-      undefined,
-      undefined,
-      traceSession,
+    const result = await executeToolCall(page, { id: 'reopen', name: 'reopenBrowser', input: {} }, undefined, {
+      browserRestartHooks: traceSession,
       browserLifecycle,
-    );
+    });
     reopenedBrowser = result.activePage?.context().browser() ?? undefined;
     await traceSession.finish();
 
@@ -555,6 +467,50 @@ test('trace session follows reopenBrowser into a second trace segment', async ()
     }
   } finally {
     await reopenedBrowser?.close();
+    await browser.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('exploreRuns returns cancelled runs instead of throwing when the execution is already cancelled', async () => {
+  const output = mkdtempSync(join(tmpdir(), 'appwalk-cancelled-'));
+  try {
+    const args = applyConfig(
+      parseArgs(['run', 'https://example.test', '--provider', 'ollama', '--model', 'm', '--output', output]),
+    );
+    const controller = new AbortController();
+    controller.abort(new Error('Execution cancelled by signal.'));
+
+    const batch = await exploreRuns(args, 'execution-1', controller.signal);
+
+    assert.equal(batch.runs.length, 1);
+    assert.equal(runOutcome(batch.runs[0]!).stopReason, 'cancelled');
+    assert.equal(batch.runs[0]!.discovery, undefined, 'a run that never started explored nothing');
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+// The run finishes its exploration trace once on the normal path and again when it ends, whatever happened in
+// between; the second call must be harmless.
+test('finishing a trace session twice saves the trace once and does not fail', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'appwalk-trace-twice-'));
+  const logger = new Logger('quiet');
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext();
+    await (await context.newPage()).goto('data:text/html,<h1>trace</h1>');
+    const tracePath = join(directory, 'flow.zip');
+    const traceSession = await createTraceSession(context, tracePath, logger);
+
+    await traceSession.finish();
+    const size = statSync(tracePath).size;
+    await context.close();
+    await assert.doesNotReject(traceSession.finish());
+
+    assert.ok(size > 0);
+    assert.equal(statSync(tracePath).size, size, 'the saved trace is left as it was');
+  } finally {
     await browser.close();
     rmSync(directory, { recursive: true, force: true });
   }

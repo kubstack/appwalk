@@ -1,3 +1,5 @@
+import { REDACTED_VALUE, SENSITIVE_QUERY } from '../../security/redaction.js';
+
 export const GENERATED_FIXTURES_HELPER = `import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +9,6 @@ type ResponseFixture = {
   method: string;
   url: string;
   occurrence?: number;
-  urlPattern?: string;
   status: number;
   body: unknown;
 };
@@ -20,7 +21,10 @@ type VariantScenario = {
   sourceOccurrence?: number;
   patches: ResponsePatch[];
 };
-type FixtureQueue = { items: ResponseFixture[]; next: number };
+type FixtureSequence = { fixtures: ResponseFixture[]; requests: number };
+
+const REDACTED_VALUE = ${JSON.stringify(REDACTED_VALUE)};
+const SENSITIVE_QUERY = new RegExp(${JSON.stringify(SENSITIVE_QUERY.source)}, 'i');
 
 const fixtureDirectory = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
@@ -32,6 +36,24 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+// A captured URL was redacted (a sensitive query value is blanked and the query re-encoded); a live request
+// URL was not. Both are reduced to this one form before they are compared.
+function canonicalUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    for (const name of new Set(parsed.searchParams.keys())) {
+      if (SENSITIVE_QUERY.test(name)) parsed.searchParams.set(name, REDACTED_VALUE);
+    }
+    if (parsed.search) parsed.search = parsed.searchParams.toString();
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+const FORBIDDEN_PATH_TOKENS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function parsePath(path: string): Array<string | number> | null {
   if (path === '$' || !path.startsWith('$')) return null;
   const tokens: Array<string | number> = [];
@@ -39,7 +61,7 @@ function parsePath(path: string): Array<string | number> | null {
   while (offset < path.length) {
     if (path[offset] === '.') {
       const match = /^\\.([A-Za-z_][A-Za-z0-9_-]*)/.exec(path.slice(offset));
-      if (!match) return null;
+      if (!match || FORBIDDEN_PATH_TOKENS.has(match[1]!)) return null;
       tokens.push(match[1]!);
       offset += match[0].length;
       continue;
@@ -56,17 +78,23 @@ function parsePath(path: string): Array<string | number> | null {
   return tokens.length > 0 ? tokens : null;
 }
 
+// The container's own entry for the token: an array takes an index below its length, an object an own key.
+function hasOwnEntry(container: object, token: string | number): boolean {
+  if (Array.isArray(container)) return typeof token === 'number' && token < container.length;
+  return typeof token === 'string' && Object.hasOwn(container, token);
+}
+
 function setExistingJsonPath(root: unknown, path: string, value: unknown): boolean {
   const tokens = parsePath(path);
   if (!tokens) return false;
   let current: unknown = root;
   for (let index = 0; index < tokens.length - 1; index += 1) {
     const token = tokens[index]!;
-    if (current === null || typeof current !== 'object' || !(token in current)) return false;
+    if (current === null || typeof current !== 'object' || !hasOwnEntry(current, token)) return false;
     current = (current as Record<string | number, unknown>)[token];
   }
   const last = tokens[tokens.length - 1]!;
-  if (current === null || typeof current !== 'object' || !(last in current)) return false;
+  if (current === null || typeof current !== 'object' || !hasOwnEntry(current, last)) return false;
   (current as Record<string | number, unknown>)[last] = clone(value);
   return true;
 }
@@ -88,32 +116,37 @@ export function loadScenario(name: string): ResponseFixture[] {
   return fixtures;
 }
 
+// The fixture for the n-th request (1-based) of one method and URL. A request past the last captured occurrence
+// repeats the last one; a request inside the captured range whose own response was not captured gets none.
+function selectFixture(fixtures: ResponseFixture[], requestNumber: number): ResponseFixture | undefined {
+  const numbered = fixtures.map((fixture, index) => ({ fixture, occurrence: fixture.occurrence ?? index + 1 }));
+  const exact = numbered.find((item) => item.occurrence === requestNumber);
+  if (exact) return exact.fixture;
+  const last = numbered.reduce((best, item) => (item.occurrence > best.occurrence ? item : best));
+  return requestNumber > last.occurrence ? last.fixture : undefined;
+}
+
 export async function installFixtures(context: BrowserContext, fixtures: ResponseFixture[]): Promise<void> {
-  const patternGroups = new Map<string, ResponseFixture[]>();
+  // One sequence per method and exact URL: a fixture answers only the request it was captured from.
+  const sequences = new Map<string, FixtureSequence>();
+  const urls = new Set<string>();
   for (const fixture of fixtures) {
-    const pattern = fixture.urlPattern ?? fixture.url;
-    const group = patternGroups.get(pattern) ?? [];
-    group.push(fixture);
-    patternGroups.set(pattern, group);
+    const url = canonicalUrl(fixture.url);
+    urls.add(url);
+    const key = fixture.method + ' ' + url;
+    const sequence = sequences.get(key) ?? { fixtures: [], requests: 0 };
+    sequence.fixtures.push(fixture);
+    sequences.set(key, sequence);
   }
-  for (const [pattern, group] of patternGroups) {
-    const exactQueues = new Map<string, FixtureQueue>();
-    for (const fixture of group) {
-      const exactKey = fixture.method + ' ' + fixture.url;
-      const exactQueue = exactQueues.get(exactKey) ?? { items: [], next: 0 };
-      exactQueue.items.push(fixture);
-      exactQueues.set(exactKey, exactQueue);
+  if (sequences.size === 0) return;
+  await context.route((url) => urls.has(canonicalUrl(url.href)), async (route) => {
+    const sequence = sequences.get(route.request().method() + ' ' + canonicalUrl(route.request().url()));
+    const fixture = sequence && selectFixture(sequence.fixtures, ++sequence.requests);
+    if (!fixture) {
+      await route.continue();
+      return;
     }
-    await context.route(pattern, async (route) => {
-      const method = route.request().method();
-      const queue = exactQueues.get(method + ' ' + route.request().url());
-      if (!queue || queue.items.length === 0) {
-        await route.continue();
-        return;
-      }
-      const fixture = queue.items[Math.min(queue.next++, queue.items.length - 1)]!;
-      await route.fulfill({ status: fixture.status, contentType: 'application/json', body: JSON.stringify(fixture.body) });
-    });
-  }
+    await route.fulfill({ status: fixture.status, contentType: 'application/json', body: JSON.stringify(fixture.body) });
+  });
 }
 `;

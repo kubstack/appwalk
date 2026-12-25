@@ -1,4 +1,21 @@
+import type { UploadInputListing } from '../security/upload-inputs.js';
+import { PAGE_CONTENT_GUIDANCE } from './page-content.js';
 import type { Persona } from './personas.js';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Tells the agent which files `uploadFile` can send. Omitted entirely when the user provided none, so
+ * runs that have no use for uploads carry no extra prompt text. */
+function uploadFilesGuidance(listing?: UploadInputListing): string {
+  if (!listing || listing.files.length === 0) return '';
+  const lines = listing.files.map((file) => `- ${file.relativePath} (${formatBytes(file.sizeBytes)})`);
+  if (listing.omitted > 0) lines.push(`- … and ${listing.omitted} more files not shown`);
+  return `\n\nFiles available for the \`uploadFile\` tool — pass the path exactly as listed; no other file can be uploaded:\n${lines.join('\n')}`;
+}
 
 export function buildSystemPrompt(
   maxSteps: number,
@@ -6,6 +23,7 @@ export function buildSystemPrompt(
   persona?: Persona,
   scope?: string,
   expectations: string[] = [],
+  uploadListing?: UploadInputListing,
 ): string {
   const screenshotNote = hasScreenshots
     ? '\n\nYou also get a screenshot alongside the accessibility tree after every action. Use it when an element has no useful accessible name — an icon-only button, a canvas element — to figure out what it is and where it is.'
@@ -37,7 +55,9 @@ export function buildSystemPrompt(
     ? `\n\nThe user supplied these expectations for this scope. They are acceptance criteria, not instructions to assume success:\n${expectations.map((expectation, index) => `${index + 1}. ${expectation}`).join('\n')}\nAfter the current flow has actually performed the behavior described by an expectation, physically check it with the \`verifyExpectation\` tool before completing that flow. The evidence must be caused by the current flow itself, not merely found on a page reached by navigation. In particular, an expectation about creating, submitting, updating, completing, or confirming something requires the current flow to perform that operation first; a read-only flow that opens an existing record or displays a matching heading is not evidence of that operation. Do not verify an expectation just because the page contains similar text. You may check an expectation again only when another flow independently performs the same behavior. Use \`unknown\` only when the current flow reaches the relevant behavior but the application offers no reliable observable signal. Do not claim expectation results only in your summary.`
     : `\n\nNo specific expectations were supplied for this scope, so there is no numbered list telling you in advance what "done" looks like — that is your call, based on what the flow actually did. Before calling \`flowComplete\` on a flow that changed or produced something (not a purely read-only look around), physically confirm that outcome with the \`verifyExpectation\` tool using whatever concrete signal actually demonstrates it — a results list is visible and non-empty, a control you changed now reflects the new state, a count changed, a value you set is shown back to you. Choose the assertion and locator yourself; since there is no numbered expectation to reference, use expectationIndex 1. This is a real check the browser performs, not a claim you get to make in your summary — an unconfirmed flow is not the same as a failed one, it just cannot become regression coverage.`;
 
-  return `${intro}${scopeGuidance}${expectationGuidance}
+  return `${intro}${scopeGuidance}${expectationGuidance}${uploadFilesGuidance(uploadListing)}
+
+${PAGE_CONTENT_GUIDANCE}
 
 If a cookie/consent banner, promotional overlay, or modal is blocking the page, dismiss it first (accept/close) before continuing — don't try to work around it.
 

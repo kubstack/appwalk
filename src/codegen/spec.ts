@@ -1,29 +1,48 @@
 import type { EvidenceEntry } from '../evidence/log.js';
 import { assertValidBurstCount } from '../limits.js';
 import { type ResponseFixture, type ResponseVariant } from '../response/variants.js';
+import { firstHeadingName } from './aria-snapshot.js';
+import { resolveCredentialReferences } from './credential-code.js';
 import { escapeJsString, serializeJsValue, toLocatorExpression } from './locator.js';
-import { assertValidWebUrl } from '../url.js';
+import { DEFAULT_ACCOUNT } from '../accounts.js';
+import { assertOriginAllowed, createOriginPolicy } from '../safety/origin-policy.js';
+import { resolveAuthMethod } from '../auth-method.js';
+import { assertValidWebUrl, isValidWebUrl } from '../url.js';
 import { TOOL_DEFINITIONS } from '../agent/tools.js';
 import { validateToolInput } from '../agent/validation.js';
 import type { ExpectationObservation } from '../types.js';
 import {
   GENERATED_CREDENTIALS_FILE,
-  GENERATED_STORAGE_STATE_FILE,
-  GENERATED_FLOW_STORAGE_STATE_PREFIX,
+  generatedStorageStateFile,
+  GENERATED_UPLOADS_DIRECTORY,
 } from './generated-file-names.js';
+import { findCredentialReferences, type CredentialKind } from '../security/credential-references.js';
+import { REDACTED_VALUE } from '../security/redaction.js';
+import { assertRelativeUploadPath, type UploadInputPolicy } from '../security/upload-inputs.js';
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
 
-export { GENERATED_CREDENTIALS_FILE, GENERATED_STORAGE_STATE_FILE, GENERATED_FLOW_STORAGE_STATE_PREFIX };
+export { GENERATED_CREDENTIALS_FILE, generatedStorageStateFile };
 
-export interface CodegenOptions {
-  url: string;
+/** How one account signs in inside the generated suite. */
+export interface CodegenAccount {
   username?: string;
   password?: string;
   storageStatePath?: string;
-  /** Set by writeGeneratedSuite when storage state has been copied beside the generated spec. */
+  /** Set by writeGeneratedSuite when the stored session has been copied beside the generated spec. */
   storageStateArtifactPath?: string;
+}
+
+export interface CodegenOptions {
+  url: string;
+  /** The accounts the flows sign in as, by name. A flow's account is `flow.account`, or `default`. */
+  accounts?: Record<string, CodegenAccount>;
+  /** Origins besides `url`'s own that a `navigate` or `apiRequest` step may reach; any other step target is refused. */
+  allowedOrigins?: string[];
+  /** Where `uploadFile` steps find their files. Required to generate a flow that uploads; the files are
+   * copied beside the spec so the suite does not depend on this directory afterwards. */
+  uploadInputs?: UploadInputPolicy;
 }
 
 export interface FlowEntries {
@@ -34,8 +53,6 @@ export interface FlowEntries {
   entries: EvidenceEntry[];
   /** URL captured at the flow's starting point, when it differs from the global CLI URL. */
   startUrl?: string;
-  /** JSON-serialized browser storage from the flow's starting point, when it differs from global setup. */
-  startStorageState?: string;
   /** Observed JSON responses to replay deterministically before the flow starts. */
   responseFixtures?: ResponseFixture[];
   /** Stable identity of the baseline fixture set shared by this flow and its variants. */
@@ -50,6 +67,8 @@ export interface FlowEntries {
    * explicit context in the generated test instead of the shared ambient `page` fixture — otherwise
    * the regression test would silently run on a plain desktop context. */
   devicePreset?: string;
+  /** The account the flow signs in as (`default` when omitted): its login or session is what the generated test uses. */
+  account?: string;
 }
 
 export interface GeneratedSpecArtifact {
@@ -57,9 +76,18 @@ export interface GeneratedSpecArtifact {
   content: string;
 }
 
+/** An existing file the generated suite needs beside the spec, copied rather than generated. */
+export interface GeneratedSpecFileCopy {
+  relativePath: string;
+  sourcePath: string;
+}
+
 export interface GeneratedSpecBundle {
   spec: string;
   artifacts: GeneratedSpecArtifact[];
+  fileCopies: GeneratedSpecFileCopy[];
+  /** Titles of the tests emitted as `test.fixme`, because they use a value that had to be redacted. */
+  fixmeTests: string[];
 }
 
 /**
@@ -104,20 +132,25 @@ export function formatTestTitle(name: string): string {
   return shortened || 'Verified user flow';
 }
 
-/** True only when there is something in the flow's captured storage worth preloading — most flows
- * after the first carry forward an unchanged, empty snapshot, and generating a same-origin context
- * override plus a sidecar file for that would be pure noise. */
-function hasMeaningfulStorageState(json: string | undefined): boolean {
-  if (!json) return false;
-  try {
-    const parsed = JSON.parse(json) as { cookies?: unknown[]; origins?: { localStorage?: unknown[] }[] };
-    return (
-      (parsed.cookies?.length ?? 0) > 0 ||
-      (parsed.origins?.some((origin) => (origin.localStorage?.length ?? 0) > 0) ?? false)
-    );
-  } catch {
-    return false;
-  }
+/** The name of the account a flow signs in as. */
+function accountNameOf(flow: FlowEntries): string {
+  return flow.account ?? DEFAULT_ACCOUNT;
+}
+
+function accountOf(options: CodegenOptions, flow: FlowEntries): CodegenAccount {
+  return options.accounts?.[accountNameOf(flow)] ?? {};
+}
+
+/** Whether an account logs in with credentials. Decided once, here, so the login call and the helper it
+ * imports can never disagree: the same rule the live run follows (`resolveAuthMethod`). */
+function usesCredentialLogin(account: CodegenAccount): boolean {
+  return (
+    resolveAuthMethod({
+      storageState: account.storageStatePath,
+      email: account.username,
+      password: account.password,
+    }) === 'credentials'
+  );
 }
 
 function actionToStatement(
@@ -187,7 +220,7 @@ function actionToStatement(
     // `page.context().newPage()` — Playwright rejects a second page on the implicit context every page
     // in this codebase is created with ("Please use browser.newContext()").
     case 'openInNewTab':
-      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); const newContext = await browser.newContext(${generatedContextOptions(devicePreset)}); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
+      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); const newContext = await browser.newContext(${generatedContextOptions(devicePreset)}); ownedContexts.push(newContext); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
     // A genuine second page of the *same* context — real, live-shared cookies/localStorage, like two
     // real browser tabs — rather than a storageState clone into a fresh context. `tabs` maps every tab
     // id ever opened to its page, mirroring the runtime tab registry: the id formula
@@ -200,20 +233,26 @@ function actionToStatement(
     // Closes just the context, not the shared `browser` fixture the test runner owns — closing that
     // would break the runner, not just this one test's simulated "browser restart".
     case 'reopenBrowser':
-      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); await page.context().close(); const newContext = await browser.newContext(${generatedContextOptions(devicePreset)}); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
+      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); await page.context().close(); const newContext = await browser.newContext(${generatedContextOptions(devicePreset)}); ownedContexts.push(newContext); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
     case 'scroll':
       return input.locator ? `await ${locatorExpr()}.scrollIntoViewIfNeeded();` : `await page.mouse.wheel(0, 10000);`;
     case 'setViewportSize':
       return `await page.setViewportSize({ width: ${codegenViewportDimension(input.width, 'width')}, height: ${codegenViewportDimension(input.height, 'height')} });`;
     case 'waitFor':
       return `await ${locatorExpr()}.first().waitFor({ state: 'visible' });`;
-    case 'uploadFile':
-      return `await ${locatorExpr()}.setInputFiles(${serializeJsValue(input.filePaths)});`;
+    case 'uploadFile': {
+      // generateSpecBundle copies exactly these files to <suite>/uploads/<path>.
+      const files = (input.filePaths as unknown[]).map(
+        (value) =>
+          `join(generatedSuiteDirectory, '${GENERATED_UPLOADS_DIRECTORY}', '${escapeJsString(assertRelativeUploadPath(value, 'Cannot generate uploadFile'))}')`,
+      );
+      return `await ${locatorExpr()}.setInputFiles([${files.join(', ')}]);`;
+    }
     case 'download':
       // A real, non-empty saved file, not just the event having fired — the same distinction the
       // live download() action checks (suggestedFilename() alone can't tell a real file from a
       // broken/empty one).
-      return `{ const downloadPromise = page.waitForEvent('download'); await ${locatorExpr()}.click(); const download = await downloadPromise; expect(await download.failure()).toBeNull(); const downloadPath = await download.path(); expect(downloadPath).toBeTruthy(); if (downloadPath) { const downloadStats = await stat(downloadPath); expect(downloadStats.size).toBeGreaterThan(0); } }`;
+      return `{ const [download] = await Promise.all([page.waitForEvent('download'), ${locatorExpr()}.click()]); expect(await download.failure()).toBeNull(); const downloadPath = await download.path(); expect(downloadPath).toBeTruthy(); if (downloadPath) { const downloadStats = await stat(downloadPath); expect(downloadStats.size).toBeGreaterThan(0); } }`;
     case 'handleDialog':
       if (input.behavior !== 'accept' && input.behavior !== 'dismiss') {
         throw new Error('Cannot generate handleDialog: behavior must be accept or dismiss.');
@@ -301,9 +340,12 @@ function expectationToStatement(entry: EvidenceEntry): string | null {
         ? `await expect(${locator}).toContainText('${escapeJsString(observation.value)}');`
         : null;
     case 'urlContains':
-      return observation.value !== undefined
-        ? `await expect(page).toHaveURL(new RegExp('${escapeJsString(escapeRegExp(observation.value))}'));`
-        : null;
+      if (observation.value === undefined) return null;
+      // A reference is resolved to the credential's value at run time, which a regular expression built here
+      // would have to escape; a plain substring check needs no escaping.
+      return findCredentialReferences(observation.value).length > 0
+        ? `await expect.poll(() => page.url()).toContain('${escapeJsString(observation.value)}');`
+        : `await expect(page).toHaveURL(new RegExp('${escapeJsString(escapeRegExp(observation.value))}'));`;
     case 'urlEquals':
       return observation.value !== undefined
         ? `await expect(page).toHaveURL('${escapeJsString(observation.value)}');`
@@ -372,6 +414,21 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
   return observation as unknown as ExpectationObservation;
 }
 
+/** Closes every context a generated test opened itself. Playwright Test only closes contexts it created, and
+ * `browser` is shared across a worker, so an unclosed one would stay alive (page, timers, sockets) until
+ * the worker ends. */
+const CLOSE_OWNED_CONTEXTS = 'await Promise.all(ownedContexts.map((context) => context.close()));';
+
+/** Whether a flow's test opens browser contexts of its own (`openInNewTab`, `reopenBrowser`). */
+function opensOwnContexts(entries: EvidenceEntry[]): boolean {
+  return entries.some(
+    (entry) =>
+      entry.toolCall &&
+      !entry.error &&
+      (entry.toolCall.name === 'openInNewTab' || entry.toolCall.name === 'reopenBrowser'),
+  );
+}
+
 function generatedContextOptions(devicePreset?: string): string {
   return devicePreset ? `{ ...devices['${escapeJsString(devicePreset)}'], storageState }` : `{ storageState }`;
 }
@@ -393,13 +450,8 @@ function findConfirmationAssertion(entries: EvidenceEntry[]): string | null {
   const lastWithResult = [...entries].reverse().find((e) => e.result);
   if (!lastWithResult?.result) return null;
 
-  // A heading with nested children renders wrapped in a quote ("- 'heading "..." [level=N]':") instead
-  // of the plain form — the quote must stay optional or such headings never match.
-  const headingMatch = lastWithResult.result.snapshot.match(/-\s*'?heading "([^"]+)"/);
-  if (headingMatch) {
-    // A literal single quote inside the heading text gets YAML-doubled to avoid ending the outer
-    // single-quoted wrapper early — undo it, or the assertion targets text the page never renders.
-    const headingText = headingMatch[1]!.replace(/''/g, "'");
+  const headingText = firstHeadingName(lastWithResult.result.snapshot);
+  if (headingText !== undefined) {
     // exact: true matters here specifically: getByRole's default name match is a case-insensitive
     // substring, and this heading text is often the literal search keyword just typed — which is
     // then guaranteed to also appear inside every individual result's own title on that same page,
@@ -421,16 +473,85 @@ function findConfirmationAssertion(entries: EvidenceEntry[]): string | null {
   return `await expect(page).toHaveURL(new RegExp('^${escapeJsString(escapeRegExp(matchTarget))}(?:[?#]|$)'));`;
 }
 
+/** The credential kinds the successful steps of these flows refer to. */
+function referencedCredentials(flows: FlowEntries[]): CredentialKind[] {
+  const kinds = new Set<CredentialKind>();
+  for (const flow of flows) {
+    for (const entry of flow.entries) {
+      if (!entry.toolCall || entry.error) continue;
+      const text = JSON.stringify([entry.toolCall.input, entry.result?.expectation ?? null]);
+      for (const kind of findCredentialReferences(text)) kinds.add(kind);
+    }
+  }
+  return [...kinds];
+}
+
+/**
+ * Whether a successful step used a value Appwalk had to blank. Such a value is gone for good and cannot be
+ * told apart from other text, so the test cannot be written faithfully; it is kept, skipped, rather than
+ * emitted as a test that types the placeholder.
+ */
+function usesRedactedValue(flow: FlowEntries): boolean {
+  return flow.entries.some(
+    (entry) =>
+      entry.toolCall &&
+      !entry.error &&
+      JSON.stringify([entry.toolCall.input, entry.result?.expectation ?? null]).includes(REDACTED_VALUE),
+  );
+}
+
+/** The tests of one account that signs in with a stored session, inside the block that sets that session. */
+function sessionBlock(options: CodegenOptions, account: string, tests: string[]): string {
+  return [
+    `test.describe('${escapeJsString(account)}', () => {`,
+    `  test.use({ storageState: ${storageStateExpression(options.accounts![account]!)} });`,
+    '',
+    ...tests,
+    '});',
+  ].join('\n');
+}
+
+/** The credentials file's content: every account the suite needs a login for, by name. */
+function credentialsByAccount(
+  options: CodegenOptions,
+  names: Set<string>,
+): Record<string, { username?: string; password?: string }> {
+  return Object.fromEntries(
+    [...names].map((name) => [
+      name,
+      { username: options.accounts?.[name]?.username, password: options.accounts?.[name]?.password },
+    ]),
+  );
+}
+
+/** The generated code that names an account's stored session: beside the spec when it was copied, else its path. */
+function storageStateExpression(account: CodegenAccount): string {
+  return account.storageStateArtifactPath
+    ? `join(generatedSuiteDirectory, '${escapeJsString(account.storageStateArtifactPath)}')`
+    : `'${escapeJsString(account.storageStatePath!)}'`;
+}
+
 function flowToTest(
   flow: FlowEntries,
   options: CodegenOptions,
   testTitle = formatTestTitle(flow.title ?? flow.name),
   fixtureScenario?: string,
-  flowStorageStateArtifact?: string,
 ): string {
+  const accountName = accountNameOf(flow);
+  const account = accountOf(options, flow);
   const toolCalls = flow.entries.filter(
     (entry) => entry.toolCall && !entry.error && entry.toolCall.name !== 'flowComplete',
   );
+  // The evidence is a file; a step that sends the test to an address the run was never allowed to reach is refused
+  // here, with the same policy the run applied, so a flow the run confirmed never fails to generate for it.
+  const originPolicy = createOriginPolicy(options.url, options.allowedOrigins);
+  for (const entry of toolCalls) {
+    const { name, input } = entry.toolCall!;
+    // An address that is not a web URL at all is refused by the step's own validation below.
+    if ((name === 'navigate' || name === 'apiRequest') && isValidWebUrl(input.url)) {
+      assertOriginAllowed(originPolicy, input.url, name);
+    }
+  }
   // The runtime registers app-opened popups as tab-1, tab-2, ... so a later switchTab can reach
   // them. Generated tests need the same registry whenever a flow switches tabs.
   const needsTabRegistry = toolCalls.some(
@@ -465,8 +586,14 @@ function flowToTest(
       ),
       expectationToStatement(entry),
     ])
-    .filter((line): line is string => line !== null);
+    .filter((line): line is string => line !== null)
+    .map((line) => resolveCredentialReferences(line, accountName));
 
+  // `test.fixme` keeps the flow in the suite, visibly skipped, instead of dropping it or emitting a test that
+  // types the placeholder; the comment says what to do about it.
+  const testHeader = usesRedactedValue(flow)
+    ? `// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.\n// Replace every ${REDACTED_VALUE} below with the real value, then change test.fixme to test.\ntest.fixme`
+    : 'test';
   const assertion = findConfirmationAssertion(flow.entries);
   // A recorded final expectation can already express the flow completion signal. Avoid emitting
   // the same assertion again as a generic confirmation fallback.
@@ -479,43 +606,28 @@ function flowToTest(
   // `openInNewTab`/`reopenBrowser` need the `browser` fixture to open a fresh context from; `openTab`
   // only needs `page.context()`, since it stays in the same context. Every other action only ever
   // needs `page` (reassigned in place when one of those switches it).
-  const needsBrowserFixture = toolCalls.some(
-    (entry) => entry.toolCall!.name === 'openInNewTab' || entry.toolCall!.name === 'reopenBrowser',
-  );
+  const needsBrowserFixture = opensOwnContexts(toolCalls);
   // A device profile is a newContext()-time-only option (viewport alone can change mid-session,
   // but user agent/touch/scale factor cannot) — a flow discovered under one needs its own explicit
-  // context too, exactly like storageState, even when it has no storageState of its own. A flow
-  // with its own captured storageState needs the same, for the same reason as a device profile.
-  const needsOwnContext = Boolean(flow.devicePreset) || Boolean(flowStorageStateArtifact);
+  // context rather than the shared ambient `page` fixture.
+  const needsOwnContext = Boolean(flow.devicePreset);
   const fixtureParams =
     needsOwnContext || needsBrowserFixture ? (needsOwnContext ? '{ browser }' : '{ page, browser }') : '{ page }';
-  const setupNavigationLines =
-    options.username && options.password
-      ? [
-          `await page.goto('${escapeJsString(options.url)}');`,
-          // A consent banner can cover the login form itself, so it must clear before login looks for one.
-          'await dismissConsentBanner(page);',
-          'await loginWithConfiguredCredentials(page);',
-          ...(flow.startUrl && flow.startUrl !== options.url
-            ? [`await page.goto('${escapeJsString(flow.startUrl)}');`, 'await dismissConsentBanner(page);']
-            : []),
-        ]
-      : [`await page.goto('${escapeJsString(flow.startUrl ?? options.url)}');`, 'await dismissConsentBanner(page);'];
+  const setupNavigationLines = usesCredentialLogin(account)
+    ? [
+        `await page.goto('${escapeJsString(options.url)}');`,
+        // A consent banner can cover the login form itself, so it must clear before login looks for one.
+        'await dismissConsentBanner(page);',
+        `await loginWithConfiguredCredentials(page, '${escapeJsString(accountName)}');`,
+        ...(flow.startUrl && flow.startUrl !== options.url
+          ? [`await page.goto('${escapeJsString(flow.startUrl)}');`, 'await dismissConsentBanner(page);']
+          : []),
+      ]
+    : [`await page.goto('${escapeJsString(flow.startUrl ?? options.url)}');`, 'await dismissConsentBanner(page);'];
   if (needsOwnContext) {
     const contextOptionEntries = [
       ...(flow.devicePreset ? [`...devices['${escapeJsString(flow.devicePreset)}']`] : []),
-      // A flow's own captured storageState reflects exactly what it was verified against, and
-      // takes priority over the global one — the same rule the live replay already follows
-      // (see replay-execution.ts's flowStorageState).
-      ...(flowStorageStateArtifact
-        ? [`storageState: join(generatedSuiteDirectory, '${escapeJsString(flowStorageStateArtifact)}')`]
-        : options.storageStatePath
-          ? [
-              options.storageStateArtifactPath
-                ? `storageState: join(generatedSuiteDirectory, '${escapeJsString(options.storageStateArtifactPath)}')`
-                : `storageState: '${escapeJsString(options.storageStatePath)}'`,
-            ]
-          : []),
+      ...(account.storageStatePath ? [`storageState: ${storageStateExpression(account)}`] : []),
     ];
     const contextOptions = contextOptionEntries.length ? `{ ${contextOptionEntries.join(', ')} }` : '';
     const indentedBody = body
@@ -531,14 +643,14 @@ function flowToTest(
     ]
       .map((line) => `  ${line}`)
       .join('\n');
-    return `test('${escapeJsString(testTitle)}', async (${fixtureParams}) => {
-  const flowContext = await browser.newContext(${contextOptions});
+    return `${testHeader}('${escapeJsString(testTitle)}', async (${fixtureParams}) => {
+${needsBrowserFixture ? '  const ownedContexts: BrowserContext[] = [];\n' : ''}  const flowContext = await browser.newContext(${contextOptions});
   let page = await flowContext.newPage();
 ${setupLines}
   try {
 ${indentedBody}
   } finally {
-    await flowContext.close();
+    await flowContext.close();${needsBrowserFixture ? `\n    ${CLOSE_OWNED_CONTEXTS}` : ''}
   }
 });`;
   }
@@ -555,7 +667,22 @@ ${indentedBody}
   ]
     .map((line) => `  ${line}`)
     .join('\n');
-  return `test('${escapeJsString(testTitle)}', async (${fixtureParams}) => {\n${setup}\n${body}\n});`;
+  if (needsBrowserFixture) {
+    const indentedBody = body
+      .split('\n')
+      .map((line) => `  ${line}`)
+      .join('\n');
+    return `${testHeader}('${escapeJsString(testTitle)}', async (${fixtureParams}) => {
+  const ownedContexts: BrowserContext[] = [];
+${setup}
+  try {
+${indentedBody}
+  } finally {
+    ${CLOSE_OWNED_CONTEXTS}
+  }
+});`;
+  }
+  return `${testHeader}('${escapeJsString(testTitle)}', async (${fixtureParams}) => {\n${setup}\n${body}\n});`;
 }
 
 function validateCodegenToolInput(name: string, input: Record<string, unknown>): Record<string, unknown> {
@@ -568,6 +695,30 @@ function validateCodegenToolInput(name: string, input: Record<string, unknown>):
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`Cannot generate ${name}: ${detail}`, { cause: error });
   }
+}
+
+/** The files the flows' successful `uploadFile` steps send, as copies to place under `uploads/`. Fails when a
+ * file can no longer be found: a generated test pointing at a missing file would only fail later, elsewhere. */
+function planUploadCopies(flows: FlowEntries[], uploadInputs: UploadInputPolicy | undefined): GeneratedSpecFileCopy[] {
+  const paths = new Set<string>();
+  for (const flow of flows) {
+    for (const entry of flow.entries) {
+      if (entry.toolCall?.name !== 'uploadFile' || entry.error) continue;
+      const input = validateCodegenToolInput('uploadFile', entry.toolCall.input);
+      for (const value of input.filePaths as unknown[])
+        paths.add(assertRelativeUploadPath(value, 'Cannot generate uploadFile'));
+    }
+  }
+  if (paths.size === 0) return [];
+  if (!uploadInputs) {
+    throw new Error(
+      'Cannot generate uploadFile: the flows upload files, but no upload input directory was provided. Pass --uploads-dir.',
+    );
+  }
+  return uploadInputs.resolve([...paths].sort()).map((file) => ({
+    relativePath: `${GENERATED_UPLOADS_DIRECTORY}/${file.relativePath}`,
+    sourcePath: file.absolutePath,
+  }));
 }
 
 function fixtureFileContent(fixtures: ResponseFixture[]): string {
@@ -645,47 +796,62 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     if (flow.startUrl !== undefined) assertValidWebUrl(flow.startUrl, `Codegen flow ${index + 1} start URL`);
   }
   const fixturePlan = planFixtureScenarios(flows);
-  const hasStorageState = Boolean(options.storageStatePath);
-  const hasLogin = !hasStorageState && Boolean(options.username && options.password);
+  // Steps that used the login account carry a reference, resolved at run time from the same credentials file the
+  // login reads. The suite needs that file whether or not it also logs in with it.
+  const credentialAccounts = new Set<string>();
+  let hasLogin = false;
+  let hasCredentialReferences = false;
+  for (const flow of flows) {
+    const account = accountOf(options, flow);
+    const referencedKinds = referencedCredentials([flow]);
+    if (referencedKinds.length > 0 && !(account.username && account.password)) {
+      throw new Error(
+        `Cannot generate: flow "${flow.name}" refers to the login credentials (${referencedKinds.join(' and ')}) of account "${accountNameOf(flow)}", for example a value typed from the account, but none were provided for it.`,
+      );
+    }
+    const logsIn = usesCredentialLogin(account);
+    hasLogin ||= logsIn;
+    hasCredentialReferences ||= referencedKinds.length > 0;
+    if (logsIn || referencedKinds.length > 0) credentialAccounts.add(accountNameOf(flow));
+  }
+  const needsCredentialFiles = credentialAccounts.size > 0;
+  // Accounts that sign in with a stored session: each one's tests run inside a block that sets that session.
+  const sessionAccounts = [
+    ...new Set(flows.filter((flow) => accountOf(options, flow).storageStatePath).map(accountNameOf)),
+  ];
   const hasFixtures = fixturePlan.artifacts.length > 0;
   const hasDeviceProfile = flows.some((flow) => Boolean(flow.devicePreset));
   const hasDownload = flows.some((flow) => flow.entries.some((entry) => entry.toolCall?.name === 'download'));
-  // index+1, zero-padded to match the flow-NNN convention planFixtureScenarios already uses.
-  const flowStorageStateArtifacts = new Map<number, string>();
-  flows.forEach((flow, index) => {
-    if (hasMeaningfulStorageState(flow.startStorageState)) {
-      flowStorageStateArtifacts.set(
-        index,
-        `${GENERATED_FLOW_STORAGE_STATE_PREFIX}${String(index + 1).padStart(3, '0')}.json`,
-      );
-    }
-  });
-
+  const uploadCopies = planUploadCopies(flows, options.uploadInputs);
+  const hasOwnContexts = flows.some((flow) => opensOwnContexts(flow.entries));
+  const playwrightImports = [
+    'test',
+    'expect',
+    ...(hasDeviceProfile ? ['devices'] : []),
+    ...(hasOwnContexts ? ['type BrowserContext'] : []),
+  ];
   const parts: string[] = [
-    hasDeviceProfile
-      ? "import { test, expect, devices } from 'playwright/test';"
-      : "import { test, expect } from 'playwright/test';",
+    `import { ${playwrightImports.join(', ')} } from 'playwright/test';`,
     // Unconditional, unlike auth.ts/fixtures.ts: whether the target needs a cookie/consent banner
     // dismissed has nothing to do with whether it has login or captured response fixtures.
     "import { dismissConsentBanner } from './consent.js';",
   ];
-  if (hasLogin) parts.push("import { loginWithConfiguredCredentials } from './auth.js';");
+  const authImports = [
+    ...(hasCredentialReferences ? ['credentials'] : []),
+    ...(hasLogin ? ['loginWithConfiguredCredentials'] : []),
+  ];
+  if (authImports.length > 0) parts.push(`import { ${authImports.join(', ')} } from './auth.js';`);
   if (hasFixtures) parts.push("import { installFixtures, loadScenario } from './fixtures.js';");
   if (hasDownload) parts.push("import { stat } from 'node:fs/promises';");
 
-  // Needed either for the one global test.use() below, or for any per-flow storageState context
-  // option — both reference the same generatedSuiteDirectory helper.
-  if ((hasStorageState && options.storageStateArtifactPath) || flowStorageStateArtifacts.size > 0) {
+  // Needed for the global storage state (test.use() below, or a device-profile context) and for uploaded
+  // files; both live beside the spec and are found through generatedSuiteDirectory.
+  const needsSuiteDirectory =
+    sessionAccounts.some((name) => options.accounts?.[name]?.storageStateArtifactPath) || uploadCopies.length > 0;
+  if (needsSuiteDirectory) {
     parts.push("import { dirname, join } from 'node:path';");
     parts.push("import { fileURLToPath } from 'node:url';");
     parts.push('const generatedSuiteDirectory = dirname(fileURLToPath(import.meta.url));');
-  }
-  if (hasStorageState) {
-    parts.push(
-      options.storageStateArtifactPath
-        ? `test.use({ storageState: join(generatedSuiteDirectory, '${escapeJsString(options.storageStateArtifactPath)}') });`
-        : `test.use({ storageState: '${escapeJsString(options.storageStatePath!)}' });`,
-    );
   }
   const baseTitleCounts = new Map<string, number>();
   for (const flow of flows) {
@@ -694,6 +860,8 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   }
 
   const usedTitles = new Set<string>();
+  const fixmeTests: string[] = [];
+  const units: Array<{ session?: string; code: string }> = [];
   for (const [index, flow] of flows.entries()) {
     const baseTitle = formatTestTitle(flow.title ?? flow.name);
     const detailTitle = formatTestTitle(flow.name);
@@ -705,29 +873,34 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
       testTitle = `${titleRoot} (${suffix++})`;
     }
     usedTitles.add(testTitle);
-    parts.push(
-      flowToTest(flow, options, testTitle, fixturePlan.scenarioNames[index], flowStorageStateArtifacts.get(index)),
-    );
+    if (usesRedactedValue(flow)) fixmeTests.push(testTitle);
+    units.push({
+      session: sessionAccounts.includes(accountNameOf(flow)) ? accountNameOf(flow) : undefined,
+      code: flowToTest(flow, options, testTitle, fixturePlan.scenarioNames[index]),
+    });
   }
-
-  const flowStorageStateFiles: GeneratedSpecArtifact[] = flows.flatMap((flow, index) => {
-    const relativePath = flowStorageStateArtifacts.get(index);
-    if (!relativePath) return [];
-    const content = JSON.stringify(JSON.parse(flow.startStorageState!), null, 2) + '\n';
-    return [{ relativePath, content }];
-  });
+  // Tests of an account with a stored session are gathered under one block that sets it; the others stand alone.
+  const emittedSessions = new Set<string>();
+  for (const unit of units) {
+    if (unit.session === undefined) {
+      parts.push(unit.code);
+    } else if (!emittedSessions.has(unit.session)) {
+      emittedSessions.add(unit.session);
+      const tests = units.filter((other) => other.session === unit.session).map((other) => other.code);
+      parts.push(sessionBlock(options, unit.session, tests));
+    }
+  }
 
   return {
     spec: parts.join('\n\n') + '\n',
     artifacts: [
       { relativePath: 'consent.ts', content: GENERATED_CONSENT_HELPER },
-      ...flowStorageStateFiles,
-      ...(hasLogin
+      ...(needsCredentialFiles
         ? [
             { relativePath: 'auth.ts', content: GENERATED_AUTH_HELPER },
             {
               relativePath: GENERATED_CREDENTIALS_FILE,
-              content: JSON.stringify({ username: options.username, password: options.password }, null, 2) + '\n',
+              content: JSON.stringify({ accounts: credentialsByAccount(options, credentialAccounts) }, null, 2) + '\n',
             },
           ]
         : []),
@@ -735,6 +908,8 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
         ? [{ relativePath: 'fixtures.ts', content: GENERATED_FIXTURES_HELPER }, ...fixturePlan.artifacts]
         : []),
     ],
+    fileCopies: uploadCopies,
+    fixmeTests,
   };
 }
 

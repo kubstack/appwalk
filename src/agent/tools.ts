@@ -6,6 +6,9 @@ import { resolveLocator } from '../browser/locator.js';
 import type { ToolCall } from '../providers/provider.js';
 import type { ExpectationAssertion, ExpectationObservation, StepResult } from '../types.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
+import type { UploadInputPolicy } from '../security/upload-inputs.js';
+import { assertOriginAllowed } from '../safety/origin-policy.js';
+import { markLocatorSeen, wasLocatorSeen } from './locator-presence.js';
 import { validateToolInput } from './validation.js';
 import { TOOL_DEFINITIONS } from './tool-definitions.js';
 
@@ -15,6 +18,19 @@ export { TOOL_DEFINITIONS };
  * reopened browser) — the caller (agent loop, replay) must switch to it for subsequent actions. */
 export interface ToolCallResult extends StepResult {
   activePage?: Page;
+}
+
+/** Everything a tool call needs from the run around it — policies and browser services, none of which are
+ * part of the call itself. Kept as one object so adding a service does not lengthen every call signature. */
+export interface ToolRuntime {
+  /** The request safety policy, enforced by the browser guard and applied explicitly to direct `apiRequest` calls. */
+  safety?: SafetyRequestOptions;
+  /** Called immediately before and after `reopenBrowser` replaces the browser context. */
+  browserRestartHooks?: actions.BrowserRestartHooks;
+  /** Creates and prepares replacement contexts/pages. Required by the tab and browser-restart tools. */
+  browserLifecycle?: actions.BrowserLifecycle;
+  /** The files `uploadFile` may send. Required by `uploadFile`. */
+  uploadInputs?: UploadInputPolicy;
 }
 
 const EXPECTATION_POLL_INTERVAL_MS = 100;
@@ -53,24 +69,43 @@ export async function pollUntil<T>(
   }
 }
 
-async function verifyExpectation(
+/** One expectation to evaluate against the page as it is. */
+export interface ExpectationCheck {
+  expectationIndex: number;
+  assertion: ExpectationAssertion;
+  locator?: string;
+  value?: string;
+  expectedCount?: number;
+}
+
+/**
+ * Evaluates an expectation against the page and reports it as met, violated, or unknown. Each assertion waits
+ * up to `pollTimeoutMs` for the condition to become true, since the page may still be rendering; `0` reads
+ * the page exactly once. The `verifyExpectation` tool uses the default; replay calls this directly for its
+ * own checks, which are not recorded actions and must neither clean up after them nor wait on them.
+ */
+export async function verifyExpectation(
   page: Page,
-  expectationIndex: number,
-  assertion: ExpectationAssertion,
-  locatorInput: string | undefined,
-  value: string | undefined,
-  expectedCount: number | undefined,
+  check: ExpectationCheck,
+  pollTimeoutMs: number = ACTION_TIMEOUT_MS,
+  { requirePriorPresence = true }: { requirePriorPresence?: boolean } = {},
 ): Promise<ToolCallResult> {
+  const { expectationIndex, assertion, locator: locatorInput, value, expectedCount } = check;
+  const poll = <T>(read: () => Promise<T>, isMet: (value: T) => boolean) => pollUntil(read, isMet, pollTimeoutMs);
   let status: ExpectationObservation['status'] = 'unknown';
   let detail = 'No reliable observable signal was supplied.';
   const locator = locatorInput ? resolveLocator(page, locatorInput).first() : undefined;
 
   try {
-    if (assertion === 'visible' || assertion === 'hidden') {
+    if (locatorInput && locator && (await locator.count()) > 0) markLocatorSeen(page, locatorInput);
+    const isAbsenceCheck = assertion === 'hidden' || (assertion === 'count' && expectedCount === 0);
+    if (requirePriorPresence && isAbsenceCheck && locatorInput && !wasLocatorSeen(page, locatorInput)) {
+      detail = `Locator ${locatorInput} matched nothing at any point in this flow, so its absence does not show that anything went away. Check that it is present before the action that should remove it, then check it again afterwards.`;
+    } else if (assertion === 'visible' || assertion === 'hidden') {
       if (!locatorInput || !locator) {
         detail = `The ${assertion} check needs a locator.`;
       } else {
-        const isVisible = await pollUntil(
+        const isVisible = await poll(
           async () => (await locator.count()) > 0 && (await locator.isVisible()),
           (visible) => visible === (assertion === 'visible'),
         );
@@ -81,8 +116,10 @@ async function verifyExpectation(
     } else if (assertion === 'containsText') {
       if (!locatorInput || value === undefined) {
         detail = 'The containsText check needs both a locator and a value.';
+      } else if (value === '') {
+        detail = 'The containsText check was given an empty value, which every text contains, so it proves nothing.';
       } else {
-        const text = await pollUntil(
+        const text = await poll(
           () => locator!.textContent(),
           (t) => t?.includes(value) ?? false,
         );
@@ -95,8 +132,10 @@ async function verifyExpectation(
     } else if (assertion === 'urlContains' || assertion === 'urlEquals') {
       if (value === undefined) {
         detail = `The ${assertion} check needs a value.`;
+      } else if (value === '' && assertion === 'urlContains') {
+        detail = 'The urlContains check was given an empty value, which every URL contains, so it proves nothing.';
       } else {
-        const currentUrl = await pollUntil(
+        const currentUrl = await poll(
           async () => page.url(),
           (url) => (assertion === 'urlContains' ? url.includes(value) : url === value),
         );
@@ -108,7 +147,7 @@ async function verifyExpectation(
       if (!locatorInput || value === undefined) {
         detail = 'The value check needs both a locator and a value.';
       } else {
-        const actual = await pollUntil(
+        const actual = await poll(
           () => locator!.inputValue(),
           (a) => a === value,
         );
@@ -122,7 +161,7 @@ async function verifyExpectation(
       if (!locatorInput) {
         detail = `The ${assertion} check needs a locator.`;
       } else {
-        const checked = await pollUntil(
+        const checked = await poll(
           () => locator!.isChecked(),
           (c) => c === (assertion === 'checked'),
         );
@@ -134,7 +173,7 @@ async function verifyExpectation(
       if (!locatorInput) {
         detail = `The ${assertion} check needs a locator.`;
       } else {
-        const enabled = await pollUntil(
+        const enabled = await poll(
           () => locator!.isEnabled(),
           (e) => e === (assertion === 'enabled'),
         );
@@ -148,7 +187,7 @@ async function verifyExpectation(
       } else if (!locatorInput) {
         detail = 'The count check needs a locator.';
       } else {
-        const actual = await pollUntil(
+        const actual = await poll(
           () => resolveLocator(page, locatorInput).count(),
           (c) => c === expectedCount,
         );
@@ -203,9 +242,7 @@ export async function executeToolCall(
   page: Page,
   call: ToolCall,
   tabs?: TabRegistry,
-  safety?: SafetyRequestOptions,
-  browserRestartHooks?: actions.BrowserRestartHooks,
-  browserLifecycle?: actions.BrowserLifecycle,
+  runtime: ToolRuntime = {},
 ): Promise<ToolCallResult> {
   const definition = TOOL_DEFINITIONS.find((tool) => tool.name === call.name);
   if (!definition) throw new Error(`Unknown tool: ${call.name}`);
@@ -234,14 +271,7 @@ export async function executeToolCall(
   const tabsBefore = tabs ? new Set(tabs.keys()) : undefined;
   let result: ToolCallResult;
   try {
-    result = await dispatchToolCall(
-      page,
-      { ...call, input: validatedInput },
-      tabs,
-      safety,
-      browserRestartHooks,
-      browserLifecycle,
-    );
+    result = await dispatchToolCall(page, { ...call, input: validatedInput }, tabs, runtime);
   } catch (error) {
     const notes = await cleanupTransientHandlers();
     if (notes.length > 0) {
@@ -253,6 +283,13 @@ export async function executeToolCall(
   const cleanupNotes = await cleanupTransientHandlers();
   if (cleanupNotes.length > 0) {
     result = { ...result, snapshot: `${result.snapshot}\n\n${cleanupNotes.join(' ')}` };
+  }
+  if (call.name !== 'verifyExpectation') {
+    // The action got through, so what it named was there.
+    for (const key of ['locator', 'source', 'target']) {
+      const named = validatedInput[key];
+      if (typeof named === 'string') markLocatorSeen(page, named);
+    }
   }
   if (tabs && tabsBefore && call.name !== 'openTab') {
     const newTabIds = [...tabs.keys()].filter((id) => !tabsBefore.has(id));
@@ -270,14 +307,14 @@ export async function executeToolCall(
 async function dispatchToolCall(
   page: Page,
   call: ToolCall,
-  tabs?: TabRegistry,
-  safety?: SafetyRequestOptions,
-  browserRestartHooks?: actions.BrowserRestartHooks,
-  browserLifecycle?: actions.BrowserLifecycle,
+  tabs: TabRegistry | undefined,
+  runtime: ToolRuntime,
 ): Promise<ToolCallResult> {
+  const { safety, browserRestartHooks, browserLifecycle, uploadInputs } = runtime;
   const input = call.input;
   switch (call.name) {
     case 'navigate':
+      assertOriginAllowed(safety?.originPolicy, input.url as string, 'navigate');
       return actions.navigate(page, input.url as string);
     case 'click':
       return actions.click(
@@ -352,7 +389,8 @@ async function dispatchToolCall(
     case 'setViewportSize':
       return actions.setViewportSize(page, input.width as number, input.height as number);
     case 'uploadFile':
-      return actions.uploadFile(page, input.locator as string, input.filePaths as string[]);
+      if (!uploadInputs) throw new Error('uploadFile: no upload input directory is configured for this run.');
+      return actions.uploadFile(page, input.locator as string, input.filePaths as string[], uploadInputs);
     case 'download':
       return actions.download(page, input.locator as string);
     case 'handleDialog':
@@ -369,7 +407,7 @@ async function dispatchToolCall(
         input.key as string | undefined,
       );
     case 'simulateFailure':
-      await actions.simulateFailure(page, input.urlPattern as string, input.mode as actions.FailureMode);
+      await actions.simulateFailure(page, input.urlPattern as string, input.mode as actions.FailureMode, safety);
       return toStepResult(page);
     case 'simulateLatency':
       await actions.simulateLatency(page, input.urlPattern as string, input.delayMs as number);
@@ -377,6 +415,7 @@ async function dispatchToolCall(
     case 'setOffline':
       return actions.setOffline(page, input.offline as boolean);
     case 'apiRequest':
+      assertOriginAllowed(safety?.originPolicy, input.url as string, 'apiRequest');
       return actions.apiRequest(
         page,
         input.method as 'GET' | 'HEAD',
@@ -385,14 +424,13 @@ async function dispatchToolCall(
         safety,
       );
     case 'verifyExpectation':
-      return verifyExpectation(
-        page,
-        input.expectationIndex as number,
-        input.assertion as ExpectationAssertion,
-        input.locator as string | undefined,
-        input.value as string | undefined,
-        input.expectedCount as number | undefined,
-      );
+      return verifyExpectation(page, {
+        expectationIndex: input.expectationIndex as number,
+        assertion: input.assertion as ExpectationAssertion,
+        locator: input.locator as string | undefined,
+        value: input.value as string | undefined,
+        expectedCount: input.expectedCount as number | undefined,
+      });
     default:
       throw new Error(`Unknown tool: ${call.name}`);
   }

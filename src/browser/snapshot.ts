@@ -25,6 +25,10 @@ interface PageObservation {
   accessibilityTree: string;
   interactiveElements: InteractiveElementObservation[];
   frames: FrameObservation[];
+  /** How many more of each were on the page than the lists show. The agent is told, so a missing control is not read as
+   * a control that is not there. */
+  interactiveOmitted: number;
+  framesOmitted: number;
   /** document.documentElement.scrollWidth exceeding its clientWidth — the page has real horizontal
    * scroll, which is almost always unintentional on the open web. A cheap, deterministic signal for
    * personas like Mia/Max that ask about this explicitly, whether or not screenshots are enabled. */
@@ -45,10 +49,10 @@ export const MAX_ACCESSIBILITY_TREE_CHARS = 40_000;
 
 export function truncateAccessibilityTree(tree: string): string {
   if (tree.length <= MAX_ACCESSIBILITY_TREE_CHARS) return tree;
-  const omittedChars = tree.length - MAX_ACCESSIBILITY_TREE_CHARS;
   const cut = tree.slice(0, MAX_ACCESSIBILITY_TREE_CHARS);
   const lastNewline = cut.lastIndexOf('\n');
   const head = lastNewline > 0 ? cut.slice(0, lastNewline) : cut;
+  const omittedChars = tree.length - head.length;
   return `${head}\n... [truncated: ${omittedChars} more characters omitted — this page contains an unusually large amount of content, likely an unpaginated list]`;
 }
 
@@ -91,6 +95,7 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         '[data-testid]',
         '[onclick]',
       ].join(',');
+      const NATURALLY_INTERACTIVE = new Set(['a', 'button', 'input', 'select', 'textarea', 'summary']);
       const elements = Array.from(document.querySelectorAll(selector));
       const interactiveElements: InteractiveElementObservation[] = [];
       for (const element of elements) {
@@ -101,11 +106,36 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
           continue;
 
         const tag = htmlElement.tagName.toLowerCase();
-        const role = htmlElement.getAttribute('role') ?? implicitRole(htmlElement);
+        const explicitRole = htmlElement.getAttribute('role');
+        // Matched by `[role]` or `[tabindex]` alone, an element that is presentational, or only focusable by script
+        // (`tabindex="-1"`), is not something the agent can act on and would only use up the list.
+        if (explicitRole === 'presentation' || explicitRole === 'none') continue;
+        const tabindex = htmlElement.getAttribute('tabindex');
+        if (
+          tabindex !== null &&
+          Number(tabindex) < 0 &&
+          !explicitRole &&
+          !NATURALLY_INTERACTIVE.has(tag) &&
+          !htmlElement.hasAttribute('onclick') &&
+          !htmlElement.hasAttribute('data-testid') &&
+          htmlElement.getAttribute('contenteditable') !== 'true'
+        ) {
+          continue;
+        }
+        const role = explicitRole ?? implicitRole(htmlElement);
         const label = htmlElement.getAttribute('aria-label')?.trim();
         const associatedLabel =
           'labels' in htmlElement ? (htmlElement as HTMLInputElement).labels?.[0]?.textContent?.trim() : undefined;
         const placeholder = htmlElement.getAttribute('placeholder')?.trim();
+        // A button made of an `<input>` is named by its `value` (an image button by its `alt`), not by text content.
+        const inputType = tag === 'input' ? (htmlElement.getAttribute('type') || 'text').toLowerCase() : undefined;
+        const buttonInputName =
+          inputType === 'button' || inputType === 'submit' || inputType === 'reset'
+            ? htmlElement.getAttribute('value')?.trim() ||
+              (inputType === 'submit' ? 'Submit' : inputType === 'reset' ? 'Reset' : undefined)
+            : inputType === 'image'
+              ? htmlElement.getAttribute('alt')?.trim() || 'Submit'
+              : undefined;
         const text =
           tag === 'select'
             ? Array.from((htmlElement as HTMLSelectElement).options)
@@ -113,7 +143,8 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
                 .filter(Boolean)
                 .join(' ')
             : htmlElement.textContent?.replace(/\s+/g, ' ').trim();
-        const name = clipText(label || associatedLabel || placeholder || text);
+        const ownText = clipText(text);
+        const name = clipText(label || associatedLabel || placeholder || buttonInputName || text);
         const testId = htmlElement.getAttribute('data-testid')?.trim();
         const id = htmlElement.id.trim();
         const nameAttribute = htmlElement.getAttribute('name')?.trim();
@@ -128,9 +159,11 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
               ? `${tag}[name=${JSON.stringify(nameAttribute)}]`
               : rawHref && tag === 'a' && !/[?#]/.test(rawHref) && rawHref.length <= 200
                 ? `a[href=${JSON.stringify(rawHref)}]`
-                : name && text && text.length <= 100
+                : name && text && text.length <= 100 && name === ownText
                   ? `text=${JSON.stringify(name)}`
-                  : cssLocator;
+                  : name && role
+                    ? `role=${role}[name=${JSON.stringify(name)}]`
+                    : cssLocator;
         const state: string[] = [];
         if ('disabled' in htmlElement && Boolean((htmlElement as HTMLButtonElement).disabled)) state.push('disabled');
         if (htmlElement.getAttribute('aria-disabled') === 'true') state.push('disabled');
@@ -175,30 +208,35 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         });
       }
 
-      const frames: FrameObservation[] = Array.from(document.querySelectorAll('iframe'))
-        .slice(0, 20)
-        .map((frame) => {
-          const title = frame.title.trim() || undefined;
-          const name = frame.name.trim() || undefined;
-          const rawSrc = frame.getAttribute('src')?.trim() || undefined;
-          const src = rawSrc || undefined;
-          return {
-            title,
-            name,
-            src,
-            locator: title
-              ? `iframe[title=${JSON.stringify(title)}]`
-              : name
-                ? `iframe[name=${JSON.stringify(name)}]`
-                : rawSrc && !/[?#]/.test(rawSrc) && rawSrc.length <= 200
-                  ? `iframe[src=${JSON.stringify(rawSrc)}]`
-                  : undefined,
-          };
-        });
+      const allFrames = Array.from(document.querySelectorAll('iframe'));
+      const frames: FrameObservation[] = allFrames.slice(0, 20).map((frame) => {
+        const title = frame.title.trim() || undefined;
+        const name = frame.name.trim() || undefined;
+        const rawSrc = frame.getAttribute('src')?.trim() || undefined;
+        const src = rawSrc || undefined;
+        return {
+          title,
+          name,
+          src,
+          locator: title
+            ? `iframe[title=${JSON.stringify(title)}]`
+            : name
+              ? `iframe[name=${JSON.stringify(name)}]`
+              : rawSrc && !/[?#]/.test(rawSrc) && rawSrc.length <= 200
+                ? `iframe[src=${JSON.stringify(rawSrc)}]`
+                : undefined,
+        };
+      });
       const PAGE_OVERFLOW_TOLERANCE_PX = 2;
       const hasHorizontalOverflow =
         document.documentElement.scrollWidth > document.documentElement.clientWidth + PAGE_OVERFLOW_TOLERANCE_PX;
-      return { interactiveElements: interactiveElements.slice(0, 80), frames, hasHorizontalOverflow };
+      return {
+        interactiveElements: interactiveElements.slice(0, 80),
+        interactiveOmitted: Math.max(0, interactiveElements.length - 80),
+        frames,
+        framesOmitted: Math.max(0, allFrames.length - 20),
+        hasHorizontalOverflow,
+      };
 
       function implicitRole(element: HTMLElement): string | undefined {
         switch (element.tagName.toLowerCase()) {
@@ -212,7 +250,7 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
               ? 'checkbox'
               : type === 'radio'
                 ? 'radio'
-                : type === 'submit'
+                : type === 'submit' || type === 'button' || type === 'reset' || type === 'image'
                   ? 'button'
                   : 'textbox';
           }
@@ -267,6 +305,9 @@ function formatPageObservation(observation: PageObservation): string {
         })
         .join('\n')
     : '(none detected)';
+  const interactiveNote = observation.interactiveOmitted
+    ? `\n... ${observation.interactiveOmitted} more interactive elements are on the page and not listed`
+    : '';
   const frames = observation.frames.length
     ? observation.frames
         .map(
@@ -275,10 +316,13 @@ function formatPageObservation(observation: PageObservation): string {
         )
         .join('\n')
     : '(none detected)';
+  const framesNote = observation.framesOmitted
+    ? `\n... ${observation.framesOmitted} more frames are on the page and not listed`
+    : '';
   const layoutNote = observation.hasHorizontalOverflow
     ? 'Layout: the page is wider than its own viewport (unexpected horizontal scroll).\n\n'
     : '';
-  return `${layoutNote}Accessibility tree:\n${observation.accessibilityTree}\n\nInteractive elements:\n${interactive}\n\nFrames:\n${frames}`;
+  return `${layoutNote}Accessibility tree:\n${observation.accessibilityTree}\n\nInteractive elements:\n${interactive}${interactiveNote}\n\nFrames:\n${frames}${framesNote}`;
 }
 
 export async function captureScreenshot(page: Page, options: { maskInputs?: boolean } = {}): Promise<string> {

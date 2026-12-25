@@ -42,15 +42,16 @@ test('rejects a manifest with invalid flow references and unknown fields', () =>
     writeFileSync(
       path,
       JSON.stringify({
-        version: 2,
+        version: 3,
         url: 'https://example.test',
         createdAt: '2026-01-01T00:00:00.000Z',
         exhausted: false,
-        setup: { requiresLogin: false },
         intent: { expectations: [] },
         runs: [
           {
             id: 'run-1',
+            account: 'default',
+            auth: 'anonymous',
             name: 'Baseline',
             maxSteps: 10,
             expectations: [],
@@ -87,15 +88,16 @@ test('accepts a structurally valid manifest', () => {
     writeFileSync(
       path,
       JSON.stringify({
-        version: 2,
+        version: 3,
         url: 'https://example.test',
         createdAt: '2026-01-01T00:00:00.000Z',
         exhausted: false,
-        setup: { requiresLogin: false },
         intent: { expectations: [] },
         runs: [
           {
             id: 'run-1',
+            account: 'default',
+            auth: 'anonymous',
             name: 'Baseline',
             maxSteps: 10,
             expectations: [],
@@ -130,11 +132,10 @@ test('rejects a manifest with a non-web target URL', () => {
     writeFileSync(
       path,
       JSON.stringify({
-        version: 2,
+        version: 3,
         url: 'file:///tmp/app.html',
         createdAt: '2026-01-01T00:00:00.000Z',
         exhausted: false,
-        setup: { requiresLogin: false },
         intent: { expectations: [] },
         flows: [],
       }) + '\n',
@@ -142,4 +143,134 @@ test('rejects a manifest with a non-web target URL', () => {
 
     assert.throws(() => loadManifest(path), /manifest\.url: must be a valid absolute http or https URL/);
   });
+});
+
+test('a fixture urlPattern left by earlier versions is ignored, not rejected', () => {
+  withTempDirectory((directory) => {
+    const path = join(directory, 'discovery.json');
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 3,
+        url: 'https://example.test',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        exhausted: false,
+        intent: { expectations: [] },
+        runs: [
+          {
+            id: 'run-1',
+            account: 'default',
+            auth: 'anonymous',
+            name: 'Baseline',
+            maxSteps: 10,
+            expectations: [],
+            exhausted: false,
+            flowIds: [1],
+          },
+        ],
+        flows: [
+          {
+            id: 1,
+            runId: 'run-1',
+            runFlowIndex: 0,
+            name: 'Old flow',
+            verified: true,
+            replayConfirmed: true,
+            startIndex: 0,
+            endIndex: 1,
+            startUrl: 'https://example.test',
+            origin: 'discovered',
+            responseFixtures: [
+              {
+                method: 'GET',
+                url: 'https://example.test/api/orders/42',
+                urlPattern: 'https://example.test/api/orders/*',
+                status: 200,
+                body: {},
+              },
+            ],
+          },
+        ],
+      }) + '\n',
+    );
+
+    assert.equal(loadManifest(path).flows[0]?.name, 'Old flow');
+  });
+});
+
+test('rejects a manifest run whose device profile is not a string', () => {
+  withTempDirectory((directory) => {
+    const path = join(directory, 'discovery.json');
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 3,
+        url: 'https://example.test',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        exhausted: false,
+        intent: { expectations: [] },
+        runs: [
+          {
+            id: 'run-1',
+            account: 'default',
+            auth: 'anonymous',
+            name: 'Mobile',
+            devicePreset: 5,
+            maxSteps: 10,
+            expectations: [],
+            exhausted: false,
+            flowIds: [],
+          },
+        ],
+        flows: [],
+      }) + '\n',
+    );
+    assert.throws(() => loadManifest(path), /runs\[0\]\.devicePreset/);
+  });
+});
+
+const manifestWith = (changes: Record<string, unknown>, run: Record<string, unknown> = {}) => ({
+  version: 3,
+  url: 'https://example.test',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  exhausted: false,
+  intent: { expectations: [] },
+  runs: [
+    {
+      id: 'run-1',
+      account: 'default',
+      auth: 'anonymous',
+      name: 'Baseline',
+      maxSteps: 10,
+      expectations: [],
+      exhausted: false,
+      flowIds: [],
+      ...run,
+    },
+  ],
+  flows: [],
+  ...changes,
+});
+
+function loadedFrom(manifest: unknown): void {
+  withTempDirectory((directory) => {
+    const path = join(directory, 'discovery.json');
+    writeFileSync(path, JSON.stringify(manifest) + '\n');
+    loadManifest(path);
+  });
+}
+
+test('a manifest of an earlier version is refused with the way forward', () => {
+  assert.throws(() => loadedFrom(manifestWith({ version: 2 })), /run explore again/);
+});
+
+test('a run records which account it signed in as and how, and a bad value is rejected', () => {
+  loadedFrom(manifestWith({}, { account: 'bob', auth: 'storageState' }));
+  assert.throws(() => loadedFrom(manifestWith({}, { account: 'Bob' })), /runs\[0\]\.account/);
+  assert.throws(() => loadedFrom(manifestWith({}, { auth: 'magic' })), /runs\[0\]\.auth/);
+  assert.throws(() => loadedFrom(manifestWith({}, { auth: undefined })), /runs\[0\]\.auth/);
+});
+
+test('a manifest no longer carries the login setup, so a stored one is rejected', () => {
+  assert.throws(() => loadedFrom(manifestWith({ setup: { requiresLogin: true } })), /setup/);
 });

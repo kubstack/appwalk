@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
-import { isValidWebUrl } from './url.js';
+import { DEFAULT_ACCOUNT, isValidAccountName } from './accounts.js';
+import { normalizeOrigin } from './safety/origin-policy.js';
+import { webUrlProblem } from './url.js';
 
 export type ProviderName = 'anthropic' | 'gemini' | 'ollama' | 'grok' | 'openai';
 export type BrowserEngine = 'chromium' | 'firefox' | 'webkit';
@@ -11,8 +13,12 @@ export interface RunConfig {
   maxSteps?: number;
   scope?: string;
   expect?: string[];
-  /** Overrides the global auth.* for this run only — e.g. giving each concurrent persona its
-   * own account so they don't invalidate each other's session. See email/password below. */
+  /** The account this run signs in as: a name under `accounts`, or `default` (the global `auth`) when omitted. */
+  account?: string;
+}
+
+/** How one account signs in: a login, or a stored session (which wins when both are given). */
+export interface AccountConfig {
   email?: string;
   password?: string;
   storageState?: string;
@@ -38,23 +44,38 @@ export interface AppwalkConfig {
     maxVariants?: number;
     maxFixtureBytes?: number;
   };
-  auth?: {
-    email?: string;
-    password?: string;
-    storageState?: string;
-  };
+  /** The `default` account, used by every run that does not name another. */
+  auth?: AccountConfig;
+  /** Further accounts by name, for runs that must sign in as someone else. */
+  accounts?: Record<string, AccountConfig>;
   safety?: {
     allowDestructive?: boolean;
-    blockMethods?: string[];
     config?: string;
+    /** Origins besides the application's own that `navigate` and `apiRequest` may reach. */
+    allowOrigins?: string[];
+  };
+  uploads?: {
+    /** Directory of files the agent may upload. Defaults to ./agent-inputs/uploads. */
+    dir?: string;
   };
   scope?: string;
   expect?: string[];
   runs?: RunConfig[];
 }
 
+/** A reference to an environment variable is a dollar sign, a name in braces; a doubled dollar sign writes the same
+ * text literally. Anything else between the braces is a mistake, not text to pass on: a misspelt reference would
+ * otherwise reach the run as it is. */
 function expandEnv(value: string): string {
-  return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name: string) => {
+  return value.replace(/\$(\$)?\{([^}]*)\}/g, (_match, escaped: string | undefined, name: string) => {
+    if (escaped) return '$' + '{' + name + '}';
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      throw new Error(
+        'An environment variable reference needs a name of letters, digits and _, got "' +
+          name +
+          '". Write a doubled dollar sign for literal text.',
+      );
+    }
     const replacement = process.env[name];
     if (replacement === undefined) throw new Error(`Environment variable ${name} is not set.`);
     return replacement;
@@ -68,6 +89,29 @@ function expandStrings(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, expandStrings(entry)]));
   }
   return value;
+}
+
+/** The environment variable that holds each provider's API key; a provider that runs locally has none. */
+export const PROVIDER_API_KEY_ENV: Record<ProviderName, string | undefined> = {
+  openai: 'OPENAI_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+  grok: 'XAI_API_KEY',
+  ollama: undefined,
+};
+
+/** The provider's API key from the environment, or undefined for a provider without one or an unset variable. */
+export function providerApiKey(provider: ProviderName, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const variable = PROVIDER_API_KEY_ENV[provider];
+  return variable ? env[variable] || undefined : undefined;
+}
+
+/** The one check that the selected provider's key is present, made before the execution starts. */
+export function assertProviderApiKey(provider: ProviderName, env: NodeJS.ProcessEnv = process.env): void {
+  const variable = PROVIDER_API_KEY_ENV[provider];
+  if (variable && !providerApiKey(provider, env)) {
+    throw new Error(`Set ${variable} before starting an exploration run.`);
+  }
 }
 
 export function isProvider(value: unknown): value is ProviderName {
@@ -108,9 +152,14 @@ export function validateCredentialPair(email: unknown, password: unknown, path: 
   }
 }
 
+function assertConfigUrl(url: unknown, path: string): void {
+  const problem = webUrlProblem(url);
+  if (problem) throw new Error(`url ${problem} in ${path}.`);
+}
+
 /** Validates the flattened options after CLI values and YAML values have been merged. */
 export function validateResolvedOptions(options: Record<string, unknown>, path = 'options'): void {
-  if (!isValidWebUrl(options.url)) throw new Error(`url must be a valid absolute http or https URL in ${path}.`);
+  assertConfigUrl(options.url, path);
   if (!isNonEmptyString(options.output)) throw new Error(`output must be a non-empty string in ${path}.`);
   if (!isProvider(options.provider))
     throw new Error(`provider must be one of anthropic, gemini, ollama, grok, or openai in ${path}.`);
@@ -128,7 +177,15 @@ export function validateResolvedOptions(options: Record<string, unknown>, path =
       throw new Error(`${key} must be a boolean in ${path}.`);
     }
   }
-  for (const key of ['email', 'password', 'storageStatePath', 'safetyConfigPath', 'scope', 'personaName'] as const) {
+  for (const key of [
+    'email',
+    'password',
+    'storageStatePath',
+    'safetyConfigPath',
+    'uploadsDir',
+    'scope',
+    'personaName',
+  ] as const) {
     if (options[key] !== undefined && !isNonEmptyString(options[key])) {
       throw new Error(`${key} must be a non-empty string in ${path}.`);
     }
@@ -140,7 +197,7 @@ export function validateResolvedOptions(options: Record<string, unknown>, path =
   if (options.responseFixtureMaxBytes !== undefined) {
     validateNonNegativeInteger(options.responseFixtureMaxBytes, 'responseFixtureMaxBytes', path);
   }
-  if (options.blockMethods !== undefined) validateStringList(options.blockMethods, 'blockMethods', path);
+  if (options.allowOrigins !== undefined) validateStringList(options.allowOrigins, 'allowOrigins', path);
   if (options.expectations !== undefined) validateStringList(options.expectations, 'expectations', path);
   if (options.flowSelection !== undefined) {
     if (
@@ -162,11 +219,32 @@ function validateObject(value: unknown, label: string, path: string): Record<str
   return value as Record<string, unknown>;
 }
 
-function validateKnownKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {
+function validateKnownKeys(
+  value: Record<string, unknown>,
+  allowed: readonly string[],
+  path: string,
+  /** Keys an earlier version accepted, each with what to do instead. */
+  removed: Readonly<Record<string, string>> = {},
+): void {
   const allowedKeys = new Set(allowed);
   for (const key of Object.keys(value)) {
-    if (!allowedKeys.has(key)) throw new Error(`Unknown config key ${path}.${key}.`);
+    if (allowedKeys.has(key)) continue;
+    const instead = removed[key];
+    if (instead !== undefined) throw new Error(`Config key ${path}.${key} is no longer supported: ${instead}`);
+    throw new Error(`Unknown config key ${path}.${key}.`);
   }
+}
+
+/** One account's sign-in settings: the same rules for the default `auth` and for every named account. */
+function validateAccount(value: unknown, label: string, path: string): void {
+  const account = validateObject(value, label, path);
+  validateKnownKeys(account, ['email', 'password', 'storageState'], `${path}.${label}`);
+  for (const key of ['email', 'password', 'storageState']) {
+    if (account[key] !== undefined && !isNonEmptyString(account[key])) {
+      throw new Error(`${label}.${key} must be a non-empty string in ${path}.`);
+    }
+  }
+  validateCredentialPair(account.email, account.password, `${path} ${label}`);
 }
 
 function validateConfig(value: unknown, path: string): AppwalkConfig {
@@ -189,7 +267,9 @@ function validateConfig(value: unknown, path: string): AppwalkConfig {
       'trace',
       'responses',
       'auth',
+      'accounts',
       'safety',
+      'uploads',
       'scope',
       'expect',
       'runs',
@@ -205,8 +285,7 @@ function validateConfig(value: unknown, path: string): AppwalkConfig {
   }
   if (config.persona !== undefined && !isNonEmptyString(config.persona))
     throw new Error(`persona must be a non-empty string in ${path}.`);
-  if (config.url !== undefined && !isValidWebUrl(config.url))
-    throw new Error(`url must be a valid absolute http or https URL in ${path}.`);
+  if (config.url !== undefined) assertConfigUrl(config.url, path);
   if (config.output !== undefined && !isNonEmptyString(config.output))
     throw new Error(`output must be a non-empty string in ${path}.`);
   if (config.maxSteps !== undefined) validateMaxSteps(config.maxSteps, 'maxSteps', path);
@@ -230,24 +309,52 @@ function validateConfig(value: unknown, path: string): AppwalkConfig {
   if (config.scope !== undefined && !isNonEmptyString(config.scope))
     throw new Error(`scope must be a non-empty string in ${path}.`);
   if (config.auth !== undefined) {
-    const auth = validateObject(config.auth, 'auth', path);
-    validateKnownKeys(auth, ['email', 'password', 'storageState'], `${path}.auth`);
-    for (const key of ['email', 'password', 'storageState']) {
-      if (auth[key] !== undefined && !isNonEmptyString(auth[key])) {
-        throw new Error(`auth.${key} must be a non-empty string in ${path}.`);
+    validateAccount(config.auth, 'auth', path);
+  }
+  const accountNames = new Set<string>([DEFAULT_ACCOUNT]);
+  if (config.accounts !== undefined) {
+    const accounts = validateObject(config.accounts, 'accounts', path);
+    for (const [name, account] of Object.entries(accounts)) {
+      if (name === DEFAULT_ACCOUNT) {
+        throw new Error(`accounts.${name} is reserved in ${path}: the "auth" section defines the default account.`);
       }
+      if (!isValidAccountName(name)) {
+        throw new Error(
+          `accounts.${name} is not a valid account name in ${path}: use lowercase letters, digits and underscores, starting with a letter.`,
+        );
+      }
+      validateAccount(account, `accounts.${name}`, path);
+      accountNames.add(name);
     }
-    validateCredentialPair(auth.email, auth.password, `${path} auth`);
   }
   if (config.safety !== undefined) {
     const safety = validateObject(config.safety, 'safety', path);
-    validateKnownKeys(safety, ['allowDestructive', 'blockMethods', 'config'], `${path}.safety`);
+    validateKnownKeys(safety, ['allowDestructive', 'config', 'allowOrigins'], `${path}.safety`, {
+      blockMethods:
+        'only GET, HEAD and OPTIONS pass unless allowDestructive is true; allow a single address with a URL allow rule instead.',
+    });
     if (safety.allowDestructive !== undefined && typeof safety.allowDestructive !== 'boolean') {
       throw new Error(`safety.allowDestructive must be a boolean in ${path}.`);
     }
-    if (safety.blockMethods !== undefined) validateStringList(safety.blockMethods, 'safety.blockMethods', path);
+    if (safety.allowOrigins !== undefined) {
+      validateStringList(safety.allowOrigins, 'safety.allowOrigins', path);
+      for (const origin of safety.allowOrigins as string[]) {
+        try {
+          normalizeOrigin(origin);
+        } catch (error) {
+          throw new Error(`safety.allowOrigins in ${path}: ${(error as Error).message}`, { cause: error });
+        }
+      }
+    }
     if (safety.config !== undefined && !isNonEmptyString(safety.config)) {
       throw new Error(`safety.config must be a non-empty string in ${path}.`);
+    }
+  }
+  if (config.uploads !== undefined) {
+    const uploads = validateObject(config.uploads, 'uploads', path);
+    validateKnownKeys(uploads, ['dir'], `${path}.uploads`);
+    if (uploads.dir !== undefined && !isNonEmptyString(uploads.dir)) {
+      throw new Error(`uploads.dir must be a non-empty string in ${path}.`);
     }
   }
   if (config.runs !== undefined) {
@@ -259,8 +366,14 @@ function validateConfig(value: unknown, path: string): AppwalkConfig {
       const runConfig = run as Record<string, unknown>;
       validateKnownKeys(
         runConfig,
-        ['name', 'persona', 'maxSteps', 'scope', 'expect', 'email', 'password', 'storageState'],
+        ['name', 'persona', 'maxSteps', 'scope', 'expect', 'account'],
         `${path}.runs[${index}]`,
+        Object.fromEntries(
+          ['email', 'password', 'storageState'].map((key) => [
+            key,
+            'declare the login under accounts and name it in the run with "account".',
+          ]),
+        ),
       );
       if (!isNonEmptyString(runConfig.name)) throw new Error(`runs[${index}].name is required in ${path}.`);
       if (runConfig.persona !== undefined && !isNonEmptyString(runConfig.persona)) {
@@ -271,12 +384,13 @@ function validateConfig(value: unknown, path: string): AppwalkConfig {
         throw new Error(`runs[${index}].scope must be a non-empty string in ${path}.`);
       }
       if (runConfig.expect !== undefined) validateStringList(runConfig.expect, `runs[${index}].expect`, path);
-      for (const key of ['email', 'password', 'storageState'] as const) {
-        if (runConfig[key] !== undefined && !isNonEmptyString(runConfig[key])) {
-          throw new Error(`runs[${index}].${key} must be a non-empty string in ${path}.`);
+      if (runConfig.account !== undefined) {
+        if (!isNonEmptyString(runConfig.account) || !accountNames.has(runConfig.account)) {
+          throw new Error(
+            `runs[${index}].account must name an account declared under accounts (or "${DEFAULT_ACCOUNT}") in ${path}.`,
+          );
         }
       }
-      validateCredentialPair(runConfig.email, runConfig.password, `${path} runs[${index}]`);
     }
   }
   if (config.expect !== undefined) validateStringList(config.expect, 'expect', path);

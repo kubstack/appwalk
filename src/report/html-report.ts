@@ -1,6 +1,5 @@
-import type { ExecutionReport } from './contract.js';
+import { describeOutcome, type ExecutionReport } from './contract.js';
 import { escapeHtml, formatDate, formatDuration, metaRow } from './html-report-format.js';
-import { outcomeStamp } from './html-report-flow-view.js';
 import { renderCase, renderRunDetail } from './html-report-persona-view.js';
 import { renderCoverageView } from './html-report-coverage-view.js';
 import { REPORT_CSS } from './html-report-css.js';
@@ -10,8 +9,20 @@ import { REPORT_CSS } from './html-report-css.js';
  * over the same `ExecutionReport` data that drives report.json.
  */
 
+/** The problems that are not about one flow: unreadable evidence records and flows that could not become tests. */
+function renderIssues(report: ExecutionReport): string {
+  if (report.issues.length === 0) return '';
+  return report.issues
+    .map((issue) => {
+      const where =
+        issue.source === 'evidence' && issue.line !== undefined ? `evidence line ${issue.line}` : issue.source;
+      return `<div class="note ${issue.severity === 'error' ? 'critical' : 'warning'}"><span class="eyebrow">${escapeHtml(where)}</span><span>${escapeHtml(issue.message)}</span></div>`;
+    })
+    .join('\n  ');
+}
+
 export function renderHtmlReport(report: ExecutionReport): string {
-  const stamp = outcomeStamp(report);
+  const stamp = describeOutcome(report);
   const cases = report.runs.map((run, index) => renderCase(run, index, index === 0)).join('');
   const details = report.runs.map((run, index) => renderRunDetail(run, index, index === 0)).join('');
 
@@ -51,6 +62,8 @@ ${REPORT_CSS}
     <div class="stat"><div class="n mono">${report.summary.confirmedFindings}</div><div class="l">findings confirmed</div></div>
     <div class="stat"><div class="n mono">${report.summary.needsReview}</div><div class="l">needs review</div></div>
   </div>
+
+  ${renderIssues(report)}
 
   <nav class="top-tabs" role="tablist" aria-label="Report views">
     <button class="top-tab" data-view="view-coverage" aria-current="true">Coverage</button>

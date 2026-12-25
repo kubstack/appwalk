@@ -1,17 +1,15 @@
 import type { Page } from 'playwright';
-import { executeToolCall } from '../agent/tools.js';
-import type { TabRegistryHandle } from '../agent/tools.js';
+import { executeToolCall, verifyExpectation } from '../agent/tools.js';
+import type { TabRegistryHandle, ToolRuntime } from '../agent/tools.js';
 import type { VerificationMode } from '../agent/verification.js';
 import { verifyFlow } from '../agent/verification.js';
-import { type BrowserLifecycle, type BrowserRestartHooks } from '../browser/actions.js';
+import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { captureSnapshot } from '../browser/snapshot.js';
-import type { EvidenceEntry } from '../evidence/log.js';
 import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
 import type { ToolCall } from '../providers/provider.js';
 import type { ResponseExpectation, ResponseFixtureSelector } from '../response/variants.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
 import type { Logger } from '../logging/logger.js';
-import type { SafetyRequestOptions } from '../safety/guard.js';
 
 export interface ReplayResult {
   reproduced: boolean;
@@ -19,7 +17,8 @@ export interface ReplayResult {
   verificationPassed: boolean;
   finalUrl: string;
   steps: StepResult[];
-  failedAt?: { index: number; action: string; error: string };
+  /** The step that failed, counted from 1 like the steps in the report. */
+  failedAt?: { step: number; action: string; error: string };
   expectationsReproduced: boolean;
   /** Number of requests intentionally blocked by Appwalk safety during this replay. */
   safetyBlocked: number;
@@ -34,15 +33,56 @@ export interface ReplayResult {
   finalPage: Page;
 }
 
-/** Pulls out just the successful tool calls from an evidence log — replay isn't interested in the agent's failed exploratory attempts, only the sequence that actually worked. `flowComplete` isn't a browser action, so it's excluded here too. */
-export function extractActions(entries: EvidenceEntry[]): ToolCall[] {
-  return entries
-    .filter((entry) => entry.toolCall && !entry.error && entry.toolCall.name !== 'flowComplete')
-    .map((entry, i) => ({
+/**
+ * A recorded step reduced to what replay needs. An evidence entry satisfies it, and so does the in-memory
+ * step the orchestration keeps while exploring. Replay is fed the latter: evidence has had credentials and
+ * other secrets taken out of its inputs, so it can describe what a step did but no longer reproduce it.
+ */
+export interface ReplayableStep {
+  toolCall?: { name: string; input: Record<string, unknown> };
+  error?: string;
+  result?: { expectation?: { status: ExpectationObservation['status']; detail: string } };
+}
+
+/** Pulls out just the successful tool calls from recorded steps — replay isn't interested in the agent's failed exploratory attempts, only the sequence that actually worked. `flowComplete` isn't a browser action, so it's excluded here too. */
+export function extractActions(steps: readonly ReplayableStep[]): ToolCall[] {
+  return steps
+    .filter((step) => step.toolCall && !step.error && step.toolCall.name !== 'flowComplete')
+    .map((step, i) => ({
       id: `replay-${i}`,
-      name: entry.toolCall!.name,
-      input: entry.toolCall!.input,
+      name: step.toolCall!.name,
+      input: step.toolCall!.input,
     }));
+}
+
+/**
+ * What the agent observed from its `verifyExpectation` checks, to compare with what replay observes. The checked
+ * locator, value and count are the tool's own input, echoed back unchanged by the tool, so they are taken from
+ * there; only the outcome (status, detail) comes from the recorded result.
+ */
+export function expectedObservations(steps: readonly ReplayableStep[]): ExpectationObservation[] {
+  return steps.flatMap((step) => {
+    const recorded = step.result?.expectation;
+    if (step.toolCall?.name !== 'verifyExpectation' || step.error || !recorded) return [];
+    const input = step.toolCall.input as {
+      expectationIndex: number;
+      assertion: ExpectationObservation['assertion'];
+      locator?: string;
+      value?: string;
+      expectedCount?: number;
+    };
+    return [
+      {
+        expectationIndex: input.expectationIndex,
+        status: recorded.status,
+        assertion: input.assertion,
+        locator: input.locator,
+        value: input.value,
+        expectedCount: input.expectedCount,
+        detail: recorded.detail,
+      },
+    ];
+  });
 }
 
 /** Re-executes a fixed action sequence deterministically — no LLM involved — and reports whether it
@@ -60,8 +100,8 @@ export async function replay(
   getSafetyBlockCount?: () => number,
   variantSource?: { selector: ResponseFixtureSelector; isMatched: () => boolean },
   /** Called whenever a replayed action switches the active page (a new tab, a reopened
-   * browser) — the caller re-applies whatever is page-scoped, such as the destructive-action
-   * safety guard, which doesn't follow a page switch on its own. */
+   * browser) — the caller re-applies whatever is page-scoped, such as the evidence recorder's listeners. (The safety
+   * guard is context-wide and covers every page of its context.) */
   onActivePageChange?: (page: Page) => Promise<void>,
   /** Kept pointed at this replay's tab registry so a popup listener attached by the caller
    * (before this function ever runs) can register a tab the target app opens on its own — this
@@ -69,12 +109,9 @@ export async function replay(
    * from a popup during exploration, not from openTab. A caller with no popup-registration story
    * (e.g. a variant replay that doesn't need it) can omit this and get a private, unshared registry. */
   tabRegistryHandle: TabRegistryHandle = { tabs: new Map() },
-  /** The same request safety policy used during exploration, including direct apiRequest calls. */
-  safety?: SafetyRequestOptions,
-  /** Called immediately before and after `reopenBrowser` replaces the browser context. */
-  browserRestartHooks?: BrowserRestartHooks,
-  /** Creates and prepares replacement contexts/pages with this replay's runtime configuration. */
-  browserLifecycle?: BrowserLifecycle,
+  /** The same policies and browser services exploration ran with: request safety (including direct
+   * apiRequest calls), the upload directory, and the lifecycle that prepares replacement contexts/pages. */
+  runtime?: ToolRuntime,
 ): Promise<ReplayResult> {
   const flowStartUrl = page.url();
   const flowStartSnapshot = await captureSnapshot(page);
@@ -84,29 +121,31 @@ export async function replay(
   const steps: StepResult[] = [];
   // Same scope `stability` mode uses during discovery (see `looksLikeStability` in verification.ts):
   // only the burst step(s)' own network, not the whole flow's.
-  let burstNetwork: NetworkEntry[] = [];
+  let burstNetwork: NetworkEntry[] | undefined;
   let variantExpectationResult: import('../agent/tools.js').ToolCallResult | undefined;
   let variantExpectationStep: number | undefined;
   let finalUrl = flowStartUrl;
   const safetyCountBefore = getSafetyBlockCount?.() ?? 0;
 
   const sourceMatched = () => variantSource?.isMatched() ?? true;
-  const checkVariantExpectation = async (step: number): Promise<void> => {
+  // Evaluated directly, not through the `verifyExpectation` tool: that goes through the tool dispatcher, which
+  // discards any handler a recorded step armed for the next one (a dialog answer, a simulated failure) and so
+  // would change how the recorded steps run. Between steps it reads the page once; after the last step it waits
+  // for a late render, the only point at which the outcome can still be on its way.
+  const checkVariantExpectation = async (step: number, isLastCheck: boolean): Promise<void> => {
     if (!variantExpectation || variantExpectationResult || !sourceMatched()) return;
-    const expectationResult = await executeToolCall(
+    const expectationResult = await verifyExpectation(
       page,
       {
-        id: `replay-variant-expectation-${step}`,
-        name: 'verifyExpectation',
-        input: {
-          expectationIndex: 1,
-          assertion: variantExpectation.assertion,
-          locator: variantExpectation.locator,
-          value: variantExpectation.value,
-        },
+        expectationIndex: 1,
+        assertion: variantExpectation.assertion,
+        locator: variantExpectation.locator,
+        value: variantExpectation.value,
       },
-      tabRegistryHandle.tabs,
-      safety,
+      isLastCheck ? ACTION_TIMEOUT_MS : 0,
+      // The planner picked this locator for a response the replay is about to change; whether the base flow
+      // ever saw it is not something the variant's own check can know.
+      { requirePriorPresence: false },
     );
     if (expectationResult.expectation?.status === 'met') {
       variantExpectationResult = expectationResult;
@@ -116,7 +155,7 @@ export async function replay(
 
   // A response can be consumed while the initial page is loading, before the first recorded action.
   // Evaluate it against the captured initial state, but only after the fixture matcher confirms it.
-  await checkVariantExpectation(-1);
+  await checkVariantExpectation(-1, actions.length === 0);
 
   for (const [index, action] of actions.entries()) {
     logger?.debug('replay.step_started', 'Replay action started', {
@@ -126,14 +165,7 @@ export async function replay(
     });
     const networkBeforeStep = recorder?.network.length ?? 0;
     try {
-      const result = await executeToolCall(
-        page,
-        action,
-        tabRegistryHandle.tabs,
-        safety,
-        browserRestartHooks,
-        browserLifecycle,
-      );
+      const result = await executeToolCall(page, action, tabRegistryHandle.tabs, runtime);
       steps.push(result);
       finalUrl = result.url;
       if (result.activePage) {
@@ -141,9 +173,9 @@ export async function replay(
         await onActivePageChange?.(page);
       }
       if (action.name === 'burst') {
-        burstNetwork = burstNetwork.concat(recorder?.network.slice(networkBeforeStep) ?? []);
+        burstNetwork = (burstNetwork ?? []).concat(recorder?.network.slice(networkBeforeStep) ?? []);
       }
-      await checkVariantExpectation(index);
+      await checkVariantExpectation(index, index === actions.length - 1);
       logger?.debug('replay.step_completed', 'Replay action completed', {
         stepIndex: index,
         action: action.name,
@@ -162,7 +194,7 @@ export async function replay(
         steps,
         expectationsReproduced: false,
         finalSnapshot: steps[steps.length - 1]?.snapshot ?? flowStartSnapshot,
-        failedAt: { index, action: action.name, error: (err as Error).message },
+        failedAt: { step: index + 1, action: action.name, error: (err as Error).message },
         safetyBlocked: Math.max(0, (getSafetyBlockCount?.() ?? safetyCountBefore) - safetyCountBefore),
         finalPage: page,
         variantSourceMatched: variantSource ? sourceMatched() : undefined,
@@ -185,6 +217,12 @@ export async function replay(
         actual.expectedCount === expected.expectedCount,
       );
     }) && replayedExpectations.length === expectedExpectations.length;
+  // A derived scenario's own expectation is counted alongside the recorded ones, so it can carry the verdict:
+  // a variant is meant to end differently from its base flow (an out-of-stock response never reaches the
+  // order confirmation the base flow ends on), so the base persona's mode cannot be required of it. What
+  // keeps this from confirming a variant for free is causality, not the mode: the expectation is only
+  // evaluated once the patched response was applied, and the variant runner also requires that the UI
+  // actually differs from the baseline replay.
   const verificationPassed = verifyFlow(mode, {
     flowStartUrl,
     flowStartSnapshot,

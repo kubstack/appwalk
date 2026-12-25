@@ -7,7 +7,8 @@ import type { FlowResult } from '../agent/loop.js';
 import type { CliArgs } from './args.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { ExpectationObservation } from '../types.js';
-import type { GuardOptions } from '../safety/guard.js';
+import type { SafetyRequestOptions } from '../safety/guard.js';
+import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { installDestructiveActionGuard } from '../safety/guard.js';
 import type { ToolCall } from '../providers/provider.js';
 import { replay, type ReplayResult } from '../verify/replay.js';
@@ -20,7 +21,12 @@ import {
   createTraceSession,
   type TraceSession,
 } from './browser-observability.js';
-import { closeTrackedContexts, createBrowserLifecycle } from './browser-lifecycle.js';
+import {
+  BrowserTracker,
+  closeTrackedContexts,
+  createBrowserLifecycle,
+  type FlowBaselineState,
+} from './browser-lifecycle.js';
 
 export interface ReplayExecutionInput {
   replayBrowser: Browser;
@@ -33,7 +39,10 @@ export interface ReplayExecutionInput {
   persona?: Persona;
   redactor: Redactor;
   flowLogger: Logger;
-  guardOptions: GuardOptions;
+  guardOptions: SafetyRequestOptions;
+  uploadInputs: UploadInputPolicy;
+  /** Browser storage right after the run's setup; every flow after the first starts from it. */
+  baselineStorageState: FlowBaselineState;
   getSafetyBlockCount: () => number;
   navigateOrLogin: (
     page: Page,
@@ -44,6 +53,8 @@ export interface ReplayExecutionInput {
   ) => Promise<void>;
   setActiveRecorder: (recorder: EvidenceRecorder) => void;
   trackedContexts: Set<BrowserContext>;
+  /** The run's record of launched browsers, shared with every lifecycle the run creates. */
+  browsers: BrowserTracker;
 }
 
 export interface ReplayExecutionResult {
@@ -66,18 +77,23 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     redactor,
     flowLogger,
     guardOptions,
+    uploadInputs,
+    baselineStorageState,
     getSafetyBlockCount,
     navigateOrLogin,
     setActiveRecorder,
     trackedContexts,
+    browsers,
   } = input;
-  const flowStorageState =
-    flowIndex > 0 && flow.startStorageState ? JSON.parse(flow.startStorageState) : args.storageStatePath;
+  // The first flow re-runs the real setup (login or supplied session), which proves a clean browser can get
+  // in at all. Every later flow starts from that setup's baseline, exactly as it did in exploration.
+  const flowStorageState = flowIndex > 0 ? baselineStorageState : args.storageStatePath;
   let replayRecorder: EvidenceRecorder | undefined;
   let runtimeServicesReady = false;
   let traceSession: TraceSession | undefined;
   const replayTabRegistryHandle: TabRegistryHandle = { tabs: new Map() };
   const browserLifecycle: BrowserLifecycle = createBrowserLifecycle({
+    browsers,
     browserEngine: args.browserEngine,
     storageStatePath: args.storageStatePath,
     persona,
@@ -104,7 +120,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     await navigateOrLogin(
       replayPage,
       args,
-      flowIndex > 0 && Boolean(flow.startStorageState),
+      flowIndex > 0,
       flowIndex > 0 && flow.startUrl ? flow.startUrl : args.url,
       flowLogger,
     );
@@ -132,9 +148,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
         await browserLifecycle.preparePage(newPage);
       },
       replayTabRegistryHandle,
-      guardOptions,
-      traceSession,
-      browserLifecycle,
+      { safety: guardOptions, browserRestartHooks: traceSession, browserLifecycle, uploadInputs },
     );
     const activeBrowser = replayResult.finalPage.context().browser();
     if (activeBrowser && activeBrowser !== replayBrowser) replayBrowser = activeBrowser;

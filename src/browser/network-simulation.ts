@@ -1,7 +1,8 @@
-import type { Page, Route } from 'playwright';
+import type { APIResponse, Page, Route } from 'playwright';
 import { toStepResult } from './snapshot.js';
 import type { StepResult } from '../types.js';
-import { evaluateSafetyRequest, safePath, type SafetyRequestOptions } from '../safety/guard.js';
+import { assertOriginAllowed } from '../safety/origin-policy.js';
+import { evaluateSafetyRequest, reportBlockedRequest, safePath, type SafetyRequestOptions } from '../safety/guard.js';
 
 type TransientRouteArm = {
   urlPattern: string;
@@ -43,7 +44,20 @@ async function unrouteArm(page: Page, arm: TransientRouteArm): Promise<boolean> 
   }
 }
 
+// When an unroute leaves a page with no interception patterns, Playwright continues that page's
+// in-flight routes straight to the network — including one an arm already handed on with
+// `route.fallback()`, which then skips the context-level safety guard. A permanent pass-through route
+// keeps page interception enabled, so removing an arm never releases a request past the guard.
+const pagesWithPassThroughRoute = new WeakSet<Page>();
+
+async function ensurePassThroughRoute(page: Page): Promise<void> {
+  if (pagesWithPassThroughRoute.has(page)) return;
+  pagesWithPassThroughRoute.add(page);
+  await page.route('**/*', (route) => route.fallback());
+}
+
 async function registerRouteArm(page: Page, arm: TransientRouteArm): Promise<void> {
+  await ensurePassThroughRoute(page);
   rememberRouteArm(page, arm);
   try {
     await page.route(arm.urlPattern, arm.handler);
@@ -76,8 +90,18 @@ const FAILURE_MODES = new Set<string>(['500', '503', '404', 'malformed', 'offlin
  * `500`/`503`/`404`/`malformed` fabricate a response; the real server never sees the request.
  * `offline`/`connectionReset` abort before any response reaches the server.
  * `timeout` is the exception: the request genuinely completes via `route.fetch()`, only the response is
- * hidden from the page — the shape most likely to expose an idempotency bug on retry. */
-export async function simulateFailure(page: Page, urlPattern: string, mode: FailureMode): Promise<void> {
+ * hidden from the page — the shape most likely to expose an idempotency bug on retry.
+ *
+ * Page routes run before the context-level safety guard, and `route.continue()`/`route.fetch()` from a
+ * page route send the request without ever reaching it. Pass-through therefore uses `route.fallback()`,
+ * and `timeout` evaluates the safety policy itself before `route.fetch()`: a blocked request is aborted
+ * as `timedout` without being sent, and reported through `onBlocked` like any other guard block. */
+export async function simulateFailure(
+  page: Page,
+  urlPattern: string,
+  mode: FailureMode,
+  safety?: SafetyRequestOptions,
+): Promise<void> {
   if (!FAILURE_MODES.has(mode)) {
     throw new Error(`simulateFailure: unknown mode "${mode}" — expected one of ${[...FAILURE_MODES].join(', ')}.`);
   }
@@ -86,7 +110,7 @@ export async function simulateFailure(page: Page, urlPattern: string, mode: Fail
   // that was actually meant to settle it.
   const handler = async (route: Route) => {
     if (arm.consumed) {
-      await route.continue();
+      await route.fallback();
       return;
     }
     arm.consumed = true;
@@ -110,10 +134,18 @@ export async function simulateFailure(page: Page, urlPattern: string, mode: Fail
         case 'connectionReset':
           await route.abort('connectionreset');
           break;
-        case 'timeout':
-          await route.fetch();
+        case 'timeout': {
+          const request = route.request();
+          const decision = safety ? evaluateSafetyRequest(request.method(), request.url(), safety) : undefined;
+          if (safety && decision?.blocked) {
+            reportBlockedRequest(safety, request.method(), request.url(), decision);
+          } else {
+            // eslint-disable-next-line no-restricted-syntax -- the safety policy was evaluated just above
+            await route.fetch();
+          }
           await route.abort('timedout');
           break;
+        }
       }
     } finally {
       arm.settled = true;
@@ -125,20 +157,21 @@ export async function simulateFailure(page: Page, urlPattern: string, mode: Fail
 }
 
 /** Arms the next request matching a URL pattern to wait before continuing. This is intentionally
- * one-shot, so a broad pattern cannot slow every later flow in the session. */
+ * one-shot, so a broad pattern cannot slow every later flow in the session. After the delay the
+ * request falls back to the context-level safety guard instead of being sent directly. */
 export async function simulateLatency(page: Page, urlPattern: string, delayMs: number): Promise<void> {
   if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 60_000) {
     throw new Error('simulateLatency: delayMs must be a finite number between 0 and 60000.');
   }
   const handler = async (route: Route) => {
     if (arm.consumed) {
-      await route.continue();
+      await route.fallback();
       return;
     }
     arm.consumed = true;
     try {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
-      await route.continue();
+      await route.fallback();
     } finally {
       arm.settled = true;
       await unrouteArm(page, arm);
@@ -157,6 +190,23 @@ export async function setOffline(page: Page, offline: boolean): Promise<StepResu
 }
 
 const API_REQUEST_BODY_PREVIEW_MAX_CHARS = 2000;
+/** The longest redirect chain `apiRequest` follows; the same limit a browser applies. */
+const API_REQUEST_MAX_REDIRECTS = 20;
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+/** What the agent is shown of a response body: its beginning, with the size of the whole in bytes. Playwright has
+ * already held the whole body by the time this runs and offers no way to cap it, so this only bounds what is returned. */
+async function readBodyPreview(response: APIResponse): Promise<string> {
+  try {
+    const body = await response.body();
+    const text = body.toString('utf8');
+    return text.length > API_REQUEST_BODY_PREVIEW_MAX_CHARS
+      ? `${text.slice(0, API_REQUEST_BODY_PREVIEW_MAX_CHARS)}... [truncated, ${body.length} bytes total]`
+      : text;
+  } catch {
+    return '(could not read response body)';
+  }
+}
 
 /** Sends a real request straight through Playwright's `APIRequestContext`, using the current
  * session's cookies — reaches the API layer directly instead of only what a rendered page happens
@@ -180,29 +230,42 @@ export async function apiRequest(
       `apiRequest: method must be GET or HEAD, got "${method}". This tool is read-only by design — it bypasses the safety guard, so it can't be used for mutating requests.`,
     );
   }
-  if (safety) {
-    const decision = evaluateSafetyRequest(method, url, safety);
-    if (decision.blocked) {
-      safety.onBlocked?.({ method, url: safePath(url) });
-      throw new Error(`apiRequest: blocked by safety policy: ${method} ${safePath(url)}`);
+  // Redirects are followed here, one request at a time, so that each address they lead to is held to the same
+  // policy as the first: a rule that only covered the URL the agent typed would be one `Location` header away from
+  // useless. The agent's own headers go only to the origin it chose.
+  let currentUrl = url;
+  let redirects = 0;
+  let response: APIResponse;
+  for (;;) {
+    if (safety) {
+      const decision = evaluateSafetyRequest(method, currentUrl, safety);
+      if (decision.blocked) {
+        reportBlockedRequest(safety, method, currentUrl, decision);
+        throw new Error(
+          `apiRequest: blocked by safety policy: ${method} ${safePath(currentUrl)}${redirects > 0 ? ` (reached by redirect from ${safePath(url)})` : ''}`,
+        );
+      }
     }
+    response = await page.request.fetch(currentUrl, {
+      method,
+      headers: new URL(currentUrl).origin === new URL(url).origin ? headers : undefined,
+      maxRedirects: 0,
+    });
+    const location = response.headers()['location'];
+    if (!REDIRECT_STATUSES.has(response.status()) || !location) break;
+    redirects += 1;
+    if (redirects > API_REQUEST_MAX_REDIRECTS) {
+      throw new Error(`apiRequest: more than ${API_REQUEST_MAX_REDIRECTS} redirects from ${safePath(url)}`);
+    }
+    currentUrl = new URL(location, currentUrl).toString();
+    assertOriginAllowed(safety?.originPolicy, currentUrl, 'apiRequest redirect');
   }
-  const response = await page.request.fetch(url, { method, headers });
   const status = response.status();
   const contentType = response.headers()['content-type'] ?? '(unknown content type)';
-  let bodyPreview: string;
-  try {
-    const text = await response.text();
-    bodyPreview =
-      text.length > API_REQUEST_BODY_PREVIEW_MAX_CHARS
-        ? `${text.slice(0, API_REQUEST_BODY_PREVIEW_MAX_CHARS)}... [truncated, ${text.length} bytes total]`
-        : text;
-  } catch {
-    bodyPreview = '(could not read response body)';
-  }
+  const bodyPreview = await readBodyPreview(response);
   const result = await toStepResult(page);
   return {
     ...result,
-    snapshot: `${result.snapshot}\n\nAPI ${method} ${url} -> ${status} (${contentType})\n${bodyPreview}`,
+    snapshot: `${result.snapshot}\n\nAPI ${method} ${url} -> ${status} (${contentType})${redirects > 0 ? ` after ${redirects} redirect${redirects === 1 ? '' : 's'}, ending at ${currentUrl}` : ''}\n${bodyPreview}`,
   };
 }

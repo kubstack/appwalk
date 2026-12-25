@@ -45,13 +45,15 @@ interface Hit {
   path: string;
   persona: string;
   status?: number;
+  /** The request got no response at all (connection reset, timeout, refused). */
+  failed?: boolean;
 }
 
 /** Aggregates real network traffic recorded during exploration into "what did we actually touch"
- * — every distinct method+path, how many times, by which personas, and where an error status
- * showed up. Grouped by URL prefix so a reader can scan by area of the application rather than by
- * raw endpoint list. Derived entirely from evidence already captured for other purposes; no
- * additional crawling or browsing happens to build this. */
+ * — every distinct method+path, how many times, by which personas, and where an error status or a failure to get any
+ * response showed up. Grouped by URL prefix so a reader can scan by area of the application rather than by raw
+ * endpoint list. Derived entirely from evidence already captured for other purposes; no additional crawling or
+ * browsing happens to build this. */
 export function buildCoverage(runs: Array<{ persona: string; entries: EvidenceEntry[] }>): ReportCoverage {
   const hits: Hit[] = [];
   for (const run of runs) {
@@ -60,6 +62,15 @@ export function buildCoverage(runs: Array<{ persona: string; entries: EvidenceEn
         const path = pathOf(net.url);
         if (!path) continue;
         hits.push({ method: net.method.toUpperCase(), path, persona: run.persona, status: net.status });
+      }
+      // A request that failed has no response, so it left no network entry; the failure is the only trace of it. A
+      // block by the safety guard is Appwalk's doing and a cancel during navigation is routine, neither says anything
+      // about the endpoint.
+      for (const error of entry.runtimeErrors ?? []) {
+        if (error.kind !== 'request_failed' || error.safetyRelated || error.lifecycle) continue;
+        if (!error.method || !error.url) continue;
+        const path = pathOf(error.url);
+        if (path) hits.push({ method: error.method.toUpperCase(), path, persona: run.persona, failed: true });
       }
     }
   }
@@ -74,6 +85,7 @@ export function buildCoverage(runs: Array<{ persona: string; entries: EvidenceEn
     }
     endpoint.visits += 1;
     if (!endpoint.personas.includes(hit.persona)) endpoint.personas.push(hit.persona);
+    if (hit.failed) endpoint.errorVisits += 1;
     if (hit.status !== undefined) {
       if (hit.status >= 400) endpoint.errorVisits += 1;
       if (!endpoint.statuses.includes(hit.status)) endpoint.statuses.push(hit.status);

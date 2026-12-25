@@ -1,7 +1,7 @@
 /** Generic, domain-agnostic JSON-shape validation primitives shared by evidence-validation.ts and
  * manifest-validation.ts. */
 
-import { isValidWebUrl } from '../url.js';
+import { webUrlProblem } from '../url.js';
 
 export interface ArtifactValidationIssue {
   path: string;
@@ -63,7 +63,8 @@ export function requiredWebUrl(
   path: string,
   issues: ArtifactValidationIssue[],
 ): void {
-  if (!isValidWebUrl(value[key])) issue(issues, `${path}.${key}`, 'must be a valid absolute http or https URL');
+  const problem = webUrlProblem(value[key]);
+  if (problem) issue(issues, `${path}.${key}`, problem);
 }
 
 export function optionalString(
@@ -74,6 +75,17 @@ export function optionalString(
 ): void {
   if (has(value, key) && (typeof value[key] !== 'string' || value[key].length === 0))
     issue(issues, `${path}.${key}`, 'must be a non-empty string when present');
+}
+
+/** A string that may be empty: text the user typed or expects, where an empty value is itself a meaningful one. */
+export function optionalText(
+  value: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: ArtifactValidationIssue[],
+): void {
+  if (has(value, key) && typeof value[key] !== 'string')
+    issue(issues, `${path}.${key}`, 'must be a string when present');
 }
 
 export function requiredBoolean(

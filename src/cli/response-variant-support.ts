@@ -26,6 +26,7 @@ export async function proposeResponseVariants(
   replayTimeline: Array<{ url: string; snapshot: string }>,
   redactor: Redactor,
   logger: Logger = appLogger,
+  signal?: AbortSignal,
 ): Promise<ResponseVariantParseResult> {
   const plannerLogger = logger.child({ operation: 'response_variant_planner' });
   plannerLogger.debug('response_variants.planning_started', 'Response variant planning started', {
@@ -42,6 +43,7 @@ export async function proposeResponseVariants(
     tools: [],
     initialInput: responseVariantPrompt(flowName, fixtures, maxVariants, finalSnapshot, replayTimeline),
     maxOutputTokens: RESPONSE_VARIANT_MAX_OUTPUT_TOKENS,
+    signal,
   });
   if (turn.type !== 'text') {
     const result = {

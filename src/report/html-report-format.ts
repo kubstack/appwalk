@@ -1,3 +1,5 @@
+import { stripTerminalControls } from '../security/terminal-controls.js';
+
 export function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -8,16 +10,7 @@ export function escapeHtml(value: string): string {
 }
 
 function cleanDiagnostic(value: string): string {
-  return (
-    value
-      // eslint-disable-next-line no-control-regex -- deliberately matches ESC to strip ANSI escape sequences
-      .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
-      .replace(/\ufffd\[[0-?]*[ -/]*[@-~]/g, '')
-      // eslint-disable-next-line no-control-regex -- deliberately strips other non-printable control characters
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-      .replace(/\r\n?/g, '\n')
-      .trim()
-  );
+  return stripTerminalControls(value.replace(/\r\n?/g, '\n').replace(/\ufffd\[[0-?]*[ -/]*[@-~]/g, '')).trim();
 }
 
 /** A Playwright error carries the human-readable reason on its first line, then a "Call log:"
@@ -27,38 +20,6 @@ export function summarizeReason(value: string): string {
   const cleaned = cleanDiagnostic(value);
   const [firstLine] = cleaned.split(/\n\s*Call log:/i);
   return (firstLine ?? cleaned).trim();
-}
-
-export function actionLabel(name: string): string {
-  const labels: Record<string, string> = {
-    navigate: 'Navigate',
-    click: 'Click',
-    doubleClick: 'Double click',
-    fill: 'Fill',
-    select: 'Select',
-    pressKey: 'Press key',
-    check: 'Check',
-    uncheck: 'Uncheck',
-    hover: 'Hover',
-    dragAndDrop: 'Drag and drop',
-    goBack: 'Go back',
-    goForward: 'Go forward',
-    reload: 'Reload',
-    openInNewTab: 'Open new tab',
-    reopenBrowser: 'Reopen browser',
-    scroll: 'Scroll',
-    setViewportSize: 'Set viewport',
-    waitFor: 'Wait for element',
-    uploadFile: 'Upload file',
-    download: 'Download',
-    handleDialog: 'Handle dialog',
-    verifyExpectation: 'Verify expectation',
-    clearCookie: 'Clear cookie',
-    simulateFailure: 'Simulate failure',
-    simulateLatency: 'Simulate latency',
-    burst: 'Repeat action',
-  };
-  return labels[name] ?? name;
 }
 
 export function formatDate(iso: string): string {

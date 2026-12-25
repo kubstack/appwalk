@@ -1,11 +1,11 @@
-import type {
-  ExecutionReport,
-  ReportFlow,
-  ReportResponseVariantAudit,
-  ReportRuntimeError,
-  ReportStep,
+import {
+  type ReportFlow,
+  type ReportResponseVariantAudit,
+  type ReportRuntimeError,
+  type ReportStep,
 } from './contract.js';
-import { escapeHtml, summarizeReason, actionLabel, metaRow } from './html-report-format.js';
+import { actionLabel } from '../agent/action-labels.js';
+import { escapeHtml, summarizeReason, metaRow } from './html-report-format.js';
 
 /** One consistent label for "we don't yet know if this works" — whether the cause is an
  * inconclusive challenge finding, a replay that couldn't reproduce the flow, or a flow the agent
@@ -24,7 +24,7 @@ export function flowOrdinal(flowId: string): string | undefined {
 }
 
 export function renderStep(step: ReportStep): string {
-  const parts = [`<span class="verb">${escapeHtml(actionLabel(step.action))}</span>`];
+  const parts = [`<span class="verb">${escapeHtml(step.action)}</span>`];
   if (step.target) parts.push(`<span class="target mono">${escapeHtml(step.target)}</span>`);
   if (step.value !== undefined) parts.push(`<span class="target mono">= ${escapeHtml(step.value)}</span>`);
   const errorNote = step.error
@@ -56,7 +56,8 @@ export function renderRuntimeIssue(issue: ReportRuntimeError): string {
   // For http_error, `message` is always the fixed template "HTTP <status> response" — the status
   // is already in the request span above, so repeating it here would just say the same thing twice.
   const message = issue.kind === 'http_error' ? '' : escapeHtml(summarizeReason(issue.message));
-  return `<div class="runtime-issue"><strong>${escapeHtml(label)}${count}</strong> ${request}${message}</div>`;
+  const safety = issue.safetyRelated ? ' <span class="chip muted">safety-related</span>' : '';
+  return `<div class="runtime-issue"><strong>${escapeHtml(label)}${count}</strong>${safety} ${request}${message}</div>`;
 }
 
 const VARIANT_STATUS_LABEL: Record<ReportResponseVariantAudit['planningStatus'], string> = {
@@ -97,10 +98,42 @@ export function renderVariantAudit(audit: ReportResponseVariantAudit): string {
   return `<div class="note ${tone}"><span class="eyebrow">Response scenarios · ${escapeHtml(statusLabel)}</span>${counts}${rejectionReasons}${skipped}${plannerNote}</div>`;
 }
 
+/** Why a replay did not confirm a flow: the reason first, then where it stopped and what the page looked like. */
+function renderReplayFailure(failure: NonNullable<ReportFlow['replayFailure']>): string {
+  const where = [
+    failure.cause ? `cause: ${escapeHtml(failure.cause)}` : '',
+    failure.step !== undefined
+      ? `step ${failure.step}${failure.action ? `: ${escapeHtml(actionLabel(failure.action))}` : ''}`
+      : '',
+  ].filter(Boolean);
+  const error = failure.error ? `<div class="runtime-issue">${escapeHtml(summarizeReason(failure.error))}</div>` : '';
+  const lastUrl = failure.lastUrl
+    ? `<div class="runtime-issue">last URL <span class="mono">${escapeHtml(failure.lastUrl)}</span></div>`
+    : '';
+  const lastPage = failure.lastSnapshot
+    ? `<details><summary>last page state</summary><pre class="snapshot mono">${escapeHtml(failure.lastSnapshot)}</pre></details>`
+    : '';
+  return `<div class="note warning"><span class="eyebrow">Replay</span><span>${escapeHtml(summarizeReason(failure.reason))}</span>${where.length > 0 ? metaRow(where) : ''}${error}${lastUrl}${lastPage}</div>`;
+}
+
+/** A finding is shown with its summary whether or not it carries a failure message: an inconclusive one often has none. */
+function renderFinding(finding: NonNullable<ReportFlow['finding']>): string {
+  const tone = finding.status === 'confirmed' ? 'critical' : 'warning';
+  const summary = finding.summary ? `<span>${escapeHtml(summarizeReason(finding.summary))}</span>` : '';
+  const failure = finding.failure
+    ? `<div class="runtime-issue">${escapeHtml(summarizeReason(finding.failure))}</div>`
+    : '';
+  return `<div class="note ${tone}"><span class="eyebrow">Finding · ${finding.status}</span>${summary}${failure}</div>`;
+}
+
 export function renderFlow(flow: ReportFlow, children: ReportFlow[] = [], audit?: ReportResponseVariantAudit): string {
   const chip = flowStatusChip(flow);
   const originTag = flow.origin === 'derived' ? `<span class="chip muted">derived scenario</span>` : '';
   const similarOrdinal = flow.similarTo ? flowOrdinal(flow.similarTo) : undefined;
+  const discoveryTag =
+    flow.origin === 'discovered'
+      ? `<span class="chip muted">${flow.discoveryVerified ? 'discovery verified' : 'not verified in discovery'}</span>`
+      : '';
   const similarTag = similarOrdinal ? `<span class="chip muted">similar to Flow ${similarOrdinal}</span>` : '';
   const summary =
     flow.summary && flow.summary !== 'No flow summary provided.'
@@ -110,12 +143,8 @@ export function renderFlow(flow: ReportFlow, children: ReportFlow[] = [], audit?
     flow.steps.length > 0
       ? `<ol class="steps">${flow.steps.map(renderStep).join('')}</ol>`
       : `<p class="empty">No recorded steps.</p>`;
-  const failure = flow.replayFailure
-    ? `<div class="note warning"><span class="eyebrow">Replay</span><span>${escapeHtml(summarizeReason(flow.replayFailure.reason))}</span></div>`
-    : '';
-  const finding = flow.finding?.failure
-    ? `<div class="note critical"><span class="eyebrow">Finding</span><span>${escapeHtml(summarizeReason(flow.finding.failure))}</span></div>`
-    : '';
+  const failure = flow.replayFailure ? renderReplayFailure(flow.replayFailure) : '';
+  const finding = flow.finding ? renderFinding(flow.finding) : '';
   const runtimeNotes =
     flow.runtimeIssues.length > 0
       ? `<div class="note warning"><span class="eyebrow">Runtime</span>${flow.runtimeIssues.map(renderRuntimeIssue).join('')}</div>`
@@ -126,23 +155,9 @@ export function renderFlow(flow: ReportFlow, children: ReportFlow[] = [], audit?
       ? `<div class="variants"><span class="eyebrow">Response scenarios confirmed (${children.length})</span>${children.map((child) => renderFlow(child)).join('')}</div>`
       : '';
   return `<div class="flow">
-    <div class="flow-head"><h3>${escapeHtml(flow.title)}</h3><span class="chip-group">${originTag}${similarTag}<span class="chip ${chip.tone}">${escapeHtml(chip.label)}</span></span></div>
+    <div class="flow-head"><h3>${escapeHtml(flow.title)}</h3><span class="chip-group">${originTag}${similarTag}${discoveryTag}<span class="chip ${chip.tone}">${escapeHtml(chip.label)}</span></span></div>
     ${summary}
     ${steps}
     ${failure}${finding}${runtimeNotes}${variantAudit}${variants}
   </div>`;
-}
-
-export function outcomeStamp(report: ExecutionReport): { tone: string; label: string } {
-  const { summary } = report;
-  if (summary.errors > 0) return { tone: 'critical', label: 'failed — an execution error stopped one or more runs' };
-  if (summary.confirmedFindings > 0)
-    return {
-      tone: 'warning',
-      label: `${summary.confirmedFindings} finding${summary.confirmedFindings === 1 ? '' : 's'} confirmed`,
-    };
-  if (summary.inconclusiveFindings > 0 || summary.coverageIncomplete || summary.replayConfirmed === 0) {
-    return { tone: 'warning', label: 'inconclusive — coverage incomplete or nothing replay-confirmed' };
-  }
-  return { tone: 'success', label: 'passed — every confirmed flow verified cleanly' };
 }

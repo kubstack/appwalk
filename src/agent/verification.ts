@@ -1,7 +1,7 @@
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
-import { looksLikeSuccessByNetwork, looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
+import { looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
+import { flowOrigins, hasSuccessfulStateChange, isFlowRequest, isSuccessfulStateChange } from './state-change.js';
 import type { ExpectationAssertion, ExpectationObservation } from '../types.js';
-import { isInfrastructureUrl } from '../url.js';
 
 export type VerificationMode =
   'completion' | 'rejection' | 'preservation' | 'stability' | 'recovery' | 'consistency' | 'visual' | 'removal';
@@ -12,9 +12,9 @@ export interface VerificationContext {
   finalUrl: string;
   finalSnapshot: string;
   network: NetworkEntry[];
-  /** Network activity captured specifically during this flow's `burst` tool-call step(s) — the
-   * one action `stability` mode actually tests. Falls back to the full flow's `network` when
-   * unavailable (older evidence, or a caller that hasn't wired per-step attribution). */
+  /** Network activity captured specifically during this flow's `burst` tool-call step(s) — the one action
+   * `stability` mode actually tests. Undefined means no burst ran in the flow; an empty list means one ran
+   * and caused no requests. The two are different: only the second is evidence of anything. */
   burstNetwork?: NetworkEntry[];
   /** Snapshots captured after real actions in this flow, used for objective layout signals. */
   snapshots?: string[];
@@ -24,34 +24,12 @@ export interface VerificationContext {
   expectations?: ExpectationObservation[];
 }
 
-const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // Confirmed against real Playwright ariaSnapshot output (not guessed): role="alert" renders as
 // "- alert: <text>", aria-invalid="true" renders as a "[invalid]" suffix on the field's own line.
 const ALERT_PATTERN = /-\s*alert:/i;
 const INVALID_FIELD_PATTERN = /\[invalid\]/i;
 const CONSISTENCY_ASSERTIONS = new Set(['containsText', 'value', 'count', 'checked', 'unchecked']);
 const VISUAL_SIGNAL_PATTERN = /(?:^|\n)Layout:|content-overflows/i;
-function isApplicationRequest(entry: NetworkEntry): boolean {
-  return !isInfrastructureUrl(entry.url);
-}
-
-/**
- * A POST/PUT/PATCH/DELETE that actually succeeded — evidence a consequential action really went
- * through, not just that a request was attempted. Restricted to real application traffic: a
- * same-origin infrastructure beacon (see `isInfrastructureUrl`) is also a "successful POST" by
- * HTTP status alone, but firing on every page transition, not on anything the flow itself did.
- */
-function hasSuccessfulStateChange(network: NetworkEntry[]): boolean {
-  return network.some(
-    (entry) =>
-      STATE_CHANGING_METHODS.has(entry.method) &&
-      entry.status !== undefined &&
-      entry.status >= 200 &&
-      entry.status < 300 &&
-      isApplicationRequest(entry),
-  );
-}
-
 function hasExplicitMetExpectation(ctx: VerificationContext): boolean {
   return ctx.expectations?.some((expectation) => expectation.status === 'met') ?? false;
 }
@@ -73,24 +51,41 @@ function expectationLooksLikeSuccessSignal(expectation: ExpectationObservation):
   return looksLikeSuccessBySnapshot(checkedText) || looksLikeSuccessByUrl(checkedText);
 }
 
+// What a met affirmative check has to confirm to show the outcome these modes look for. A check that merely
+// passed (a heading is visible) says nothing about it: "Cart" being visible is not evidence that an item
+// was removed or that a hostile value was rejected.
+const REJECTION_TEXT =
+  /\b(alert|invalid|errors?|required|failed|failures?|cannot|can't|unable|not (allowed|valid|permitted|accepted|supported|available)|denied|forbidden|unauthori[sz]ed|incorrect|rejected|too (long|short|large|small|many|few)|must (be|not|contain|have)|please (enter|provide|select|choose|fill))\b/i;
+const REMOVAL_TEXT =
+  /\b(removed|deleted|cancell?ed|emptied|empty|no (items?|results?|orders?|entries|records?)|nothing)\b/i;
+
 /**
  * A met expectation only counts as evidence that something did *not* go through normally
- * (rejection, removal, preservation) if what it actually confirmed points that way — not just
- * that some check happened to pass. `verifyExpectation` reports "met" whenever its mechanical
- * check passes, with no idea which direction that supports; an agent confirming a success
- * heading is *visible* has proven the opposite of rejection, even though the check itself
- * "passed". Only exclude it when an affirmative assertion (visible/checked/.../containsText)
- * confirms success-shaped content is present — the same success-shaped content confirmed
- * *absent* (hidden/unchecked/disabled) is exactly the rejection/removal signal these modes want.
+ * (rejection, removal) if what it actually confirmed points that way — not just that some check
+ * happened to pass. `verifyExpectation` reports "met" whenever its mechanical check passes, with no
+ * idea which direction that supports.
+ *
+ * - An absence check (hidden/unchecked/disabled, a count) confirms something is *gone*, which is
+ *   what both modes want. The tool itself only reports a locator absent if it was seen before.
+ * - An affirmative check (visible/containsText/...) confirms something is *there*. It counts only
+ *   if the text it confirmed is an error or rejection message (rejection) or a removal or empty-state
+ *   message (removal); confirming a success message proves the opposite, and confirming anything else
+ *   proves nothing.
+ *
+ * `preservation` asks the reverse question (did nothing consequential land?), so for it any met check
+ * counts unless it confirms a success signal is present.
  */
-function metExpectationSupportsNegativeOutcome(expectation: ExpectationObservation): boolean {
+function metExpectationSupportsNegativeOutcome(expectation: ExpectationObservation, mode: VerificationMode): boolean {
   if (expectation.status !== 'met') return false;
-  if (!expectationLooksLikeSuccessSignal(expectation)) return true;
-  return !AFFIRMATIVE_ASSERTIONS.has(expectation.assertion);
+  if (!AFFIRMATIVE_ASSERTIONS.has(expectation.assertion)) return true;
+  if (expectationLooksLikeSuccessSignal(expectation)) return false;
+  if (mode === 'preservation') return true;
+  const checkedText = [expectation.locator, expectation.value].filter(Boolean).join(' ');
+  return (mode === 'removal' ? REMOVAL_TEXT : REJECTION_TEXT).test(checkedText);
 }
 
-function hasMetExpectationSupportingNegativeOutcome(ctx: VerificationContext): boolean {
-  return ctx.expectations?.some(metExpectationSupportsNegativeOutcome) ?? false;
+function hasMetExpectationSupportingNegativeOutcome(ctx: VerificationContext, mode: VerificationMode): boolean {
+  return ctx.expectations?.some((expectation) => metExpectationSupportsNegativeOutcome(expectation, mode)) ?? false;
 }
 
 function hasObservableChange(ctx: VerificationContext): boolean {
@@ -113,24 +108,35 @@ function hasNewVisualSignal(ctx: VerificationContext): boolean {
     .some((line) => VISUAL_SIGNAL_PATTERN.test(line) && !initialSignals.has(line));
 }
 
+/** The origins whose requests say something about this flow (see `isFlowRequest`). */
+function originsOf(ctx: VerificationContext): Set<string> {
+  return flowOrigins(ctx.flowStartUrl, ctx.finalUrl);
+}
+
 function hasFailedRequest(ctx: VerificationContext): boolean {
-  const httpFailure = ctx.network.some((entry) => entry.status !== undefined && entry.status >= 400);
+  const origins = originsOf(ctx);
+  const httpFailure = ctx.network.some(
+    (entry) => entry.status !== undefined && entry.status >= 400 && isFlowRequest(entry.url, origins),
+  );
   const transportFailure =
-    ctx.runtimeErrors?.some((error) => error.kind === 'request_failed' && !error.lifecycle && !error.safetyRelated) ??
-    false;
+    ctx.runtimeErrors?.some(
+      (error) =>
+        error.kind === 'request_failed' &&
+        !error.lifecycle &&
+        !error.safetyRelated &&
+        (error.url === undefined || isFlowRequest(error.url, origins)),
+    ) ?? false;
   return httpFailure || transportFailure;
 }
 
 /** A generic proxy for "probably an unwanted duplicate side effect" — the same state-changing endpoint
- * hit more than once with a successful status. Not a precise business-rule check (knowing the *correct*
+ * hit more than once with a successful status (see `isSuccessfulStateChange`). Not a precise business-rule check (knowing the *correct*
  * count for a given flow needs domain knowledge this function doesn't have); this only catches the
  * structurally-suspicious case. */
-function hasSuspiciousDuplicateRequest(network: NetworkEntry[]): boolean {
+function hasSuspiciousDuplicateRequest(network: NetworkEntry[], origins: ReadonlySet<string>): boolean {
   const successCounts = new Map<string, number>();
   for (const entry of network) {
-    if (!STATE_CHANGING_METHODS.has(entry.method)) continue;
-    if (entry.status === undefined || entry.status < 200 || entry.status >= 300) continue;
-    if (!isApplicationRequest(entry)) continue;
+    if (!isSuccessfulStateChange(entry, origins)) continue;
     const key = `${entry.method} ${entry.url}`;
     successCounts.set(key, (successCounts.get(key) ?? 0) + 1);
   }
@@ -140,10 +146,15 @@ function hasSuspiciousDuplicateRequest(network: NetworkEntry[]): boolean {
 // A generic verifier cannot know which object was removed. Removal therefore needs an explicit
 // observable expectation such as a hidden target, zero count, or confirmed completion URL.
 function looksLikeRemoval(ctx: VerificationContext): boolean {
-  return hasMetExpectationSupportingNegativeOutcome(ctx);
+  return hasMetExpectationSupportingNegativeOutcome(ctx, 'removal');
 }
 
-function hasNewMatchingLine(before: string, after: string, pattern: RegExp): boolean {
+function hasNewMatchingLine(
+  before: string,
+  after: string,
+  pattern: RegExp,
+  excluded: (line: string) => boolean = () => false,
+): boolean {
   const beforeLines = new Set(
     before
       .split('\n')
@@ -154,7 +165,7 @@ function hasNewMatchingLine(before: string, after: string, pattern: RegExp): boo
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-    .some((line) => pattern.test(line) && !beforeLines.has(line));
+    .some((line) => pattern.test(line) && !excluded(line) && !beforeLines.has(line));
 }
 
 // role="alert"/aria-invalid don't catch every error UI, so new content since flow start is a fallback —
@@ -163,50 +174,28 @@ function hasNewMatchingLine(before: string, after: string, pattern: RegExp): boo
 // contain a success-looking word, so only network/snapshot signals count as corroborating evidence.
 // Imperfect: an acceptance with unrecognized wording can still slip through.
 function looksLikeRejection(ctx: VerificationContext): boolean {
-  if (hasMetExpectationSupportingNegativeOutcome(ctx)) return true;
+  if (hasMetExpectationSupportingNegativeOutcome(ctx, 'rejection')) return true;
   const newAlertOrInvalidMarker =
-    hasNewMatchingLine(ctx.flowStartSnapshot, ctx.finalSnapshot, ALERT_PATTERN) ||
+    // A success toast ("Item added to cart") is announced as an alert too; it says the input was accepted.
+    hasNewMatchingLine(ctx.flowStartSnapshot, ctx.finalSnapshot, ALERT_PATTERN, looksLikeSuccessBySnapshot) ||
     hasNewMatchingLine(ctx.flowStartSnapshot, ctx.finalSnapshot, INVALID_FIELD_PATTERN);
   if (newAlertOrInvalidMarker) return true;
   return (
     hasObservableChange(ctx) &&
     hasFailedRequest(ctx) &&
-    !looksLikeSuccessByNetwork(ctx.network, ctx.finalUrl) &&
+    !hasSuccessfulStateChange(ctx.network, originsOf(ctx)) &&
     !looksLikeSuccessBySnapshot(ctx.finalSnapshot)
   );
 }
 
-// Deliberately not a same-URL check: a persona that backs out at the last moment (Talia's
-// two-tab conflict, Della's "abandon right before confirming") naturally lands on an
-// *intermediate* page it passed through on the way there — the cart, a listing — not the exact
-// URL the flow started on. Same-URL was also never the right question for "nothing consequential
-// happened" in the first place: leaving and returning to the start page after something *did*
-// submit in between would satisfy it despite the state change.
-//
-// `!hasSuccessfulStateChange` alone is not enough either: a flow can legitimately make *setup*
-// state changes on the way to the decision point (Della adding/removing cart items while shopping
-// around) without ever committing the one action the flow is actually about. Verified against
-// Della's real round-2 evidence — her two correctly-backed-out flows still fire successful
-// cart-mutation requests, so that check alone stayed `false` for all four of her flows, including
-// the two that should have read as preserved. `!looksLikeCompletion` adds the more targeted
-// question this mode actually needs: did the flow ever reach its own completion signal (an order
-// confirmation URL/snapshot, an explicit met expectation)? That matched Della's four flows
-// exactly — true completions on the two that placed the order, no completion signal on the two
-// that back out to the cart. OR, not replace: either signal is independently sufficient evidence
-// nothing consequential landed, and OR can only pick up cases the other check missed, never lose
-// one it already got right.
-//
-// Unverified for Talia (the other preservation-mode persona, a two-tab cart-quantity race): her
-// scenario has no "order confirmation" shape to detect either way, so `!looksLikeCompletion` may
-// end up always true for her regardless of whether the lost-update conflict was actually handled
-// — her round-2 flows crashed before producing evidence to check this against. Flagged in
-// FINDINGS-round2.md as a follow-up to verify once she produces real data.
+// Preservation says the application protected something: a decisive action was backed out of, or a conflicting
+// save was caught. No amount of network or page evidence can say that without knowing which action was the
+// decisive one — a flow can make *setup* writes on the way (Della adding cart items), and an application can
+// confirm an order in words Appwalk does not recognise. So, like removal, it needs the agent's own met
+// expectation (the confirm button is still there, the item is still listed, a conflict warning is shown), and
+// it is withdrawn if the flow nevertheless ended on a recognised success signal.
 function looksLikePreservation(ctx: VerificationContext): boolean {
-  return (
-    hasMetExpectationSupportingNegativeOutcome(ctx) ||
-    !hasSuccessfulStateChange(ctx.network) ||
-    !looksLikeCompletion(ctx)
-  );
+  return hasMetExpectationSupportingNegativeOutcome(ctx, 'preservation') && !reachedSuccessSignal(ctx);
 }
 
 // Scoped to the burst step(s) themselves, not the whole flow: `stability` mode only ever tests
@@ -219,21 +208,29 @@ function looksLikePreservation(ctx: VerificationContext): boolean {
 // the check to the burst step's own network keeps the true-positive case intact — a genuinely
 // undebounced button firing 5 real backend calls from one 5x burst still shows up, since all 5
 // calls happen inside that same step.
+//
+// Without a burst there is nothing stressed to call stable, so the mode is not satisfied. Treating "no burst"
+// as "no duplicates" would verify any flow that merely lists this mode — a persona that never bursts would
+// be verified whatever else happened, or didn't.
 function looksLikeStability(ctx: VerificationContext): boolean {
-  return !hasSuspiciousDuplicateRequest(ctx.burstNetwork ?? ctx.network);
+  return ctx.burstNetwork !== undefined && !hasSuspiciousDuplicateRequest(ctx.burstNetwork, originsOf(ctx));
 }
 
 function looksLikeRecovery(ctx: VerificationContext): boolean {
   return hasFailedRequest(ctx) && looksLikeCompletion(ctx);
 }
 
-function looksLikeCompletion(ctx: VerificationContext): boolean {
-  if (hasExplicitMetExpectation(ctx)) return true;
+/** The flow ended on a success signal it did not start on (a confirmation URL or message). */
+function reachedSuccessSignal(ctx: VerificationContext): boolean {
   if (!hasObservableChange(ctx)) return false;
   const newSuccessUrl = ctx.finalUrl !== ctx.flowStartUrl && looksLikeSuccessByUrl(ctx.finalUrl);
   const newSuccessSnapshot =
     !looksLikeSuccessBySnapshot(ctx.flowStartSnapshot) && looksLikeSuccessBySnapshot(ctx.finalSnapshot);
   return newSuccessUrl || newSuccessSnapshot;
+}
+
+function looksLikeCompletion(ctx: VerificationContext): boolean {
+  return hasExplicitMetExpectation(ctx) || reachedSuccessSignal(ctx);
 }
 
 /** Consistency uses explicit value/state assertions; visual uses those assertions or a new,
@@ -259,6 +256,30 @@ function verifySingle(mode: VerificationMode, ctx: VerificationContext): boolean
     default:
       return false;
   }
+}
+
+/**
+ * Whether any action in these steps succeeded. A flow in which none did has nothing to verify, whatever the
+ * mode: "nothing changed" (preservation) and "nothing went wrong" hold trivially for a flow that never did
+ * anything. Ending the flow is not an action. Used both when a flow is discovered and when flows are chosen
+ * for replay.
+ */
+export function performedAnyAction(steps: ReadonlyArray<{ toolCall?: { name: string }; error?: string }>): boolean {
+  return steps.some((step) => step.toolCall && !step.error && step.toolCall.name !== 'flowComplete');
+}
+
+/**
+ * Whether a persona's defining action (`coreActionTypes`) was actually performed in these steps. An attempt
+ * that failed is not the action: otherwise a flow in which the persona never touched anything is judged as
+ * if it had. A persona without a defining action has no requirement. The one definition used both when a
+ * flow is discovered and when it is chosen for replay.
+ */
+export function performedCoreAction(
+  coreActionTypes: readonly string[] | undefined,
+  steps: ReadonlyArray<{ toolCall?: { name: string }; error?: string }>,
+): boolean {
+  if (!coreActionTypes) return true;
+  return steps.some((step) => step.toolCall && !step.error && coreActionTypes.includes(step.toolCall.name));
 }
 
 /** A persona can name more than one mode when a single flow can legitimately end in more than one

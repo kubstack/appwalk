@@ -14,63 +14,70 @@ function baseArgs(overrides: Partial<CliArgs> = {}): CliArgs {
     model: 'test-model',
     browserEngine: 'chromium',
     allowDestructive: false,
-    blockMethods: [],
+    allowOrigins: [],
     screenshots: false,
     trace: false,
     expectations: [],
+    accounts: {},
+    accountName: 'default',
     cliSpecified: new Set<string>(),
     logLevel: 'quiet',
     ...overrides,
   };
 }
 
-test('a run without its own auth fields inherits the global credentials', () => {
+test('a run that names no account signs in as the default one', () => {
   const args = baseArgs({
     email: 'global@example.test',
     password: 'global-secret',
     runs: [{ name: 'Persona A' }],
   });
   const [runA] = createPersonaRuns(args);
+  assert.equal(runA!.args.accountName, 'default');
   assert.equal(runA!.args.email, 'global@example.test');
   assert.equal(runA!.args.password, 'global-secret');
   assert.equal(runA!.args.storageStatePath, undefined);
 });
 
-test("a run's own credentials fully replace the global auth, not merge with it", () => {
+test('a run that names an account signs in as that whole account and none of the default', () => {
   const args = baseArgs({
     email: 'global@example.test',
     password: 'global-secret',
     storageStatePath: './global-state.json',
-    runs: [
-      { name: 'Persona A', email: 'persona-a@example.test', password: 'persona-a-secret' },
-      { name: 'Persona B', storageState: './persona-b-state.json' },
-      { name: 'Persona C' },
-    ],
+    accounts: {
+      alice: { email: 'alice@example.test', password: 'alice-secret' },
+      bob: { storageState: './bob-state.json' },
+    },
+    runs: [{ name: 'Persona A', account: 'alice' }, { name: 'Persona B', account: 'bob' }, { name: 'Persona C' }],
   });
   const [runA, runB, runC] = createPersonaRuns(args);
 
-  // A declares its own credentials — the global storageState must not leak in and silently win
-  // over them (navigateOrLogin prefers storageState when both are present).
-  assert.equal(runA!.args.email, 'persona-a@example.test');
-  assert.equal(runA!.args.password, 'persona-a-secret');
+  // Alice has a login of her own: the default session must not leak in and silently win over it
+  // (navigateOrLogin prefers a stored session when both are present).
+  assert.equal(runA!.args.accountName, 'alice');
+  assert.equal(runA!.args.email, 'alice@example.test');
+  assert.equal(runA!.args.password, 'alice-secret');
   assert.equal(runA!.args.storageStatePath, undefined);
 
-  // B declares its own storageState — the global email/password must not linger either.
-  assert.equal(runB!.args.storageStatePath, './persona-b-state.json');
+  // Bob has a session: the default login must not linger either.
+  assert.equal(runB!.args.accountName, 'bob');
+  assert.equal(runB!.args.storageStatePath, './bob-state.json');
   assert.equal(runB!.args.email, undefined);
   assert.equal(runB!.args.password, undefined);
 
-  // C declares nothing — it still inherits the global auth unchanged.
+  // A run naming nothing still gets the default account unchanged.
+  assert.equal(runC!.args.accountName, 'default');
   assert.equal(runC!.args.email, 'global@example.test');
   assert.equal(runC!.args.password, 'global-secret');
   assert.equal(runC!.args.storageStatePath, './global-state.json');
 });
 
-test("redactorForArgs redacts a run's own secrets, not just the global ones", () => {
+test('redactorForArgs redacts the secrets of every account, not just the default one', () => {
   const args = baseArgs({
     email: 'global@example.test',
     password: 'global-secret',
-    runs: [{ name: 'Persona A', email: 'persona-a@example.test', password: 'persona-a-only-secret' }],
+    accounts: { alice: { email: 'persona-a@example.test', password: 'persona-a-only-secret' } },
+    runs: [{ name: 'Persona A', account: 'alice' }],
   });
   const redactor = redactorForArgs(args);
   const redacted = redactor.text('login attempt with persona-a-only-secret for persona-a@example.test');
@@ -87,4 +94,23 @@ test('summarizeSafety excludes a same-origin infrastructure beacon from the coun
   assert.equal(safety.blockedRequests, 2);
   assert.deepEqual(safety.byMethod, { POST: 1, DELETE: 1 });
   assert.ok(!safety.samples.some((sample) => sample.url.includes('cdn-cgi')));
+});
+
+test('requests a redirect carried past a rule are counted apart from the ones that were blocked', () => {
+  const safety = summarizeSafety(
+    [{ phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items' }],
+    [
+      { phase: 'exploration', method: 'GET', url: 'https://example.test/danger/logout' },
+      { phase: 'exploration', method: 'GET', url: 'https://example.test/danger/logout' },
+      { phase: 'replay', method: 'GET', url: 'https://example.test/danger/logout' },
+      { phase: 'exploration', method: 'GET', url: 'https://example.test/cdn-cgi/rum' },
+    ],
+  );
+  assert.equal(safety.blockedRequests, 1, 'a redirect that got past the rule is not a block');
+  assert.equal(safety.redirectedPastRules, 3, 'each request counts, a beacon does not');
+  assert.deepEqual(
+    safety.redirectSamples.map((sample) => `${sample.phase} ${sample.url}`),
+    ['exploration https://example.test/danger/logout', 'replay https://example.test/danger/logout'],
+    'a repeated request is one sample',
+  );
 });

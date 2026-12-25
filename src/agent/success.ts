@@ -1,44 +1,62 @@
-import type { NetworkEntry } from '../evidence/recorder.js';
+// A URL is read as words, not as a string to search: `autocomplete`, `incomplete` and `unsuccessful` are
+// other words and must not count as "complete" or "success". Words glued together without a separator
+// (`ordercomplete`) are not recognized; camelCase (`orderComplete`) is.
+const SUCCESS_URL_WORDS = new Set([
+  'success',
+  'successful',
+  'successfully',
+  'thank',
+  'thanks',
+  'thankyou',
+  'complete',
+  'completed',
+  'confirmation',
+  'confirmed',
+  'results',
+  'saved',
+  'updated',
+  'added',
+  'uploaded',
+]);
+// A success word right after one of these means the opposite (`/not-confirmed`, `/payment-failed-complete`).
+const NEGATING_URL_WORDS = new Set([
+  'not',
+  'no',
+  'non',
+  'un',
+  'never',
+  'fail',
+  'failed',
+  'failure',
+  'error',
+  'cancelled',
+  'canceled',
+]);
 
-// Bare short words are word-boundaried (\b) so they can't match as a substring of their own
-// opposite — "saved" alone would otherwise match inside "unsaved", "added" inside "padded".
-const SUCCESS_URL_PATTERN =
-  /success|thank|complete|confirmation|confirmed|results|\bsaved\b|\bupdated\b|\badded\b|\buploaded\b/i;
 // "no results found" is deliberately not a signal here: several personas' own instructions (e.g.
 // noah) already treat landing on an empty state as an incomplete flow, not a success — matching it
 // here would contradict that.
 const SUCCESS_SNAPSHOT_PATTERN =
-  /thank you for your|successfully (submitted|completed|placed|created|registered|saved|updated|added|uploaded|sent|subscribed)|(submitted|completed|placed|created|registered|saved|updated|added|uploaded|sent|subscribed) successfully|your order has been|order confirmed|registration (successful|complete)|(changes|settings|preferences) (have been |were )?saved|\d+\s+results?\s+found|signed in successfully|welcome back|added to (your |the )?(cart|list|favou?rites|wishlist|watchlist)|copied to clipboard|(message|email|invitation) sent|upload (complete|successful)/i;
-const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+  /thank you for your|successfully (submitted|completed|placed|created|registered|saved|updated|added|uploaded|sent|subscribed)|(submitted|completed|placed|created|registered|saved|updated|added|uploaded|sent|subscribed) successfully|your order has been (placed|received|confirmed|completed|submitted|shipped|processed)|order confirmed|registration (successful|complete)|(changes|settings|preferences) (have been |were )?saved|(?<![\d.,])[1-9][\d.,]*\s+results?\s+found|signed in successfully|added to (your |the )?(cart|list|favou?rites|wishlist|watchlist)|copied to clipboard|(message|email|invitation) sent|upload (complete|successful)/gi;
+// A success phrase with one of these just before it on the same line reports the opposite ("was not saved successfully").
+const NEGATION_BEFORE = /(?:\b(?:not|never|unable to|failed to|cannot|without)|n't)\s+(?:\w+\s+){0,3}$/i;
+// "Welcome back" greets a signed-in user, but also heads a sign-in form ("Welcome back! Please sign in").
+const WELCOME_BACK = /welcome back/i;
+const SIGN_IN_FORM = /textbox[^\n]*password|button[^\n]*(?:sign|log)[ -]?in\b/i;
 
 export function looksLikeSuccessByUrl(url: string): boolean {
-  return SUCCESS_URL_PATTERN.test(url);
+  const words = url
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+  return words.some((word, index) => SUCCESS_URL_WORDS.has(word) && !NEGATING_URL_WORDS.has(words[index - 1] ?? ''));
 }
 
 export function looksLikeSuccessBySnapshot(snapshot: string): boolean {
-  return SUCCESS_SNAPSHOT_PATTERN.test(snapshot);
-}
-
-// Restrict to same-origin requests so third-party ad/telemetry beacons can't count.
-export function looksLikeSuccessByNetwork(network: NetworkEntry[], pageUrl: string): boolean {
-  let origin: string;
-  try {
-    origin = new URL(pageUrl).origin;
-  } catch {
-    return false;
+  for (const match of snapshot.matchAll(SUCCESS_SNAPSHOT_PATTERN)) {
+    const lineStart = snapshot.lastIndexOf('\n', match.index) + 1;
+    if (!NEGATION_BEFORE.test(snapshot.slice(lineStart, match.index))) return true;
   }
-
-  return network.some((entry) => {
-    if (!STATE_CHANGING_METHODS.has(entry.method)) return false;
-    if (entry.status === undefined || entry.status < 200 || entry.status >= 400) return false;
-    try {
-      return new URL(entry.url).origin === origin;
-    } catch {
-      return false;
-    }
-  });
-}
-
-export function looksLikeSuccess(url: string, network: NetworkEntry[] = [], snapshot = ''): boolean {
-  return looksLikeSuccessByUrl(url) || looksLikeSuccessByNetwork(network, url) || looksLikeSuccessBySnapshot(snapshot);
+  return WELCOME_BACK.test(snapshot) && !SIGN_IN_FORM.test(snapshot);
 }
