@@ -9,7 +9,7 @@ import test from 'node:test';
 import { writeGeneratedSuite } from '../../src/cli/generated-suite.js';
 import type { CodegenOptions } from '../../src/codegen/spec.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
-import type { ResponseFixture } from '../../src/response/types.js';
+import type { ResponseFixture, ResponseVariant } from '../../src/response/types.js';
 import { defaultRedactor } from '../../src/security/redaction.js';
 
 // These tests run generated suites with the real Playwright test runner. What a generated test does to
@@ -34,7 +34,34 @@ type SuiteFlows = Array<{
   devicePreset?: string;
   account?: string;
   responseFixtures?: ResponseFixture[];
+  origin?: 'discovered' | 'derived';
+  baseResponseFixtures?: ResponseFixture[];
+  responseVariant?: ResponseVariant;
 }>;
+
+/**
+ * A response scenario that replays exactly the captured responses: only a derived flow's test answers requests from
+ * captured responses, so the matching of those responses is tested through one with no patch of its own.
+ */
+function replayingCaptured(name: string, captured: ResponseFixture[], entries: EvidenceEntry[]): SuiteFlows[number] {
+  const fixtures = captured.map((fixture) => ({ occurrence: 1, ...fixture }));
+  const source = fixtures[0]!;
+  return {
+    name,
+    origin: 'derived',
+    baseResponseFixtures: fixtures,
+    responseFixtures: fixtures,
+    responseVariant: {
+      name: 'Captured responses',
+      sourceMethod: source.method,
+      sourceUrl: source.url,
+      sourceOccurrence: source.occurrence,
+      patches: [],
+      expectation: { assertion: 'containsText', locator: 'body', value: '' },
+    },
+    entries,
+  };
+}
 
 async function runGeneratedSuite(
   flowsOrBuilder: SuiteFlows | ((appUrl: string) => SuiteFlows),
@@ -193,16 +220,16 @@ test('a generated suite answers a request with a sensitive query value from its 
   const paths = ['/api/search?q=shoes', '/api/search?q=a,b&session=abc123&page=2'];
   const run = await runGeneratedSuite(
     (appUrl) => [
-      {
-        name: 'Search',
+      replayingCaptured(
+        'Search',
         // Captured URLs are stored redacted, exactly as the evidence recorder writes them.
-        responseFixtures: paths.map((path) => ({
+        paths.map((path) => ({
           method: 'GET',
           url: defaultRedactor.url(new URL(path, appUrl).href),
           status: 200,
           body: { from: 'fixture' },
         })),
-        entries: [
+        [
           {
             ...entry('click', { locator: '#go' }),
           },
@@ -227,7 +254,7 @@ test('a generated suite answers a request with a sensitive query value from its 
             },
           },
         ],
-      },
+      ),
     ],
     '',
     (request, response) => {
@@ -255,16 +282,16 @@ test('a generated suite answers a request with a sensitive query value from its 
 test('a generated suite gives each repeated request the response captured at its position', async () => {
   const run = await runGeneratedSuite(
     (appUrl) => [
-      {
-        name: 'Polls the cart',
-        responseFixtures: [3, 4].map((occurrence) => ({
+      replayingCaptured(
+        'Polls the cart',
+        [3, 4].map((occurrence) => ({
           method: 'GET',
           url: new URL('/api/cart', appUrl).href,
           occurrence,
           status: 200,
           body: occurrence === 3 ? 'third' : 'fourth',
         })),
-        entries: [
+        [
           entry('click', { locator: '#go' }),
           {
             ...entry('verifyExpectation', {
@@ -287,7 +314,7 @@ test('a generated suite gives each repeated request the response captured at its
             },
           },
         ],
-      },
+      ),
     ],
     '',
     (request, response) => {

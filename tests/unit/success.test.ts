@@ -94,3 +94,11 @@ test('looksLikeSuccessBySnapshot does not read the greeting on a sign-in form as
   assert.ok(looksLikeSuccessBySnapshot('- heading "Welcome back, Jan"\n- button "Sign out"'));
   assert.ok(looksLikeSuccessBySnapshot('- text: Item saved successfully\n- button "Sign in"'));
 });
+
+test('a saved or updated profile, account, address or password is a success; a bare "updated" is not', () => {
+  for (const text of ['Profile saved for Demo Shopper.', 'Your address has been updated', 'Password was updated']) {
+    assert.ok(looksLikeSuccessBySnapshot(`- status: ${text}`), text);
+  }
+  assert.equal(looksLikeSuccessBySnapshot('- paragraph: Last updated 2 days ago'), false);
+  assert.equal(looksLikeSuccessBySnapshot('- alert: Your profile was not saved'), false);
+});

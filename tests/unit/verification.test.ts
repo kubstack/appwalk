@@ -680,3 +680,25 @@ test('a write of a third party is not a sign that the flow succeeded', () => {
     true,
   );
 });
+
+// A signed-in home page that greets the user already "looks like success"; judged as a whole, it hid every success
+// that a later page of the same flow reported.
+test('completion sees a new confirmation even when the flow started on a page that greets the user', () => {
+  const start = '- heading "Welcome back, Demo Shopper" [level=1]\n- button "Add Oat Milk to cart"';
+  assert.equal(
+    verifyFlow(
+      'completion',
+      context({
+        flowStartSnapshot: start,
+        finalUrl: 'https://example.test/account',
+        finalSnapshot: '- heading "Your account" [level=1]\n- status: Profile saved for Demo Shopper.',
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    verifyFlow('completion', context({ flowStartSnapshot: start, finalSnapshot: `${start}\n- link "Orders"` })),
+    false,
+    'the same greeting at the end is no new success',
+  );
+});

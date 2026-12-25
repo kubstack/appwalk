@@ -746,44 +746,43 @@ interface FixtureScenarioPlan {
   artifacts: GeneratedSpecArtifact[];
 }
 
+/**
+ * Only a derived flow (a response variant) replays captured responses: that is what it tests. A discovered flow's test
+ * runs against the real application, so its writes reach the server and its reads show what the server really holds;
+ * the responses captured with it are written only as the base a variant patches.
+ */
 function planFixtureScenarios(flows: FlowEntries[]): FixtureScenarioPlan {
   const scenarioNames = new Array<string>(flows.length);
   const artifacts: GeneratedSpecArtifact[] = [];
-  const baseFiles = new Map<string, string>();
   const baseScenarioNames = new Map<string, string>();
   const variantCounts = new Map<string, number>();
+  const discoveredFixtures = new Map(
+    flows.flatMap((flow) =>
+      flow.origin !== 'derived' && flow.fixtureBaseId ? [[flow.fixtureBaseId, flow.responseFixtures] as const] : [],
+    ),
+  );
 
   for (let index = 0; index < flows.length; index += 1) {
     const flow = flows[index]!;
-    const hasFixtures = (flow.responseFixtures?.length ?? 0) > 0;
-    const hasBaseFixtures = (flow.baseResponseFixtures?.length ?? 0) > 0;
-    if (!hasFixtures && !hasBaseFixtures) continue;
-
+    if (flow.origin !== 'derived' || !flow.responseVariant) continue;
     const baseKey = flow.fixtureBaseId ?? `flow-${index + 1}`;
+    const baseFixtures = flow.baseResponseFixtures ?? discoveredFixtures.get(baseKey) ?? [];
+    if (baseFixtures.length === 0) continue;
+
     let baseScenario = baseScenarioNames.get(baseKey);
     if (!baseScenario) {
-      const baseNumber = baseScenarioNames.size + 1;
-      baseScenario = `flow-${String(baseNumber).padStart(3, '0')}.base`;
+      baseScenario = `flow-${String(baseScenarioNames.size + 1).padStart(3, '0')}.base`;
       baseScenarioNames.set(baseKey, baseScenario);
-      const baseFixtures = flow.baseResponseFixtures ?? flow.responseFixtures ?? [];
-      const baseFile = `${baseScenario}.json`;
-      baseFiles.set(baseKey, baseFile);
-      artifacts.push({ relativePath: `fixtures/${baseFile}`, content: fixtureFileContent(baseFixtures) });
+      artifacts.push({ relativePath: `fixtures/${baseScenario}.json`, content: fixtureFileContent(baseFixtures) });
     }
-
-    if (flow.origin === 'derived' && flow.responseVariant) {
-      const variantNumber = (variantCounts.get(baseKey) ?? 0) + 1;
-      variantCounts.set(baseKey, variantNumber);
-      const scenario = `${baseScenario.replace(/\.base$/, '')}-variant-${String(variantNumber).padStart(3, '0')}`;
-      const baseFile = baseFiles.get(baseKey)!;
-      artifacts.push({
-        relativePath: `fixtures/${scenario}.json`,
-        content: variantFileContent(baseFile, flow.responseVariant),
-      });
-      scenarioNames[index] = scenario;
-    } else {
-      scenarioNames[index] = baseScenario;
-    }
+    const variantNumber = (variantCounts.get(baseKey) ?? 0) + 1;
+    variantCounts.set(baseKey, variantNumber);
+    const scenario = `${baseScenario.replace(/\.base$/, '')}-variant-${String(variantNumber).padStart(3, '0')}`;
+    artifacts.push({
+      relativePath: `fixtures/${scenario}.json`,
+      content: variantFileContent(`${baseScenario}.json`, flow.responseVariant),
+    });
+    scenarioNames[index] = scenario;
   }
 
   return { scenarioNames, artifacts };

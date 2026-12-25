@@ -941,3 +941,49 @@ test('the terminal summary shows what makes the outcome what it is: flows to rev
   );
   assert.match(renderExecutionSummary(review, '/tmp/out'), /needs review\s+1 flow\(s\)/);
 });
+
+test('each expectation gets the outcome its checks established, in report.json and in the HTML', () => {
+  const step = (number: number, index: number, status: 'met' | 'violated' | 'unknown') => ({
+    number,
+    action: 'Verify expectation',
+    target: '#result',
+    expectation: { index, status, detail: `check ${number}` },
+  });
+  const flow = (id: string, steps: ReturnType<typeof step>[]) => ({
+    id,
+    title: id,
+    summary: '',
+    origin: 'discovered' as const,
+    discoveryVerified: true,
+    replayConfirmed: true,
+    runtimeIssues: [],
+    steps,
+  });
+  const base = reportInput();
+  const input = reportInput({
+    runs: [
+      {
+        ...base.runs[0]!,
+        expectations: ['Cart shows the item', 'Order number shown', 'Order listed', 'Never checked'],
+        flows: [
+          flow('run-1-flow-1', [step(1, 1, 'met'), step(2, 2, 'met'), step(3, 3, 'unknown')]),
+          flow('run-1-flow-2', [step(1, 2, 'violated'), step(2, 3, 'unknown')]),
+        ],
+      },
+    ],
+  });
+  const results = buildExecutionReport(input).runs[0]!.expectationResults;
+  assert.deepEqual(
+    results.map(({ index, status, flows }) => ({ index, status, flows })),
+    [
+      { index: 1, status: 'met', flows: ['run-1-flow-1'] },
+      { index: 2, status: 'violated', flows: ['run-1-flow-2'] },
+      { index: 3, status: 'unknown', flows: ['run-1-flow-1', 'run-1-flow-2'] },
+      { index: 4, status: 'unchecked', flows: [] },
+    ],
+  );
+  const html = renderHtmlReport(buildExecutionReport(input));
+  assert.match(html, /Order number shown <span class="chip critical">violated<\/span>/);
+  assert.match(html, /Never checked <span class="chip muted">unchecked<\/span>/);
+  assert.match(html, /expectation 2 violated<\/span> check 1/);
+});

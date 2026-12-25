@@ -1,3 +1,4 @@
+import type { ExpectationStatus } from '../types.js';
 import { EXIT_CODES } from '../exit-codes.js';
 import type { ReportCoverage } from './coverage.js';
 
@@ -67,9 +68,28 @@ export interface ReportStep {
   action: string;
   target?: string;
   value?: string;
+  /** The outcome of a `verifyExpectation` step. */
+  expectation?: ReportStepExpectation;
   error?: string;
   errorLabel?: string;
   safetyBlocked?: number;
+}
+
+export interface ReportStepExpectation {
+  /** 1-based position of the expectation in the run's `expectations`. */
+  index: number;
+  status: ExpectationStatus;
+  detail: string;
+}
+
+/** What the run's checks established about one expectation, across its discovered flows. */
+export interface ReportExpectationResult {
+  index: number;
+  text: string;
+  /** `violated` when any check failed it, else `met` when one passed, else `unknown`; `unchecked` without a check. */
+  status: ExpectationStatus | 'unchecked';
+  /** Ids of the flows whose checks decided the status. */
+  flows: string[];
 }
 
 export interface ReportFlow {
@@ -174,6 +194,7 @@ export interface ReportRun {
   maxSteps: number;
   scope?: string;
   expectations: string[];
+  expectationResults: ReportExpectationResult[];
   flowsFound: number;
   replayConfirmed: number;
   generatedTests: number;
@@ -271,6 +292,27 @@ export interface ExecutionReportInput {
   }>;
 }
 
+function expectationResults(expectations: string[], flows: ReportFlow[]): ReportExpectationResult[] {
+  return expectations.map((text, position) => {
+    const index = position + 1;
+    const checks = flows
+      .filter((flow) => flow.origin === 'discovered')
+      .flatMap((flow) =>
+        flow.steps.flatMap((step) =>
+          step.expectation?.index === index ? [{ flow: flow.id, ...step.expectation }] : [],
+        ),
+      );
+    const status =
+      checks.length === 0
+        ? 'unchecked'
+        : (['violated', 'met', 'unknown'] as const).find((candidate) =>
+            checks.some((check) => check.status === candidate),
+          )!;
+    const deciding = checks.filter((check) => check.status === status);
+    return { index, text, status, flows: [...new Set(deciding.map((check) => check.flow))] };
+  });
+}
+
 export function buildExecutionReport(input: ExecutionReportInput): ExecutionReport {
   let nextFindingId = 1;
   const runs = input.runs.map((run): ReportRun => {
@@ -288,6 +330,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       maxSteps: run.maxSteps,
       scope: run.scope,
       expectations: run.expectations,
+      expectationResults: expectationResults(run.expectations, run.flows),
       flowsFound: run.flowsFound,
       replayConfirmed: run.replayConfirmed,
       generatedTests: run.generatedTests,

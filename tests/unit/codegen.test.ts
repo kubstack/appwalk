@@ -61,7 +61,7 @@ test('generated login helpers are typed and duplicate flow titles are unique', (
   assert.match(spec, /test\('Checkout Order Confirmation - Checkout Order Confirmation for Webcam',/);
 });
 
-test('generated response fixtures live in shared artifacts and variants use patches', () => {
+test('only a variant replays captured responses; the discovered flow it derives from runs against the application', () => {
   const baseFixtures = [
     {
       method: 'GET',
@@ -102,7 +102,9 @@ test('generated response fixtures live in shared artifacts and variants use patc
   );
 
   assert.match(bundle.spec, /import \{ installFixtures, loadScenario \} from '\.\/fixtures\.js';/);
-  assert.match(bundle.spec, /loadScenario\('flow-001\.base'\)/);
+  // The discovered flow runs against the real application; only the variant replays responses.
+  assert.doesNotMatch(bundle.spec, /loadScenario\('flow-001\.base'\)/);
+  assert.equal(bundle.spec.match(/installFixtures\(/g)?.length, 1);
   assert.match(bundle.spec, /loadScenario\('flow-001-variant-001'\)/);
   assert.doesNotMatch(bundle.spec, /const fixtures = \[/);
   const fixturesHelper = bundle.artifacts.find((artifact) => artifact.relativePath === 'fixtures.ts');
@@ -1111,4 +1113,27 @@ test('the user is told which tests were generated skipped, and nothing when none
     /1 test was generated as test\.fixme because it uses a value Appwalk had to redact.*"Sign up"/,
   );
   assert.match(skippedTestsNotice(['A', 'B'])!, /2 tests were generated as test\.fixme because they use/);
+});
+
+// A purchase test that answered its own POST from a file would pass while the server takes no orders at all.
+test('a discovered flow with captured responses and no variant runs against the application, not against them', () => {
+  const bundle = generateSpecBundle(
+    [
+      {
+        fixtureBaseId: 'base-1',
+        name: 'Place order',
+        entries: [],
+        responseFixtures: [
+          { method: 'POST', url: 'https://example.test/api/orders', occurrence: 1, status: 201, body: { id: 7 } },
+          { method: 'GET', url: 'https://example.test/api/orders', occurrence: 1, status: 200, body: { orders: [] } },
+        ],
+      },
+    ],
+    { url: 'https://example.test' },
+  );
+  assert.doesNotMatch(bundle.spec, /installFixtures|loadScenario|fixtures\.js/);
+  assert.deepEqual(
+    bundle.artifacts.map((artifact) => artifact.relativePath).filter((path) => path.startsWith('fixtures')),
+    [],
+  );
 });

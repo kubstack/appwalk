@@ -1,5 +1,5 @@
 import type { ReportFlow, ReportRun, ReportStopReason } from './contract.js';
-import { escapeHtml, metaRow } from './html-report-format.js';
+import { escapeHtml, metaRow, expectationTone } from './html-report-format.js';
 import { renderFlow, renderRuntimeIssue } from './html-report-flow-view.js';
 
 const STOP_REASON_LABEL: Record<ReportStopReason, string> = {
@@ -29,7 +29,7 @@ export function renderBrief(run: ReportRun): string {
   const scope = run.scope ? `<div class="scope"><span class="eyebrow">Scope</span>${escapeHtml(run.scope)}</div>` : '';
   const expectations =
     run.expectations.length > 0
-      ? `<div class="expect"><span class="eyebrow">Expectations</span><ol>${run.expectations.map((expectation) => `<li>${escapeHtml(expectation)}</li>`).join('')}</ol></div>`
+      ? `<div class="expect"><span class="eyebrow">Expectations</span><ol>${run.expectationResults.map((result) => `<li>${escapeHtml(result.text)} <span class="chip ${expectationTone(result.status)}">${escapeHtml(result.status)}</span></li>`).join('')}</ol></div>`
       : '';
   return `<div class="brief">
     <h2>${escapeHtml(run.persona ?? run.name)}${run.personaIntent ? `<span class="intent ${escapeHtml(run.personaIntent)}">${escapeHtml(run.personaIntent)}</span>` : ''}</h2>

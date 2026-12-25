@@ -108,12 +108,16 @@ test('a variant is patched onto the base flow of its own run, not onto a flow of
     url: 'https://example.test',
   });
   const paths = bundle.artifacts.map((artifact) => artifact.relativePath);
+  // Only a variant replays captured responses, so only its base is written: the second run's flow, not the first's.
   assert.deepEqual(
     paths.filter((path) => path.startsWith('fixtures/')),
-    ['fixtures/flow-001.base.json', 'fixtures/flow-002.base.json', 'fixtures/flow-002-variant-001.json'],
+    ['fixtures/flow-001.base.json', 'fixtures/flow-001-variant-001.json'],
   );
+  const base = bundle.artifacts.find((artifact) => artifact.relativePath === 'fixtures/flow-001.base.json')!;
+  assert.match(base.content, /api\/second/);
+  assert.doesNotMatch(base.content, /api\/first/);
   const variant = bundle.artifacts.find((artifact) => artifact.relativePath.endsWith('variant-001.json'))!;
-  assert.match(variant.content, /"base": "flow-002\.base\.json"/);
+  assert.match(variant.content, /"base": "flow-001\.base\.json"/);
 });
 
 test('a variant selected without its base flow still finds its own run, and its base fixtures', () => {

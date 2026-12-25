@@ -46,6 +46,15 @@ function reportSteps(
         error: entry.error,
         errorLabel: entry.error ? errorLabel : undefined,
         safetyBlocked: entry.safetyBlocked,
+        ...(entry.result?.expectation
+          ? {
+              expectation: {
+                index: entry.result.expectation.expectationIndex,
+                status: entry.result.expectation.status,
+                detail: entry.result.expectation.detail,
+              },
+            }
+          : {}),
       };
     });
 }

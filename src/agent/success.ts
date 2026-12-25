@@ -37,7 +37,7 @@ const NEGATING_URL_WORDS = new Set([
 // noah) already treat landing on an empty state as an incomplete flow, not a success — matching it
 // here would contradict that.
 const SUCCESS_SNAPSHOT_PATTERN =
-  /thank you for your|successfully (submitted|completed|placed|created|registered|saved|updated|added|uploaded|sent|subscribed)|(submitted|completed|placed|created|registered|saved|updated|added|uploaded|sent|subscribed) successfully|your order has been (placed|received|confirmed|completed|submitted|shipped|processed)|order confirmed|registration (successful|complete)|(changes|settings|preferences) (have been |were )?saved|(?<![\d.,])[1-9][\d.,]*\s+results?\s+found|signed in successfully|added to (your |the )?(cart|list|favou?rites|wishlist|watchlist)|copied to clipboard|(message|email|invitation) sent|upload (complete|successful)/gi;
+  /thank you for your|successfully (submitted|completed|placed|created|registered|saved|updated|added|uploaded|sent|subscribed)|(submitted|completed|placed|created|registered|saved|updated|added|uploaded|sent|subscribed) successfully|your order has been (placed|received|confirmed|completed|submitted|shipped|processed)|order confirmed|registration (successful|complete)|(changes|settings|preferences|profile|account|details|address|password) (has been |have been |was |were )?(saved|updated)|(?<![\d.,])[1-9][\d.,]*\s+results?\s+found|signed in successfully|added to (your |the )?(cart|list|favou?rites|wishlist|watchlist)|copied to clipboard|(message|email|invitation) sent|upload (complete|successful)/gi;
 // A success phrase with one of these just before it on the same line reports the opposite ("was not saved successfully").
 const NEGATION_BEFORE = /(?:\b(?:not|never|unable to|failed to|cannot|without)|n't)\s+(?:\w+\s+){0,3}$/i;
 // "Welcome back" greets a signed-in user, but also heads a sign-in form ("Welcome back! Please sign in").
@@ -53,10 +53,31 @@ export function looksLikeSuccessByUrl(url: string): boolean {
   return words.some((word, index) => SUCCESS_URL_WORDS.has(word) && !NEGATING_URL_WORDS.has(words[index - 1] ?? ''));
 }
 
-export function looksLikeSuccessBySnapshot(snapshot: string): boolean {
-  for (const match of snapshot.matchAll(SUCCESS_SNAPSHOT_PATTERN)) {
-    const lineStart = snapshot.lastIndexOf('\n', match.index) + 1;
-    if (!NEGATION_BEFORE.test(snapshot.slice(lineStart, match.index))) return true;
+function lineReportsSuccess(line: string): boolean {
+  for (const match of line.matchAll(SUCCESS_SNAPSHOT_PATTERN)) {
+    if (!NEGATION_BEFORE.test(line.slice(0, match.index))) return true;
   }
-  return WELCOME_BACK.test(snapshot) && !SIGN_IN_FORM.test(snapshot);
+  return false;
+}
+
+/** The lines of a snapshot that report a success, trimmed. */
+function successLines(snapshot: string): string[] {
+  const signInForm = SIGN_IN_FORM.test(snapshot);
+  return snapshot
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && (lineReportsSuccess(line) || (!signInForm && WELCOME_BACK.test(line))));
+}
+
+export function looksLikeSuccessBySnapshot(snapshot: string): boolean {
+  return successLines(snapshot).length > 0;
+}
+
+/**
+ * Whether `after` reports a success that `before` did not. Compared line by line: a page that already greets the
+ * user ("Welcome back") or shows an older confirmation must not hide a new one, and must not count as one either.
+ */
+export function hasNewSuccessLine(before: string, after: string): boolean {
+  const earlier = new Set(before.split('\n').map((line) => line.trim()));
+  return successLines(after).some((line) => !earlier.has(line));
 }

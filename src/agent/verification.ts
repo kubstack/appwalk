@@ -1,5 +1,5 @@
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
-import { looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
+import { hasNewSuccessLine, looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
 import { flowOrigins, hasSuccessfulStateChange, isFlowRequest, isSuccessfulStateChange } from './state-change.js';
 import type { ExpectationAssertion, ExpectationObservation } from '../types.js';
 
@@ -224,8 +224,7 @@ function looksLikeRecovery(ctx: VerificationContext): boolean {
 function reachedSuccessSignal(ctx: VerificationContext): boolean {
   if (!hasObservableChange(ctx)) return false;
   const newSuccessUrl = ctx.finalUrl !== ctx.flowStartUrl && looksLikeSuccessByUrl(ctx.finalUrl);
-  const newSuccessSnapshot =
-    !looksLikeSuccessBySnapshot(ctx.flowStartSnapshot) && looksLikeSuccessBySnapshot(ctx.finalSnapshot);
+  const newSuccessSnapshot = hasNewSuccessLine(ctx.flowStartSnapshot, ctx.finalSnapshot);
   return newSuccessUrl || newSuccessSnapshot;
 }
 

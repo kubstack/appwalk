@@ -48,3 +48,8 @@ export function formatDuration(startedAt: string, completedAt: string): string {
 export function metaRow(items: string[]): string {
   return `<div class="meta-row">${items.map((item) => `<span>${item}</span>`).join('')}</div>`;
 }
+
+/** The chip tone of an expectation outcome: met passes, violated fails, the rest says nothing either way. */
+export function expectationTone(status: 'met' | 'violated' | 'unknown' | 'unchecked'): string {
+  return status === 'met' ? 'success' : status === 'violated' ? 'critical' : 'muted';
+}

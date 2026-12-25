@@ -5,7 +5,7 @@ import {
   type ReportStep,
 } from './contract.js';
 import { actionLabel } from '../agent/action-labels.js';
-import { escapeHtml, summarizeReason, metaRow } from './html-report-format.js';
+import { escapeHtml, summarizeReason, metaRow, expectationTone } from './html-report-format.js';
 
 /** One consistent label for "we don't yet know if this works" — whether the cause is an
  * inconclusive challenge finding, a replay that couldn't reproduce the flow, or a flow the agent
@@ -30,10 +30,13 @@ export function renderStep(step: ReportStep): string {
   const errorNote = step.error
     ? `<div class="step-error">${escapeHtml(step.errorLabel ?? 'Action failed')}: ${escapeHtml(summarizeReason(step.error))}</div>`
     : '';
+  const expectationNote = step.expectation
+    ? `<div class="step-note"><span class="chip ${expectationTone(step.expectation.status)}">expectation ${step.expectation.index} ${escapeHtml(step.expectation.status)}</span>${step.expectation.status === 'met' ? '' : ` ${escapeHtml(step.expectation.detail)}`}</div>`
+    : '';
   const safetyNote = step.safetyBlocked
     ? `<div class="step-note">Safety policy blocked ${step.safetyBlocked} request${step.safetyBlocked === 1 ? '' : 's'}</div>`
     : '';
-  return `<li class="step"><span class="idx mono">${step.number}</span><span>${parts.join(' ')}${errorNote}${safetyNote}</span></li>`;
+  return `<li class="step"><span class="idx mono">${step.number}</span><span>${parts.join(' ')}${errorNote}${expectationNote}${safetyNote}</span></li>`;
 }
 
 const RUNTIME_KIND_LABEL: Record<ReportRuntimeError['kind'], string> = {
