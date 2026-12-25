@@ -66,6 +66,41 @@ test('marks a related fetch console error as safety-related without matching an 
   }
 });
 
+// An app that does not catch its rejected fetch turns the block into an uncaught page error; that error is the
+// guard's doing as much as the failed request is, and must not count as a defect of the application.
+test('an uncaught page error from a blocked fetch is safety-related, one without any block is not', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const url = 'https://example.test/api/cart';
+    await page.route(url, async (route) => route.abort());
+    await page.route('https://example.test/', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<p>shop</p>' }),
+    );
+    await page.goto('https://example.test/');
+
+    const unblocked = new EvidenceRecorder(page.context());
+    await page.evaluate(() => {
+      void fetch('https://example.test/api/cart', { method: 'POST' });
+    });
+    await page.waitForTimeout(100);
+    assert.notEqual(unblocked.runtimeErrors.find((error) => error.kind === 'page_error')?.safetyRelated, true);
+    unblocked.drain();
+
+    const recorder = new EvidenceRecorder(page.context());
+    recorder.markSafetyBlocked({ method: 'POST', url });
+    await page.evaluate(() => {
+      void fetch('https://example.test/api/cart', { method: 'POST' });
+    });
+    await page.waitForTimeout(100);
+    const pageError = recorder.runtimeErrors.find((error) => error.kind === 'page_error');
+    assert.match(pageError?.message ?? '', /Failed to fetch/);
+    assert.equal(pageError?.safetyRelated, true);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('does not block cleanup on a JSON response body that never settles', async () => {
   const context = new EventEmitter() as unknown as BrowserContext;
   const recorder = new EvidenceRecorder(context, undefined, { bodyReadTimeoutMs: 10 });

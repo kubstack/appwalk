@@ -44,3 +44,44 @@ test('every locator the snapshot offers finds exactly its own control', async ()
     await browser.close();
   }
 });
+
+// An attribute a page uses more than once is no locator at all: two links to the same address, an id repeated by a
+// template, a test id on every card. Each control must still get a locator that finds it alone.
+test('a locator built from an attribute another element shares is not offered; the next unique one is', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <nav><a href="/">Shop</a><a href="/orders">Orders</a></nav>
+      <main>
+        <a href="/">Back to the shop</a>
+        <button id="add">Add Oat Milk</button><button id="add">Add Olive Oil</button>
+        <button data-testid="card-action">Open Oat Milk</button><button data-testid="card-action">Open Olive Oil</button>
+        <input name="qty" aria-label="Oat Milk quantity"><input name="qty" aria-label="Olive Oil quantity">
+      </main>
+    `);
+    const snapshot = await captureSnapshot(page);
+    const interactive = snapshot.slice(snapshot.indexOf('Interactive elements:')).split('\n');
+    for (const identity of [
+      'link "Shop"',
+      'link "Back to the shop"',
+      'link "Orders"',
+      'button "Add Oat Milk"',
+      'button "Add Olive Oil"',
+      'button "Open Oat Milk"',
+      'button "Open Olive Oil"',
+      'textbox "Oat Milk quantity"',
+      'textbox "Olive Oil quantity"',
+    ]) {
+      const line = interactive.find((candidate) => candidate.includes(identity));
+      assert.ok(line, `${identity}: not in the snapshot`);
+      const locator = /\| locator: (.+?)(?: \||$)/.exec(line!)?.[1];
+      assert.ok(locator, `${identity}: no locator in ${line}`);
+      assert.equal(await page.locator(locator!).count(), 1, `${identity}: ${locator} should match one element`);
+    }
+    const orders = interactive.find((candidate) => candidate.includes('link "Orders"'));
+    assert.match(orders!, /locator: a\[href="\/orders"\]/, 'a unique attribute is still preferred');
+  } finally {
+    await browser.close();
+  }
+});

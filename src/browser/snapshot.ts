@@ -151,19 +151,23 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         const rawHref = htmlElement.getAttribute('href')?.trim();
         const href = rawHref || undefined;
         const cssLocator = stableCssLocator(tag, htmlElement.classList);
-        const locator = testId
-          ? `[data-testid=${JSON.stringify(testId)}]`
-          : id
-            ? `[id=${JSON.stringify(id)}]`
-            : nameAttribute
-              ? `${tag}[name=${JSON.stringify(nameAttribute)}]`
-              : rawHref && tag === 'a' && !/[?#]/.test(rawHref) && rawHref.length <= 200
-                ? `a[href=${JSON.stringify(rawHref)}]`
-                : name && text && text.length <= 100 && name === ownText
-                  ? `text=${JSON.stringify(name)}`
-                  : name && role
-                    ? `role=${role}[name=${JSON.stringify(name)}]`
-                    : cssLocator;
+        // An attribute is a locator only when no other element in the page carries the same value: two links to
+        // one address, an id a template repeats or a test id on every card would each make the agent's step fail.
+        const attributeLocator = [
+          testId ? `[data-testid=${JSON.stringify(testId)}]` : undefined,
+          id ? `[id=${JSON.stringify(id)}]` : undefined,
+          nameAttribute ? `${tag}[name=${JSON.stringify(nameAttribute)}]` : undefined,
+          rawHref && tag === 'a' && !/[?#]/.test(rawHref) && rawHref.length <= 200
+            ? `a[href=${JSON.stringify(rawHref)}]`
+            : undefined,
+        ].find((candidate) => candidate !== undefined && matchesOnlyOneElement(candidate));
+        const locator =
+          attributeLocator ??
+          (name && text && text.length <= 100 && name === ownText
+            ? `text=${JSON.stringify(name)}`
+            : name && role
+              ? `role=${role}[name=${JSON.stringify(name)}]`
+              : cssLocator);
         const state: string[] = [];
         if ('disabled' in htmlElement && Boolean((htmlElement as HTMLButtonElement).disabled)) state.push('disabled');
         if (htmlElement.getAttribute('aria-disabled') === 'true') state.push('disabled');
@@ -237,6 +241,16 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         framesOmitted: Math.max(0, allFrames.length - 20),
         hasHorizontalOverflow,
       };
+
+      // Helpers are declared below the return, like the ones after it: the TypeScript loader marks each named
+      // function with a call to a helper the page does not have, and a call placed after the return never runs.
+      function matchesOnlyOneElement(cssSelector: string): boolean {
+        try {
+          return document.querySelectorAll(cssSelector).length === 1;
+        } catch {
+          return false;
+        }
+      }
 
       function implicitRole(element: HTMLElement): string | undefined {
         switch (element.tagName.toLowerCase()) {

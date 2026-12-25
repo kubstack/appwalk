@@ -182,7 +182,7 @@ export class EvidenceRecorder {
         this.runtimeErrors.push({
           kind: 'console_error',
           message: text,
-          safetyRelated: this.isSafetyRelatedConsoleError(msg.text()),
+          safetyRelated: this.isSafetyRelatedBrowserError(msg.text()),
         });
       }
       this.logger?.debug('browser.console', 'Page console message', { type: msg.type(), text });
@@ -191,7 +191,12 @@ export class EvidenceRecorder {
     // aggregated across every page in the context instead of bound to just one.
     context.on('weberror', (webError) => {
       const error = webError.error();
-      this.runtimeErrors.push({ kind: 'page_error', message: clipCapturedText(this.redactor.text(error.message)) });
+      this.runtimeErrors.push({
+        kind: 'page_error',
+        message: clipCapturedText(this.redactor.text(error.message)),
+        // An app that does not catch the rejected fetch of a blocked request reports it as an uncaught error.
+        safetyRelated: this.isSafetyRelatedBrowserError(error.message),
+      });
       this.logger?.debug('browser.page_error', 'Page JavaScript error', { error: error.message });
     });
     context.on('requestfailed', (request) => {
@@ -266,7 +271,8 @@ export class EvidenceRecorder {
     }
   }
 
-  private isSafetyRelatedConsoleError(message: string): boolean {
+  /** A console or page error that reads as a failed network request, shortly after the guard blocked one. */
+  private isSafetyRelatedBrowserError(message: string): boolean {
     if (this.safetyBlocksSeen === 0) return false;
     const isNetworkFailure = /Failed to load resource: net::ERR_FAILED|Failed to fetch|NetworkError|Load failed/i.test(
       message,
