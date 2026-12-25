@@ -156,6 +156,7 @@ export function writeExecutionReport(
     artifacts,
     coverage: buildCoverage(
       batch.runs.map((run) => ({ persona: run.args.personaName ?? run.runName, entries: run.allEntries })),
+      batch.args.url,
     ),
     cancelledBy: batch.cancelledBy,
     issues: [

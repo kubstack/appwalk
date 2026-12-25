@@ -76,7 +76,7 @@ function renderSafetyNote(safety: ReportSafety): string {
     .join('');
   const warning = `<div class="note warning">
     <span class="eyebrow">Safety policy blocked ${safety.blockedRequests} request${safety.blockedRequests === 1 ? '' : 's'}</span>
-    <span>Appwalk blocks POST/PUT/PATCH/DELETE by default, so mutation-heavy paths (checkout, forms, deletes) stay under-covered until you allow them. Pass <span class="mono">--allow-destructive</span> against a disposable environment to cover these too.</span>
+    <span>By default only GET, HEAD and OPTIONS requests reach the application, so paths that change data (checkout, forms, deletes) stay under-covered. Against a disposable environment, pass <span class="mono">--allow-destructive</span> (<span class="mono">safety.allowDestructive</span>) to cover them, or let single addresses through with a URL allow rule.</span>
   </div>`;
   const detail = `<div class="note muted safety-detail">
     <span class="eyebrow">Blocked by method</span>
@@ -88,9 +88,11 @@ function renderSafetyNote(safety: ReportSafety): string {
 }
 
 function renderCoverageEndpoint(endpoint: ReportCoverageEndpoint): string {
+  // A request that failed without any response has no status to show, only the failure.
+  const noResponse = endpoint.errorVisits > endpoint.statuses.filter((status) => status >= 400).length;
   const statusText =
     endpoint.errorVisits > 0
-      ? `<span class="text-critical">${endpoint.statuses.join(', ')}</span>`
+      ? `<span class="text-critical">${escapeHtml([...endpoint.statuses, ...(noResponse ? ['no response'] : [])].join(', '))}</span>`
       : endpoint.statuses.length > 0
         ? escapeHtml(endpoint.statuses.join(', '))
         : '—';
@@ -109,7 +111,7 @@ function renderCoverageGroup(group: ReportCoverageGroup): string {
       ? ` · <span class="text-critical">${group.errorVisits} error response${group.errorVisits === 1 ? '' : 's'}</span>`
       : '';
   return `<div class="cov-group">
-    <div class="cov-group-head"><h3>${escapeHtml(group.prefix)}</h3>${metaRow([`${group.visits} request${group.visits === 1 ? '' : 's'}${errorNote}`])}</div>
+    <div class="cov-group-head"><h3>${escapeHtml(group.prefix)}${group.origin ? ' <span class="eyebrow">other origin</span>' : ''}</h3>${metaRow([`${group.visits} request${group.visits === 1 ? '' : 's'}${errorNote}`])}</div>
     <div class="cov-table-wrap"><table class="cov-table">
       <thead><tr><th>Method</th><th>Path</th><th>Visits</th><th>Personas</th><th>Status</th></tr></thead>
       <tbody>${group.endpoints.map(renderCoverageEndpoint).join('')}</tbody>

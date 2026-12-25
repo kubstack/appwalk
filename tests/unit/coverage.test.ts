@@ -3,12 +3,15 @@ import test from 'node:test';
 import { buildCoverage } from '../../src/report/coverage.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 
+/** Every request below goes to the application at example.test. */
+const coverageOf = (runs: Parameters<typeof buildCoverage>[0]) => buildCoverage(runs, 'https://example.test/');
+
 function entry(network: EvidenceEntry['network']): EvidenceEntry {
   return { index: 0, flowIndex: 0, timestamp: '2026-01-01T00:00:00.000Z', network, console: [] };
 }
 
 test('aggregates visits by method+path, tracks personas and error statuses', () => {
-  const coverage = buildCoverage([
+  const coverage = coverageOf([
     {
       persona: 'noah',
       entries: [
@@ -43,7 +46,7 @@ test('aggregates visits by method+path, tracks personas and error statuses', () 
 });
 
 test('groups endpoints by their first path segment', () => {
-  const coverage = buildCoverage([
+  const coverage = coverageOf([
     {
       persona: 'noah',
       entries: [
@@ -65,7 +68,7 @@ test('groups endpoints by their first path segment', () => {
 });
 
 test('excludes same-origin infrastructure beacons from coverage', () => {
-  const coverage = buildCoverage([
+  const coverage = coverageOf([
     {
       persona: 'noah',
       entries: [entry([{ method: 'POST', url: 'https://example.test/cdn-cgi/rum', status: 204 }])],
@@ -76,7 +79,7 @@ test('excludes same-origin infrastructure beacons from coverage', () => {
 });
 
 test('a request that failed without any response counts as a visit and an error for its endpoint', () => {
-  const coverage = buildCoverage([
+  const coverage = coverageOf([
     {
       persona: 'gabe',
       entries: [
@@ -116,7 +119,7 @@ test('failed requests that the application did not cause are not counted: a safe
       },
     ],
   });
-  const coverage = buildCoverage([
+  const coverage = coverageOf([
     { persona: 'noah', entries: [failed({ safetyRelated: true }), failed({ lifecycle: true })] },
   ]);
 
@@ -125,7 +128,7 @@ test('failed requests that the application did not cause are not counted: a safe
 });
 
 test('a runtime error that is not a failed request, or that has no address, adds nothing to coverage', () => {
-  const coverage = buildCoverage([
+  const coverage = coverageOf([
     {
       persona: 'noah',
       entries: [

@@ -2,6 +2,8 @@ import type { EvidenceEntry } from '../evidence/log.js';
 import { isInfrastructureUrl } from '../url.js';
 
 export interface ReportCoverageEndpoint {
+  /** Set only for a request to another origin than the application's (a sibling API, a CDN, analytics). */
+  origin?: string;
   method: string;
   path: string;
   visits: number;
@@ -11,7 +13,10 @@ export interface ReportCoverageEndpoint {
 }
 
 export interface ReportCoverageGroup {
+  /** The first path segment for the application's own requests; the host for another origin's. */
   prefix: string;
+  /** Set when the group holds the requests to another origin than the application's. */
+  origin?: string;
   visits: number;
   errorVisits: number;
   endpoints: ReportCoverageEndpoint[];
@@ -24,11 +29,11 @@ export interface ReportCoverage {
   totalErrorVisits: number;
 }
 
-function pathOf(url: string): string | undefined {
+function locationOf(url: string): { origin: string; path: string } | undefined {
   if (isInfrastructureUrl(url)) return undefined;
   try {
     const parsed = new URL(url);
-    return parsed.pathname || '/';
+    return { origin: parsed.origin, path: parsed.pathname || '/' };
   } catch {
     return undefined;
   }
@@ -41,6 +46,8 @@ function groupOf(path: string): string {
 }
 
 interface Hit {
+  /** Undefined for the application's own origin. */
+  origin?: string;
   method: string;
   path: string;
   persona: string;
@@ -52,16 +59,27 @@ interface Hit {
 /** Aggregates real network traffic recorded during exploration into "what did we actually touch"
  * — every distinct method+path, how many times, by which personas, and where an error status or a failure to get any
  * response showed up. Grouped by URL prefix so a reader can scan by area of the application rather than by raw
- * endpoint list. Derived entirely from evidence already captured for other purposes; no additional crawling or
- * browsing happens to build this. */
-export function buildCoverage(runs: Array<{ persona: string; entries: EvidenceEntry[] }>): ReportCoverage {
+ * endpoint list. Requests to other origins (a sibling API, a CDN, analytics) are kept apart, one group per origin,
+ * so they never read as the application's own endpoints. Derived entirely from evidence already captured for other
+ * purposes; no additional crawling or browsing happens to build this. */
+export function buildCoverage(
+  runs: Array<{ persona: string; entries: EvidenceEntry[] }>,
+  applicationUrl: string,
+): ReportCoverage {
+  const applicationOrigin = locationOf(applicationUrl)?.origin;
+  const hitOf = (url: string, method: string, persona: string, outcome: Pick<Hit, 'status' | 'failed'>) => {
+    const location = locationOf(url);
+    if (!location) return undefined;
+    const origin = location.origin === applicationOrigin ? undefined : location.origin;
+    const hit: Hit = { ...(origin ? { origin } : {}), method: method.toUpperCase(), path: location.path, persona };
+    return { ...hit, ...outcome };
+  };
   const hits: Hit[] = [];
   for (const run of runs) {
     for (const entry of run.entries) {
       for (const net of entry.network) {
-        const path = pathOf(net.url);
-        if (!path) continue;
-        hits.push({ method: net.method.toUpperCase(), path, persona: run.persona, status: net.status });
+        const found = hitOf(net.url, net.method, run.persona, { status: net.status });
+        if (found) hits.push(found);
       }
       // A request that failed has no response, so it left no network entry; the failure is the only trace of it. A
       // block by the safety guard is Appwalk's doing and a cancel during navigation is routine, neither says anything
@@ -69,18 +87,26 @@ export function buildCoverage(runs: Array<{ persona: string; entries: EvidenceEn
       for (const error of entry.runtimeErrors ?? []) {
         if (error.kind !== 'request_failed' || error.safetyRelated || error.lifecycle) continue;
         if (!error.method || !error.url) continue;
-        const path = pathOf(error.url);
-        if (path) hits.push({ method: error.method.toUpperCase(), path, persona: run.persona, failed: true });
+        const found = hitOf(error.url, error.method, run.persona, { failed: true });
+        if (found) hits.push(found);
       }
     }
   }
 
   const endpoints = new Map<string, ReportCoverageEndpoint>();
   for (const hit of hits) {
-    const key = `${hit.method} ${hit.path}`;
+    const key = `${hit.origin ?? ''} ${hit.method} ${hit.path}`;
     let endpoint = endpoints.get(key);
     if (!endpoint) {
-      endpoint = { method: hit.method, path: hit.path, visits: 0, personas: [], errorVisits: 0, statuses: [] };
+      endpoint = {
+        ...(hit.origin ? { origin: hit.origin } : {}),
+        method: hit.method,
+        path: hit.path,
+        visits: 0,
+        personas: [],
+        errorVisits: 0,
+        statuses: [],
+      };
       endpoints.set(key, endpoint);
     }
     endpoint.visits += 1;
@@ -98,11 +124,18 @@ export function buildCoverage(runs: Array<{ persona: string; entries: EvidenceEn
 
   const groups = new Map<string, ReportCoverageGroup>();
   for (const endpoint of endpoints.values()) {
-    const prefix = groupOf(endpoint.path);
-    let group = groups.get(prefix);
+    const prefix = endpoint.origin ? new URL(endpoint.origin).host : groupOf(endpoint.path);
+    const groupKey = `${endpoint.origin ?? ''} ${prefix}`;
+    let group = groups.get(groupKey);
     if (!group) {
-      group = { prefix, visits: 0, errorVisits: 0, endpoints: [] };
-      groups.set(prefix, group);
+      group = {
+        prefix,
+        ...(endpoint.origin ? { origin: endpoint.origin } : {}),
+        visits: 0,
+        errorVisits: 0,
+        endpoints: [],
+      };
+      groups.set(groupKey, group);
     }
     group.visits += endpoint.visits;
     group.errorVisits += endpoint.errorVisits;
@@ -111,7 +144,8 @@ export function buildCoverage(runs: Array<{ persona: string; entries: EvidenceEn
 
   const groupList = [...groups.values()]
     .map((group) => ({ ...group, endpoints: group.endpoints.sort((a, b) => b.visits - a.visits) }))
-    .sort((a, b) => b.visits - a.visits);
+    // The application's own groups first, then the other origins, each by how much they were used.
+    .sort((a, b) => Number(Boolean(a.origin)) - Number(Boolean(b.origin)) || b.visits - a.visits);
 
   return {
     groups: groupList,
