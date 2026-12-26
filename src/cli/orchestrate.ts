@@ -254,7 +254,7 @@ async function exploreAndVerify(
       scope: args.scope,
       expectations: args.expectations,
       logger: runLogger,
-      getSafetyBlockCount: () => blockedRequestCount(safetyEvents, 'exploration'),
+      getSafetyBlockCount: () => blockedRequestCount(safetyEvents, 'exploration', guardOptions.originPolicy.allowed),
       tabRegistryHandle,
       redactor,
       safety: guardOptions,
@@ -304,7 +304,11 @@ async function exploreAndVerify(
     await traceSession?.finish();
     await closeBrowserWithTimeout(discovery.finalPage.context().browser(), runLogger, 'exploration');
     runLogger.debug('exploration.finalization_completed', 'Exploration cleanup completed');
-    const explorationBlockedRequests = blockedRequestCount(safetyEvents, 'exploration');
+    const explorationBlockedRequests = blockedRequestCount(
+      safetyEvents,
+      'exploration',
+      guardOptions.originPolicy.allowed,
+    );
     if (explorationBlockedRequests > 0) {
       runLogger.warn(
         `Safety policy blocked ${explorationBlockedRequests} destructive request${explorationBlockedRequests === 1 ? '' : 's'} during exploration`,
@@ -390,7 +394,7 @@ async function exploreAndVerify(
               guardOptions,
               uploadInputs,
               baselineStorageState,
-              getSafetyBlockCount: () => blockedRequestCount(safetyEvents, 'replay'),
+              getSafetyBlockCount: () => blockedRequestCount(safetyEvents, 'replay', guardOptions.originPolicy.allowed),
               navigateOrLogin,
               setActiveRecorder: (nextRecorder) => {
                 activeRecorder = nextRecorder;
@@ -545,7 +549,8 @@ async function exploreAndVerify(
                 guardOptions,
                 uploadInputs,
                 baselineStorageState,
-                getSafetyBlockCount: () => blockedRequestCount(safetyEvents, 'replay'),
+                getSafetyBlockCount: () =>
+                  blockedRequestCount(safetyEvents, 'replay', guardOptions.originPolicy.allowed),
                 navigateOrLogin,
                 setActiveRecorder: (nextRecorder) => {
                   activeRecorder = nextRecorder;
@@ -563,7 +568,7 @@ async function exploreAndVerify(
             await closeTrackedContexts(replayContexts, flowLogger, `flow ${index + 1} finalization`);
           }
         } finally {
-          const replayBlockedRequests = blockedRequestCount(safetyEvents, 'replay');
+          const replayBlockedRequests = blockedRequestCount(safetyEvents, 'replay', guardOptions.originPolicy.allowed);
           if (replayBlockedRequests > 0) {
             runLogger.warn(
               `Safety policy blocked ${replayBlockedRequests} destructive request${replayBlockedRequests === 1 ? '' : 's'} during replay`,
@@ -588,7 +593,7 @@ async function exploreAndVerify(
     }
 
     const summarizedRuntimeErrors = summarizeRuntimeErrors(runtimeErrorEntries);
-    const summarizedSafety = summarizeSafety(safetyEvents, redirectEvents);
+    const summarizedSafety = summarizeSafety(safetyEvents, redirectEvents, guardOptions.originPolicy.allowed);
     summarizedSafety.safetyRelatedRuntimeErrors = runtimeErrorEntries
       .filter(({ error }) => error.safetyRelated)
       .reduce((total) => total + 1, 0);

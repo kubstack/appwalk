@@ -52,30 +52,35 @@ function distinctSamples(events: SafetyEvent[], limit: number): SafetyEvent[] {
 }
 
 /**
- * Whether a blocked request counts as blocked application traffic. A same-origin infrastructure beacon (see
- * `isInfrastructureUrl`) isn't part of the target application: blocking it is real, but counting it would tell the
- * agent its action was limited, keep a replay from being confirmed and inflate the report, all over a request no
- * application decision produced.
+ * The blocked requests of one phase that count: the one number the agent's note, the replay check, the warnings and
+ * the report all use. Only the application's traffic counts, by the rule that decides which requests belong to it
+ * (`isFlowRequest`, given its origins: its own and the ones the run allows). The guard stops every other request too,
+ * but an analytics service or error tracker on another site, or a beacon a host adds on the application's own origin
+ * (see `isInfrastructureUrl`), is no write to the application: counted, it would tell the agent each action was
+ * limited and keep every replay on such a site from being confirmed.
  */
-function countsAsBlockedTraffic(event: SafetyEvent): boolean {
-  return !isInfrastructureUrl(event.url);
+export function blockedRequestCount(
+  events: readonly SafetyEvent[],
+  phase: SafetyEvent['phase'],
+  origins: ReadonlySet<string>,
+): number {
+  return events.filter((event) => event.phase === phase && isFlowRequest(event.url, origins)).length;
 }
 
-/** The blocked requests of one phase that count: the one number the agent's note, the replay check, the warnings and
- * the report all use. */
-export function blockedRequestCount(events: readonly SafetyEvent[], phase: SafetyEvent['phase']): number {
-  return events.filter((event) => event.phase === phase && countsAsBlockedTraffic(event)).length;
-}
-
-export function summarizeSafety(rawEvents: SafetyEvent[], rawRedirects: SafetyEvent[] = []): ReportSafety {
-  const events = rawEvents.filter(countsAsBlockedTraffic);
+export function summarizeSafety(
+  rawEvents: SafetyEvent[],
+  rawRedirects: SafetyEvent[],
+  origins: ReadonlySet<string>,
+): ReportSafety {
+  const events = rawEvents.filter((event) => isFlowRequest(event.url, origins));
   const byMethod: Record<string, number> = {};
   for (const event of events) byMethod[event.method] = (byMethod[event.method] ?? 0) + 1;
-  const redirects = rawRedirects.filter(countsAsBlockedTraffic);
+  // A URL rule can name any address, another site's included, so a redirect past one counts wherever it went.
+  const redirects = rawRedirects.filter((event) => !isInfrastructureUrl(event.url));
   return {
     blockedRequests: events.length,
-    explorationBlocked: blockedRequestCount(events, 'exploration'),
-    replayBlocked: blockedRequestCount(events, 'replay'),
+    explorationBlocked: blockedRequestCount(events, 'exploration', origins),
+    replayBlocked: blockedRequestCount(events, 'replay', origins),
     byMethod,
     samples: distinctSamples(events, 20),
     safetyRelatedRuntimeErrors: 0,

@@ -10,6 +10,8 @@ import {
 } from '../../src/cli/orchestrate.js';
 import type { CliArgs } from '../../src/cli/args.js';
 
+const APPLICATION_ORIGINS = new Set(['https://example.test']);
+
 function baseArgs(overrides: Partial<CliArgs> = {}): CliArgs {
   return {
     command: 'explore',
@@ -93,11 +95,15 @@ test('redactorForArgs redacts the secrets of every account, not just the default
 });
 
 test('summarizeSafety excludes a same-origin infrastructure beacon from the count and samples', () => {
-  const safety = summarizeSafety([
-    { phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items' },
-    { phase: 'exploration', method: 'POST', url: 'https://example.test/cdn-cgi/rum' },
-    { phase: 'replay', method: 'DELETE', url: 'https://example.test/api/account' },
-  ]);
+  const safety = summarizeSafety(
+    [
+      { phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items' },
+      { phase: 'exploration', method: 'POST', url: 'https://example.test/cdn-cgi/rum' },
+      { phase: 'replay', method: 'DELETE', url: 'https://example.test/api/account' },
+    ],
+    [],
+    APPLICATION_ORIGINS,
+  );
   assert.equal(safety.blockedRequests, 2);
   assert.deepEqual(safety.byMethod, { POST: 1, DELETE: 1 });
   assert.ok(!safety.samples.some((sample) => sample.url.includes('cdn-cgi')));
@@ -112,6 +118,7 @@ test('requests a redirect carried past a rule are counted apart from the ones th
       { phase: 'replay', method: 'GET', url: 'https://example.test/danger/logout' },
       { phase: 'exploration', method: 'GET', url: 'https://example.test/cdn-cgi/rum' },
     ],
+    APPLICATION_ORIGINS,
   );
   assert.equal(safety.blockedRequests, 1, 'a redirect that got past the rule is not a block');
   assert.equal(safety.redirectedPastRules, 3, 'each request counts, a beacon does not');
@@ -148,7 +155,26 @@ test("the blocks a phase counts leave out a host's infrastructure beacon, as the
     { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/cart/items' },
     { phase: 'exploration' as const, method: 'POST', url: 'https://example.test/api/orders' },
   ];
-  assert.equal(blockedRequestCount(events, 'replay'), 1);
-  assert.equal(blockedRequestCount(events, 'exploration'), 1);
-  assert.equal(summarizeSafety(events).replayBlocked, blockedRequestCount(events, 'replay'));
+  assert.equal(blockedRequestCount(events, 'replay', APPLICATION_ORIGINS), 1);
+  assert.equal(blockedRequestCount(events, 'exploration', APPLICATION_ORIGINS), 1);
+  assert.equal(
+    summarizeSafety(events, [], APPLICATION_ORIGINS).replayBlocked,
+    blockedRequestCount(events, 'replay', APPLICATION_ORIGINS),
+  );
+});
+
+// A page reports visits to an analytics service or an error tracker on every site. The guard still stops the request,
+// but it is no write to the application under test: counted, it would keep every replay on such a site from being
+// confirmed and tell the agent each action was limited.
+test('a blocked request to another site is not counted; one to an origin the run allows is', () => {
+  const events = [
+    { phase: 'replay' as const, method: 'POST', url: 'https://region1.google-analytics.com/g/collect' },
+    { phase: 'replay' as const, method: 'POST', url: 'https://api.example.test/carts' },
+    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/orders' },
+  ];
+  const origins = new Set(['https://example.test', 'https://api.example.test']);
+  assert.equal(blockedRequestCount(events, 'replay', origins), 2);
+  const safety = summarizeSafety(events, [], origins);
+  assert.equal(safety.blockedRequests, 2);
+  assert.ok(!safety.samples.some((sample) => sample.url.includes('google-analytics')));
 });
