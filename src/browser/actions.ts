@@ -159,7 +159,16 @@ async function stepResultWithStorage(page: Page): Promise<StepResult> {
 
 export async function navigate(page: Page, url: string): Promise<StepResult> {
   assertValidWebUrl(url, 'navigate URL');
-  await page.goto(url);
+  try {
+    await page.goto(url);
+  } catch (err) {
+    // A response the browser saves as a file never becomes a page, so the page stays where it was.
+    if (!/^page\.goto: Download is starting/.test((err as Error).message)) throw err;
+    throw new Error(
+      `navigate: ${url} starts a file download instead of opening a page, so the page did not change. To check the file, use the download action on the link or button that starts it.`,
+      { cause: err },
+    );
+  }
   return toStepResult(page);
 }
 

@@ -139,6 +139,32 @@ test('navigate rejects non-web URLs before calling Playwright', async () => {
   }
 });
 
+test('navigating to an address that serves a file says so and points to the download action', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://app.test/**', async (route) => {
+      if (route.request().url().endsWith('.csv')) {
+        await route.fulfill({ headers: { 'content-disposition': 'attachment; filename=prices.csv' }, body: 'a,b' });
+      } else {
+        await route.fulfill({ contentType: 'text/html', body: '<h1>Files</h1>' });
+      }
+    });
+    await page.goto('https://app.test/files');
+    await assert.rejects(
+      executeToolCall(page, { id: '1', name: 'navigate', input: { url: 'https://app.test/prices.csv' } }),
+      (error: Error) => {
+        assert.match(error.message, /^navigate: https:\/\/app\.test\/prices\.csv starts a file download/);
+        assert.match(error.message, /use the download action on the link or button that starts it/);
+        return true;
+      },
+    );
+    assert.equal(page.url(), 'https://app.test/files');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('executes expanded pointer, drag, download, and state assertion actions', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
