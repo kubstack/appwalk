@@ -114,9 +114,15 @@ function outcomeDetail(check: ExpectationCheck, met: boolean, received: unknown)
 }
 
 /** A Playwright assertion that ran and did not hold, as opposed to an error that kept it from running. */
-function assertionFailure(error: unknown): { actual?: unknown } | undefined {
-  const matcherResult = (error as { matcherResult?: { actual?: unknown } } | null)?.matcherResult;
+function assertionFailure(error: unknown): { actual?: unknown; message?: unknown } | undefined {
+  const matcherResult = (error as { matcherResult?: { actual?: unknown; message?: unknown } } | null)?.matcherResult;
   return matcherResult && typeof matcherResult === 'object' ? matcherResult : undefined;
+}
+
+/** Why the element cannot answer this kind of assertion (a select asked whether it is checked), when Playwright
+ * says so: it then names an `Error:` in the failure instead of what it received. */
+function inapplicableReason(failure: { message?: unknown }): string | undefined {
+  return typeof failure.message === 'string' ? /^Error: (.+)$/m.exec(failure.message)?.[1]?.trim() : undefined;
 }
 
 async function evaluateCheck(
@@ -162,6 +168,13 @@ async function evaluateCheck(
   } catch (error) {
     const failure = assertionFailure(error);
     if (!failure) throw error;
+    const inapplicable = inapplicableReason(failure);
+    if (inapplicable) {
+      return {
+        status: 'unknown',
+        detail: `Locator ${locatorInput} cannot be checked this way: ${inapplicable}. Choose a kind of check that fits this element.`,
+      };
+    }
     return { status: 'violated', detail: outcomeDetail(check, false, failure.actual) };
   }
 }

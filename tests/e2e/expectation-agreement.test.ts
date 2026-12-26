@@ -146,3 +146,18 @@ test('a check on a locator that matches several elements is unknown and says how
     assert.equal(count.expectation!.status, 'met');
   });
 });
+
+test('a check that cannot apply to the element it names is unknown and says why, instead of violated', async () => {
+  await withPage(async (page) => {
+    await page.setContent('<select id="sort"><option>A</option></select><p id="note">Saved</p>');
+    for (const check of [
+      { assertion: 'checked', locator: '#sort' },
+      { assertion: 'unchecked', locator: '#sort' },
+      { assertion: 'value', locator: '#note', value: 'Saved' },
+    ] as const) {
+      const result = (await verifyExpectation(page, { expectationIndex: 1, ...check }, 300)).expectation!;
+      assert.equal(result.status, 'unknown', `${JSON.stringify(check)}: ${result.detail}`);
+      assert.match(result.detail, /cannot be checked this way: Not (?:a checkbox or radio button|an input element)/);
+    }
+  });
+});
