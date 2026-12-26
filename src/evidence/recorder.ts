@@ -1,5 +1,5 @@
 import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
-import { isSimulatedLoadFailure, isSimulatedRequest } from '../browser/network-simulation.js';
+import { isSimulatedRequest } from '../browser/network-simulation.js';
 import { type Logger } from '../logging/logger.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 
@@ -15,10 +15,10 @@ function clipCapturedText(text: string): string {
   return `${text.slice(0, MAX_CAPTURED_TEXT_CHARS)}… [truncated, ${text.length} characters in all]`;
 }
 
-/** Chromium's console line for a response with an error status (Firefox and WebKit do not log one). */
-const BROWSER_ERROR_STATUS_LINE = /^Failed to load resource: the server responded with a status of \d{3}\b/;
-/** Chromium's console line for a request that got no response at all. */
-const BROWSER_LOAD_FAILURE_LINE = /^Failed to load resource: net::ERR_/;
+/** Chromium's console line for a request that failed: a response with an error status, or none at all (Firefox and
+ * WebKit do not log one). */
+const BROWSER_FAILED_LOAD_LINE =
+  /^Failed to load resource: (?:the server responded with a status of \d{3}\b|net::ERR_)/;
 /** The request types a page's own scripts start, in Playwright's naming. */
 const SCRIPT_RESOURCE_TYPES = new Set(['fetch', 'xhr', 'eventsource']);
 
@@ -199,17 +199,13 @@ export class EvidenceRecorder {
     context.on('console', (msg: ConsoleMessage) => {
       const text = clipCapturedText(this.redactor.text(msg.text()));
       this.consoleLog.push({ type: msg.type(), text });
-      // The browser logs every response with an error status this way, on any site. The response itself, with its
-      // status, is in the network capture (and a 5xx is an http_error), so the line is kept in the console log only.
-      if (msg.type() === 'error' && !BROWSER_ERROR_STATUS_LINE.test(msg.text())) {
-        // The line a browser logs for a request that got no response names that request's address.
-        const simulated =
-          BROWSER_LOAD_FAILURE_LINE.test(msg.text()) && isSimulatedLoadFailure(context, msg.location().url, msg.text());
+      // The browser logs every failed request this way, on any site. The request itself is recorded, with its address
+      // (a 5xx as an http_error, one with no response as request_failed), so the line is kept in the console log only.
+      if (msg.type() === 'error' && !BROWSER_FAILED_LOAD_LINE.test(msg.text())) {
         this.runtimeErrors.push({
           kind: 'console_error',
           message: text,
           safetyRelated: this.isSafetyRelatedBrowserError(msg.text()),
-          ...(simulated ? { simulated } : {}),
         });
       }
       this.logger?.debug('browser.console', 'Page console message', { type: msg.type(), text });
@@ -303,9 +299,7 @@ export class EvidenceRecorder {
   /** A console or page error that reads as a failed network request, shortly after the guard blocked one. */
   private isSafetyRelatedBrowserError(message: string): boolean {
     if (this.safetyBlocksSeen === 0) return false;
-    const isNetworkFailure = /Failed to load resource: net::ERR_FAILED|Failed to fetch|NetworkError|Load failed/i.test(
-      message,
-    );
+    const isNetworkFailure = /Failed to fetch|NetworkError|Load failed/i.test(message);
     return isNetworkFailure && Date.now() - this.lastSafetyBlockAt <= 2000;
   }
 

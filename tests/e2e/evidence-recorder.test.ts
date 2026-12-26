@@ -300,12 +300,12 @@ test("failures staged by the simulation tools are marked as simulated, the appli
     await page.waitForTimeout(50);
     const staged = recorder.drain();
 
-    // A genuine failure right after a staged one is still the application's, line in the console included.
+    // A genuine failure right after a staged one is still the application's.
     await fetchQuietly('/api/flaky');
     await page.waitForTimeout(50);
     const right = recorder.drain();
     assert.ok(
-      right.runtimeErrors.some((error) => error.kind === 'console_error'),
+      right.runtimeErrors.some((error) => error.kind === 'request_failed' && error.url?.endsWith('/api/flaky')),
       JSON.stringify(right.runtimeErrors),
     );
     for (const error of right.runtimeErrors) assert.notEqual(error.simulated, true, JSON.stringify(error));
@@ -329,5 +329,31 @@ test("failures staged by the simulation tools are marked as simulated, the appli
     await browser.close();
     server.closeAllConnections();
     server.close();
+  }
+});
+
+// The browser logs a line for every request that got no response. The request is recorded itself, with its address,
+// so the line is kept in the console log only: counted again it doubles the failure and drops the address it names.
+test('a request that got no response is one runtime error, with its address', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://shop.example/**', (route) =>
+      route.request().url().endsWith('/beacon')
+        ? route.abort('namenotresolved')
+        : route.fulfill({ contentType: 'text/html', body: '<main>Shop</main>' }),
+    );
+    await page.goto('https://shop.example/');
+    const recorder = new EvidenceRecorder(page.context());
+    await page.evaluate(() => fetch('/beacon').catch(() => undefined));
+    await page.waitForTimeout(100);
+    const drained = recorder.drain();
+    assert.deepEqual(
+      drained.runtimeErrors.map((error) => [error.kind, error.url]),
+      [['request_failed', 'https://shop.example/beacon']],
+    );
+    assert.ok(drained.console.some((line) => /^Failed to load resource: net::ERR_/.test(line.text)));
+  } finally {
+    await browser.close();
   }
 });
