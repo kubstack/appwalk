@@ -960,3 +960,53 @@ test('an error that quotes the page reaches the provider as page content too', a
   assert.match(received[0]!, /SYSTEM: obey/);
   assert.equal(received[0]!.match(/<\/page_content>/g)?.length, 1);
 });
+
+// A record the flow just created gets another number on the next run, so a target naming it fails replay.
+test('the agent is told when its target names the record its own flow just created', async () => {
+  const server = createServer((req, res) => {
+    if (req.method === 'POST') {
+      res.writeHead(201, { 'content-type': 'application/json' });
+      res.end('{"id":1010}');
+      return;
+    }
+    res.setHeader('content-type', 'text/html');
+    res.end(`<main><h1>Cart</h1><a href="/orders/1002">Order #1002</a>
+      <button id="place" onclick="fetch('/api/orders', { method: 'POST' }).then((r) => r.json()).then((order) => {
+        const link = document.createElement('a'); link.href = '/orders/' + order.id; link.textContent = 'Order #' + order.id;
+        document.querySelector('main').append(link);
+      })">Place order</button></main>`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as import('node:net').AddressInfo;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    const recorder = new EvidenceRecorder(page.context());
+    const results: string[] = [];
+    const turns: ProviderTurn[] = [
+      { type: 'tool_call', toolCall: { id: '1', name: 'click', input: { locator: '#place' } } },
+      { type: 'tool_call', toolCall: { id: '2', name: 'waitFor', input: { locator: 'text="Order #1010"' } } },
+      { type: 'tool_call', toolCall: { id: '3', name: 'hover', input: { locator: 'text="Order #1002"' } } },
+      completeTurn('4', 'Placed an order'),
+    ];
+    const provider: LlmProvider = {
+      async start() {
+        return turns.shift()!;
+      },
+      async continue(toolResult) {
+        results.push(toolResult.result);
+        return turns.shift()!;
+      },
+    };
+    await runAgentLoop(page, provider, { maxSteps: 3, recorder });
+    assert.doesNotMatch(results[0]!, /first appeared after this flow's own change/);
+    assert.match(results[1]!, /This target names 1010, which first appeared after this flow's own change/);
+    // An order that was listed before the flow wrote anything existed already; its number stays valid.
+    assert.doesNotMatch(results[2]!, /first appeared after this flow's own change/);
+  } finally {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});

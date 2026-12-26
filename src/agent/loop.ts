@@ -15,6 +15,8 @@ import { defaultRedactor, type Redactor } from '../security/redaction.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { pageContent } from './page-content.js';
+import { CreatedNumbers } from './created-numbers.js';
+import { flowOrigins, isSuccessfulStateChange } from './state-change.js';
 import { actionLabel } from './action-labels.js';
 import { buildSystemPrompt } from './system-prompt.js';
 import type { FlowResult, LoopResult, LoopStep } from './loop-types.js';
@@ -194,6 +196,7 @@ async function exploreFlows(
   let flowBurstNetwork: NetworkEntry[] | undefined;
   let flowStartUrl = initialSnapshot.url;
   let flowStartSnapshot = initialSnapshot.snapshot;
+  let flowCreatedNumbers = new CreatedNumbers(flowStartSnapshot);
   // Reset at the start of every flow (below) so tab ids stay predictable ("tab-0" is always the flow's
   // starting page) and a flow never sees a tab left open by a previous, independent flow. Kept behind
   // a stable handle (not a plain local) so attachPopupDetection, wired up before this function was
@@ -381,6 +384,7 @@ async function exploreFlows(
         flowBurstNetwork = undefined;
         flowStartUrl = restartSnapshot.url;
         flowStartSnapshot = restartSnapshot.snapshot;
+        flowCreatedNumbers = new CreatedNumbers(flowStartSnapshot);
         tabRegistryHandle.tabs = new Map([['tab-0', page]]);
         flowActionStartCount = actionCount;
         lastContextResetAt = actionCount;
@@ -522,6 +526,21 @@ async function exploreFlows(
       });
     }
 
+    if (result) {
+      const origins = flowOrigins(flowStartUrl, result.url);
+      const wrote = (options.recorder?.network.slice(networkBeforeStep) ?? []).some((entry) =>
+        isSuccessfulStateChange(entry, origins),
+      );
+      const input = toolCall.input as { locator?: unknown; url?: unknown };
+      const target = [input.locator, input.url].filter((value) => typeof value === 'string').join(' ');
+      const named = flowCreatedNumbers.namedIn(target);
+      if (named.length > 0) {
+        notes.push(
+          `This target names ${named.join(', ')}, which first appeared after this flow's own change, so it most likely identifies the record this flow created. That record gets another number on the next run, where this target would find an old one: reach it by its place in its list (nth=0 or nth=-1) or by text without the number.`,
+        );
+      }
+      flowCreatedNumbers.observe(result.snapshot, wrote);
+    }
     resultText += notes.map((note) => `\n${note}`).join('');
 
     const step: LoopStep = {
