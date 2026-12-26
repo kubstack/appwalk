@@ -1,20 +1,29 @@
 import { stat } from 'node:fs/promises';
-import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright';
+import type { Browser, BrowserContext, BrowserContextOptions, Download, Page } from 'playwright';
 import { toStepResult } from './snapshot.js';
 import { resolveLocator } from './locator.js';
 import type { StepResult } from '../types.js';
 import { assertValidBurstCount } from '../limits.js';
 import { assertValidWebUrl } from '../url.js';
-import { defaultUploadInputPolicy, type UploadInputPolicy } from '../security/upload-inputs.js';
+import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { clearUnusedDialogHandler } from './dialog.js';
 import { clearUnusedRouteHandlers } from './network-simulation.js';
+import { trackInFlight } from './in-flight.js';
+import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
 
 export * from './dialog.js';
 export * from './network-simulation.js';
 
-const CLICK_SETTLE_MS = 500;
+/** How long to let a page answer an action before the page is read: a request, a debounce, a transition. */
+const SETTLE_MS = 500;
 export const ACTION_TIMEOUT_MS = 5000;
 export const NAVIGATION_TIMEOUT_MS = 20000;
+/** How long a clicked download control may take to start the download. Longer than a normal action: exports are
+ * often generated on the server first. A click that fails does not wait for it. */
+const DOWNLOAD_START_TIMEOUT_MS = 20000;
+/** How long a started download may take to finish before it is cancelled and reported as failed. Playwright
+ * exposes no progress, so time is the only bound there is on a stream that never ends. */
+const DOWNLOAD_COMPLETE_TIMEOUT_MS = 60000;
 
 export type ClickButton = 'left' | 'right' | 'middle';
 export type ClickModifier = 'Alt' | 'Control' | 'Meta' | 'Shift';
@@ -63,11 +72,29 @@ async function summarizeIndexedDb(page: Page): Promise<string> {
     const parts: string[] = [];
     for (const info of dbInfos) {
       if (!info.name) continue;
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      // A database that another connection is holding back (a pending upgrade that is blocked) never answers an
+      // open; waiting would stop the whole action. It is reported as unavailable and the rest is listed.
+      const db = await new Promise<IDBDatabase | null>((resolve) => {
         const req = indexedDB.open(info.name!);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+        const giveUp = setTimeout(() => resolve(null), 1500);
+        req.onsuccess = () => {
+          clearTimeout(giveUp);
+          resolve(req.result);
+        };
+        req.onerror = () => {
+          clearTimeout(giveUp);
+          resolve(null);
+        };
+        req.onupgradeneeded = () => req.transaction?.abort();
+        req.onblocked = () => {
+          clearTimeout(giveUp);
+          resolve(null);
+        };
       });
+      if (!db) {
+        parts.push(`${info.name} (unavailable: it is busy or cannot be opened)`);
+        continue;
+      }
       const storeNames = Array.from(db.objectStoreNames);
       if (storeNames.length === 0) {
         parts.push(`${info.name} (no stores)`);
@@ -132,7 +159,16 @@ async function stepResultWithStorage(page: Page): Promise<StepResult> {
 
 export async function navigate(page: Page, url: string): Promise<StepResult> {
   assertValidWebUrl(url, 'navigate URL');
-  await page.goto(url);
+  try {
+    await page.goto(url);
+  } catch (err) {
+    // A response the browser saves as a file never becomes a page, so the page stays where it was.
+    if (!/^page\.goto: Download is starting/.test((err as Error).message)) throw err;
+    throw new Error(
+      `navigate: ${url} starts a file download instead of opening a page, so the page did not change. To check the file, use the download action on the link or button that starts it.`,
+      { cause: err },
+    );
+  }
   return toStepResult(page);
 }
 
@@ -159,7 +195,7 @@ export async function click(
     await page.keyboard.press('Escape');
     await resolveLocator(page, locator).click(options);
   }
-  await page.waitForTimeout(CLICK_SETTLE_MS);
+  await page.waitForTimeout(SETTLE_MS);
   return toStepResult(page);
 }
 
@@ -170,32 +206,52 @@ export async function doubleClick(
   modifiers?: ClickModifier[],
 ): Promise<StepResult> {
   await resolveLocator(page, locator).dblclick({ button, modifiers });
-  await page.waitForTimeout(CLICK_SETTLE_MS);
+  await page.waitForTimeout(SETTLE_MS);
   return toStepResult(page);
 }
 
 export async function fill(page: Page, locator: string, value: string): Promise<StepResult> {
   await resolveLocator(page, locator).fill(value);
+  await page.waitForTimeout(SETTLE_MS);
   return toStepResult(page);
 }
 
 export async function select(page: Page, locator: string, value: string | string[]): Promise<StepResult> {
   await resolveLocator(page, locator).selectOption(value);
+  await page.waitForTimeout(SETTLE_MS);
   return toStepResult(page);
 }
 
+/**
+ * Presses a key on an element. Playwright focuses the element first, but an element a keyboard cannot focus (a `div`
+ * with a click handler, a link without `href`) ignores that, and the key goes to whatever had focus. The result says
+ * so: it is what a keyboard-only user meets on such a control, on any site.
+ */
 export async function pressKey(page: Page, locator: string, key: string): Promise<StepResult> {
-  await resolveLocator(page, locator).press(key);
-  return toStepResult(page);
+  const target = resolveLocator(page, locator);
+  const focusable = await target.evaluate((element) => {
+    (element as HTMLElement).focus();
+    return element.matches(':focus, :focus-within');
+  });
+  await target.press(key);
+  await page.waitForTimeout(SETTLE_MS);
+  const result = await toStepResult(page);
+  if (focusable) return result;
+  return {
+    ...result,
+    snapshot: `${result.snapshot}\n\nKeyboard: ${locator} cannot take keyboard focus, so ${key} did not reach it. A keyboard-only user cannot operate it.`,
+  };
 }
 
 export async function check(page: Page, locator: string): Promise<StepResult> {
   await resolveLocator(page, locator).check();
+  await page.waitForTimeout(SETTLE_MS);
   return toStepResult(page);
 }
 
 export async function uncheck(page: Page, locator: string): Promise<StepResult> {
   await resolveLocator(page, locator).uncheck();
+  await page.waitForTimeout(SETTLE_MS);
   return toStepResult(page);
 }
 
@@ -324,12 +380,13 @@ export async function reopenBrowser(
   }
 }
 
-/** Scrolls a specific element into view, or to the bottom of the page when no locator is given (infinite-scroll pages). */
+/** Scrolls a specific element into view, or one screen further down when no locator is given (infinite-scroll pages). */
 export async function scroll(page: Page, locator?: string): Promise<StepResult> {
   if (locator) {
     await resolveLocator(page, locator).scrollIntoViewIfNeeded();
   } else {
-    await page.mouse.wheel(0, 10000);
+    await page.evaluate(`(${SCROLL_ONE_SCREEN_SOURCE})()`);
+    await page.waitForTimeout(SETTLE_MS);
   }
   return toStepResult(page);
 }
@@ -343,11 +400,51 @@ export async function uploadFile(
   page: Page,
   locator: string,
   filePaths: readonly unknown[],
-  inputPolicy: UploadInputPolicy = defaultUploadInputPolicy,
+  inputPolicy: UploadInputPolicy,
 ): Promise<StepResult> {
-  const approvedPaths = inputPolicy.resolvePaths(filePaths);
-  await resolveLocator(page, locator).setInputFiles(approvedPaths);
+  const approved = inputPolicy.resolve(filePaths);
+  await resolveLocator(page, locator).setInputFiles(approved.map((file) => file.absolutePath));
   return toStepResult(page);
+}
+
+export interface DownloadOptions {
+  /** Longest a click may take to start a download. */
+  startTimeoutMs?: number;
+  /** Longest a started download may take to finish before it is cancelled. */
+  completeTimeoutMs?: number;
+}
+
+function describeDuration(ms: number): string {
+  return ms < 1000 ? `${ms}ms` : `${Math.round(ms / 1000)}s`;
+}
+
+/** Waits for a download to finish and returns its failure (null on success). A download still running at the
+ * deadline is cancelled, so the browser stops receiving it, and reported as timed out. */
+async function waitForDownload(
+  file: Download,
+  timeoutMs: number,
+): Promise<{ failure: string | null } | { timedOut: true }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<{ timedOut: true }>((resolve) => {
+    timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
+  });
+  try {
+    const outcome = await Promise.race([file.failure().then((failure) => ({ failure })), deadline]);
+    if ('timedOut' in outcome) await file.cancel().catch(() => undefined);
+    return outcome;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Size of the file Playwright saved for a finished download; undefined when its path cannot be read. */
+async function savedFileSize(file: Download): Promise<number | undefined> {
+  const savedPath = await file.path().catch(() => null);
+  if (!savedPath) return undefined;
+  return stat(savedPath).then(
+    (stats) => stats.size,
+    () => undefined,
+  );
 }
 
 /** Clicks a download control and waits until Playwright has received the file — then actually
@@ -356,28 +453,40 @@ export async function uploadFile(
  * alone; reading the real saved file's size (and Playwright's own failure reason, if any) is the
  * difference between "a download started" and "a download actually happened". The generated test
  * performs the same event handshake without committing an environment-specific filesystem path. */
-export async function download(page: Page, locator: string): Promise<StepResult> {
-  const downloadPromise = page.waitForEvent('download');
-  await resolveLocator(page, locator).click();
-  const file = await downloadPromise;
+export async function download(page: Page, locator: string, options: DownloadOptions = {}): Promise<StepResult> {
+  const startTimeoutMs = options.startTimeoutMs ?? DOWNLOAD_START_TIMEOUT_MS;
+  const completeTimeoutMs = options.completeTimeoutMs ?? DOWNLOAD_COMPLETE_TIMEOUT_MS;
+  // The wait has to start before the click, or a download that begins immediately is missed. Started apart
+  // from the click, though, nothing handles it if the click throws: it times out later with no one awaiting
+  // it, and Node ends the whole process on that unhandled rejection. Together, the first failure rejects
+  // here and the other side is already handled.
+  const [file] = await Promise.all([
+    page.waitForEvent('download', { timeout: startTimeoutMs }),
+    resolveLocator(page, locator).click(),
+  ]);
   const result = await toStepResult(page);
 
-  const failure = await file.failure();
-  if (failure) {
-    return { ...result, snapshot: `${result.snapshot}\n\nDownload - ${file.suggestedFilename()} FAILED: ${failure}` };
+  const outcome = await waitForDownload(file, completeTimeoutMs);
+  const filename = file.suggestedFilename();
+  // A download that did not finish, or finished empty, is a failed action: counted as a success it would let a
+  // flow that never produced a file pass as the one that exports it, and the generated test (which asserts a
+  // non-empty file) would fail on a flow the exploration had called verified.
+  if ('timedOut' in outcome) {
+    throw new Error(
+      `Download - ${filename} FAILED: did not finish within ${describeDuration(completeTimeoutMs)} and was cancelled`,
+    );
   }
+  if (outcome.failure) throw new Error(`Download - ${filename} FAILED: ${outcome.failure}`);
 
-  let sizeNote = ' (could not verify the saved file)';
-  const savedPath = await file.path().catch(() => null);
-  if (savedPath) {
-    try {
-      const { size } = await stat(savedPath);
-      sizeNote = size > 0 ? ` (${size} bytes)` : ' (0 bytes — an empty file was downloaded)';
-    } catch {
-      // Path reported but unreadable — leave the default "could not verify" note.
-    }
-  }
-  return { ...result, snapshot: `${result.snapshot}\n\nDownload - ${file.suggestedFilename()}${sizeNote}` };
+  const size = await savedFileSize(file);
+  if (size === 0)
+    throw new Error(`Download - ${filename} is empty (0 bytes): the control produced a file with no content`);
+  const sizeNote = size === undefined ? ' (could not verify the saved file)' : ` (${size} bytes)`;
+  return {
+    ...result,
+    snapshot: `${result.snapshot}\n\nDownload - ${filename}${sizeNote}`,
+    ...(size === undefined ? {} : { download: { bytes: size } }),
+  };
 }
 
 /** Cleans every one-shot handler left by an earlier tool action. */
@@ -401,6 +510,23 @@ const BURSTABLE_ACTIONS = new Set(['click', 'pressKey', 'check', 'uncheck']);
 // short is the common, *expected* case where an early repetition navigates away or removes the
 // element — waiting the default 5s per repetition to discover that wastes real time for no benefit.
 const BURST_REPEAT_TIMEOUT_MS = 1000;
+/** How long a burst waits for the answers to what it sent. The request set is read right after, so a server
+ * slower than the click settle would otherwise have its duplicates counted in the next step instead. */
+const BURST_RESPONSE_TIMEOUT_MS = 5000;
+/** No new request for this long counts as idle, so a follow-up request triggered by a response is still caught. */
+const BURST_QUIET_MS = 100;
+
+/** What Playwright's failure to act on the target means, in words: Playwright's own message is a timeout with a call
+ * log, which says nothing about whether the target left, was disabled, or was covered. */
+function explainBurstStop(message: string): string {
+  if (/intercepts pointer events/i.test(message)) return 'another element covered the target';
+  if (/not enabled|disabled/i.test(message)) return 'the target became disabled';
+  if (/not visible|hidden/i.test(message)) return 'the target became hidden';
+  if (/waiting for locator|no element|detached|not attached/i.test(message)) {
+    return 'the target is gone from the page, most likely because an earlier repetition navigated away or removed it';
+  }
+  return message.split('\n')[0] ?? message;
+}
 
 /** Fires one action `count` times back-to-back with no settle wait between repetitions — closer to a
  * real impatient double-click than N separate turns could simulate. Only actions where repeating makes
@@ -422,35 +548,51 @@ export async function burst(
   }
   assertValidBurstCount(count);
   const target = resolveLocator(page, locator);
+  const inFlight = trackInFlight(page.context());
   let completed = 0;
   let stoppedReason: string | null = null;
-  for (let i = 0; i < count; i++) {
-    try {
-      switch (action) {
-        case 'click':
-          await target.click({ timeout: BURST_REPEAT_TIMEOUT_MS });
-          break;
-        case 'pressKey':
-          await target.press(key ?? 'Enter', { timeout: BURST_REPEAT_TIMEOUT_MS });
-          break;
-        case 'check':
-          await target.check({ timeout: BURST_REPEAT_TIMEOUT_MS });
-          break;
-        case 'uncheck':
-          await target.uncheck({ timeout: BURST_REPEAT_TIMEOUT_MS });
-          break;
+  let unanswered: number;
+  try {
+    for (let i = 0; i < count; i++) {
+      try {
+        switch (action) {
+          case 'click':
+            await target.click({ timeout: BURST_REPEAT_TIMEOUT_MS });
+            break;
+          case 'pressKey':
+            await target.press(key ?? 'Enter', { timeout: BURST_REPEAT_TIMEOUT_MS });
+            break;
+          case 'check':
+            await target.check({ timeout: BURST_REPEAT_TIMEOUT_MS });
+            break;
+          case 'uncheck':
+            await target.uncheck({ timeout: BURST_REPEAT_TIMEOUT_MS });
+            break;
+        }
+        completed++;
+      } catch (err) {
+        stoppedReason = explainBurstStop((err as Error).message);
+        break;
       }
-      completed++;
-    } catch (err) {
-      stoppedReason = (err as Error).message.split('\n')[0] ?? (err as Error).message;
-      break;
     }
+    // Stopping part-way is the expected shape of a burst on a control that navigates or removes itself. Not even
+    // one repetition is different: nothing was done, and a result that looks normal would count as the action.
+    if (completed === 0) {
+      throw new Error(`burst: no repetition could be performed: ${stoppedReason}.`);
+    }
+    await page.waitForTimeout(SETTLE_MS);
+    unanswered = await inFlight.waitForIdle(BURST_RESPONSE_TIMEOUT_MS, BURST_QUIET_MS);
+  } finally {
+    inFlight.dispose();
   }
-  await page.waitForTimeout(CLICK_SETTLE_MS);
   const result = await toStepResult(page);
   const summary =
     stoppedReason === null
       ? `Burst: completed all ${completed}/${count} repetitions.`
-      : `Burst: completed ${completed}/${count} repetitions, then stopped — the target became unavailable (${stoppedReason}), most likely because an earlier repetition already navigated away or removed it.`;
-  return { ...result, snapshot: `${result.snapshot}\n\n${summary}` };
+      : `Burst: completed ${completed}/${count} repetitions, then stopped: ${stoppedReason}.`;
+  const unansweredNote =
+    unanswered > 0
+      ? `\n${unanswered} request${unanswered === 1 ? '' : 's'} sent by the burst had not been answered after ${BURST_RESPONSE_TIMEOUT_MS / 1000}s, so the network evidence of this burst is incomplete.`
+      : '';
+  return { ...result, snapshot: `${result.snapshot}\n\n${summary}${unansweredNote}` };
 }

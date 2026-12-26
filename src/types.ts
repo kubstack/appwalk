@@ -28,4 +28,6 @@ export interface StepResult {
   url: string;
   snapshot: string;
   expectation?: ExpectationObservation;
+  /** Set by a download that finished with a file of a known, non-zero size. */
+  download?: { bytes: number };
 }

@@ -9,12 +9,14 @@ test-results/
 
 # Local development artifacts and logs
 dev-check-*.ts
+.appwalk-generated-*/
 *.log
 
 # Local secrets
 .env
 .secrets.json
 .storage-state.json
+.storage-state.*.json
 
 # Operating-system files
 .DS_Store

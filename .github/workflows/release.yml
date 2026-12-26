@@ -18,10 +18,11 @@ jobs:
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
-      # Trusted publishing requires npm >= 11.5.1; the bundled version can lag behind.
-      - run: npm install -g npm@latest
+      # Trusted publishing requires npm >= 11.5.1; the bundled version can lag behind. Pinned, so a release does not
+      # change with whatever "latest" is on the day.
+      - run: npm install -g npm@11.21.3
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      # npm publish runs "prepublishOnly" (build + test) automatically before publishing.
+      # npm publish runs "prepublishOnly" (typecheck, lint, format, build, test) automatically before publishing.
       # Authenticates via OIDC trusted publishing (configured on npmjs.com) — no token needed.
       - run: npm publish --provenance --access public

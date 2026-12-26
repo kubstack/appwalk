@@ -58,3 +58,37 @@ test('runWithConcurrencyLimit clamps a limit larger than the item count without 
   assert.equal(started, 2);
   assert.deepEqual(results, items);
 });
+
+test('runWithConcurrencyLimit never runs two items of the same group at once, and fills the slot with another group', async () => {
+  const items = [
+    { id: 'a1', group: 'a' },
+    { id: 'a2', group: 'a' },
+    { id: 'b1', group: 'b' },
+    { id: 'n1', group: undefined },
+    { id: 'n2', group: undefined },
+  ];
+  const running = new Set<string>();
+  const overlaps: string[] = [];
+  const started: string[] = [];
+  const results = await runWithConcurrencyLimit(
+    items,
+    2,
+    async (item) => {
+      started.push(item.id);
+      for (const other of items) {
+        if (other.group !== undefined && other.group === item.group && running.has(other.id)) overlaps.push(item.id);
+      }
+      running.add(item.id);
+      await new Promise((resolve) => setTimeout(resolve, item.id === 'a1' ? 30 : 5));
+      running.delete(item.id);
+      return item.id;
+    },
+    (item) => item.group,
+  );
+  assert.deepEqual(overlaps, []);
+  assert.deepEqual(results, ['a1', 'a2', 'b1', 'n1', 'n2']);
+  // While a1 runs, the second slot skips a2 and takes the next item from another group.
+  assert.deepEqual(started.slice(0, 2), ['a1', 'b1']);
+  // Items without a group may run together.
+  assert.ok(started.indexOf('n1') < started.indexOf('a2'));
+});

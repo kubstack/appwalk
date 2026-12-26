@@ -33,7 +33,6 @@ import { Redactor } from '../security/redaction.js';
  *
  * Changing any of this should change the rule here, not patch one call site's formatting.
  */
-export { redact } from '../security/redaction.js';
 
 export type LogLevel = 'quiet' | 'normal' | 'verbose' | 'debug';
 export type LogEventLevel = 'info' | 'success' | 'warn' | 'error' | 'debug';
@@ -56,21 +55,14 @@ export interface LogEvent {
   details?: Record<string, unknown>;
 }
 
-// eslint-disable-next-line no-control-regex -- deliberately matches the ESC control char to strip ANSI escape sequences
-const ANSI_ESCAPE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
-const ENCODED_ANSI_ESCAPE = /%1b\[[0-?]*[ -/]*[@-~]/gi;
 const RESET = '\u001b[0m';
 const INDENT_UNIT = '  ';
 
-function stripAnsi(value: string): string {
-  return value.replace(ANSI_ESCAPE, '').replace(ENCODED_ANSI_ESCAPE, '');
-}
-
 function formatDetails(details: Record<string, unknown> | undefined, redactor: Redactor): string {
   if (!details) return '';
-  const rendered = stripAnsi(
-    inspect(redactor.redact(details), { depth: 4, breakLength: 140, compact: true, colors: false }),
-  );
+  // The redactor has already taken the terminal controls out of every string; `inspect` writes any left in a key
+  // as an escape, not as the character.
+  const rendered = inspect(redactor.redact(details), { depth: 4, breakLength: 140, compact: true, colors: false });
   if (!rendered.includes('\n')) return ` ${rendered}`;
   return `\n${rendered
     .split('\n')
@@ -79,7 +71,8 @@ function formatDetails(details: Record<string, unknown> | undefined, redactor: R
 }
 
 export function streamSupportsColor(out: NodeJS.WritableStream): boolean {
-  if (process.env.NO_COLOR !== undefined || process.env.FORCE_COLOR === '0') return false;
+  // no-color.org: the variable counts when it is set to something; an empty one is the same as none.
+  if (process.env.NO_COLOR || process.env.FORCE_COLOR === '0') return false;
   if (process.env.FORCE_COLOR !== undefined) return true;
   return Boolean((out as NodeJS.WritableStream & { isTTY?: boolean }).isTTY);
 }
@@ -121,11 +114,10 @@ export function chip(text: string, enabled: boolean): string {
 /** Formats a duration for end-of-task timing, e.g. "320ms", "4.2s", "1m 05s". */
 export function formatElapsed(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.round(seconds - minutes * 60);
-  return `${minutes}m ${String(remainder).padStart(2, '0')}s`;
+  // Under a minute it is shown with a decimal; 59.96 s would round to "60.0s", so that is a minute already.
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
+  const totalSeconds = Math.round(ms / 1000);
+  return `${Math.floor(totalSeconds / 60)}m ${String(totalSeconds % 60).padStart(2, '0')}s`;
 }
 
 const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
@@ -231,7 +223,7 @@ export class Logger {
     prefix = '',
     includeContext = true,
   ): void {
-    const safeMessage = stripAnsi(this.redactor.text(message));
+    const safeMessage = this.redactor.text(message);
     const combined = includeContext ? { ...this.context, ...details } : (details ?? {});
     const detailsStr = formatDetails(Object.keys(combined).length ? combined : undefined, this.redactor);
     const body = `${prefix}${safeMessage}`;
@@ -302,7 +294,10 @@ export class Logger {
   async task<T>(label: string, fn: () => Promise<T>): Promise<T> {
     if (this.level === 'quiet') return fn();
     const prefix = `${this.indent()}${this.badge()}`;
-    const useSpinner = this.colorEnabled && this.level !== 'debug' && !this.plainTasks;
+    // The spinner redraws its line with a carriage return, which only a terminal understands; forcing colors on a
+    // redirected stream (CI logs) must not fill it with frames.
+    const isTerminal = Boolean((this.out as NodeJS.WritableStream & { isTTY?: boolean }).isTTY);
+    const useSpinner = this.colorEnabled && isTerminal && this.level !== 'debug' && !this.plainTasks;
     const spinner = useSpinner ? new Spinner(this.out, prefix, label) : undefined;
     if (spinner) spinner.start();
     else this.out.write(`${prefix}${label}\n`);

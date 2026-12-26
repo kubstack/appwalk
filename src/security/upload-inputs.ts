@@ -1,19 +1,28 @@
-import { lstatSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+/** Where uploads come from unless `--uploads-dir` / `uploads.dir` says otherwise, relative to the working directory. */
+export const DEFAULT_UPLOAD_INPUT_DIRECTORY = 'agent-inputs/uploads';
 
-/** Project-provided run inputs that the agent may upload to the target application. */
-export const DEFAULT_UPLOAD_INPUT_ROOT = resolve(PACKAGE_ROOT, 'agent-inputs', 'uploads');
-export const DEFAULT_UPLOAD_INPUT_BASE = PACKAGE_ROOT;
 const MAX_UPLOAD_FILES = 10;
+const MAX_LISTED_FILES = 100;
+const MAX_LISTED_DEPTH = 4;
 
-export interface UploadInputPolicyOptions {
-  /** Root containing approved upload inputs. Defaults to `<package>/agent-inputs/uploads`. */
-  root?: string;
-  /** Directory against which the agent-supplied relative paths are resolved. */
-  baseDir?: string;
+/** A file the agent is allowed to upload: `relativePath` is what it passes to `uploadFile` (forward slashes). */
+export interface ApprovedUpload {
+  relativePath: string;
+  absolutePath: string;
+}
+
+export interface UploadInputFile {
+  relativePath: string;
+  sizeBytes: number;
+}
+
+export interface UploadInputListing {
+  files: UploadInputFile[];
+  /** Files beyond the listing cap that exist but are not named. */
+  omitted: number;
 }
 
 function isInside(root: string, candidate: string): boolean {
@@ -21,87 +30,139 @@ function isInside(root: string, candidate: string): boolean {
   return path === '' || (path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 }
 
-function assertNoSymlink(path: string, baseDir: string): void {
-  const relativePath = relative(baseDir, path);
-  let current = baseDir;
-  for (const part of relativePath.split(sep).filter(Boolean)) {
+/**
+ * Validates one upload path as the agent (or a recorded flow) states it: non-empty, relative to the upload
+ * directory, no traversal. Pure and filesystem-free, so code generation can apply the same rule to evidence
+ * it did not just produce. Returns the path with forward slashes.
+ */
+export function assertRelativeUploadPath(value: unknown, label = 'uploadFile'): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(`${label}: each file path must be a non-empty path relative to the upload directory.`);
+  }
+  const path = value.trim();
+  if (path.includes('\0') || isAbsolute(path) || /^[A-Za-z]:/.test(path) || path.split(/[\\/]/).includes('..')) {
+    throw new Error(
+      `${label}: "${path}" must be a relative path inside the upload directory, without traversal or an absolute prefix.`,
+    );
+  }
+  return path.replaceAll('\\', '/');
+}
+
+function assertNoSymlink(path: string, root: string): void {
+  let current = root;
+  for (const part of relative(root, path).split(sep).filter(Boolean)) {
     current = join(current, part);
     if (lstatSync(current).isSymbolicLink()) {
-      throw new Error('uploadFile: symbolic links are not allowed in agent input paths.');
+      throw new Error('uploadFile: symbolic links are not allowed in upload input paths.');
     }
   }
 }
 
+/**
+ * The files an agent may upload into the application under test: whatever the user placed in one
+ * directory. The agent can only name files relative to it, and every path is re-checked at use time
+ * (no traversal, no symlinks, regular files only) so a model cannot reach any other local file.
+ */
 export class UploadInputPolicy {
   readonly root: string;
-  readonly baseDir: string;
+  /** How the directory is named in messages — never the absolute path, which is local detail. */
+  readonly displayName: string;
 
-  constructor(options: UploadInputPolicyOptions = {}) {
-    this.root = resolve(options.root ?? DEFAULT_UPLOAD_INPUT_ROOT);
-    this.baseDir = resolve(options.baseDir ?? DEFAULT_UPLOAD_INPUT_BASE);
+  constructor(root: string, displayName: string = DEFAULT_UPLOAD_INPUT_DIRECTORY) {
+    this.root = resolve(root);
+    this.displayName = displayName;
   }
 
-  resolvePaths(filePaths: readonly unknown[]): string[] {
+  resolve(filePaths: readonly unknown[]): ApprovedUpload[] {
     if (!Array.isArray(filePaths) || filePaths.length === 0) {
-      throw new Error('uploadFile: filePaths must contain at least one approved agent input path.');
+      throw new Error('uploadFile: filePaths must contain at least one file from the upload directory.');
     }
     if (filePaths.length > MAX_UPLOAD_FILES) {
-      throw new Error(`uploadFile: no more than ${MAX_UPLOAD_FILES} agent input files may be uploaded at once.`);
+      throw new Error(`uploadFile: no more than ${MAX_UPLOAD_FILES} files may be uploaded at once.`);
     }
 
     let realRoot: string;
     try {
       realRoot = realpathSync(this.root);
     } catch {
-      throw new Error(`uploadFile: approved upload input directory is missing: ${relative(this.baseDir, this.root)}`);
+      throw new Error(
+        `uploadFile: the upload input directory "${this.displayName}" does not exist. Create it and add files, or point --uploads-dir at one.`,
+      );
     }
 
-    return filePaths.map((filePath, index) => {
-      if (typeof filePath !== 'string' || filePath.trim().length === 0) {
-        throw new Error(`uploadFile: filePaths[${index}] must be a non-empty relative agent input path.`);
-      }
-      const relativePath = filePath.trim();
-      if (relativePath.includes('\0') || isAbsolute(relativePath) || relativePath.split(/[\\/]/).includes('..')) {
-        throw new Error(
-          `uploadFile: filePaths[${index}] must be a relative path without traversal and inside the upload input directory.`,
-        );
-      }
-
-      const candidate = resolve(this.baseDir, relativePath);
+    return filePaths.map((value) => {
+      const relativePath = assertRelativeUploadPath(value);
+      const candidate = resolve(this.root, relativePath);
       if (!isInside(this.root, candidate)) {
-        throw new Error(`uploadFile: filePaths[${index}] must be inside ${relative(this.baseDir, this.root)}.`);
+        throw new Error(`uploadFile: "${relativePath}" must be inside the upload directory.`);
       }
-      try {
-        assertNoSymlink(candidate, this.baseDir);
-      } catch (error) {
-        if (error instanceof Error && error.message.startsWith('uploadFile:')) throw error;
-        throw new Error(`uploadFile: agent input path does not exist: ${relative(this.baseDir, candidate)}`, {
-          cause: error,
-        });
-      }
-
       let realCandidate: string;
       try {
+        assertNoSymlink(candidate, this.root);
         realCandidate = realpathSync(candidate);
-      } catch {
-        throw new Error(`uploadFile: agent input path does not exist: ${relative(this.baseDir, candidate)}`);
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('uploadFile:')) throw error;
+        throw new Error(`uploadFile: "${relativePath}" does not exist in the upload directory.`, { cause: error });
       }
       if (!isInside(realRoot, realCandidate)) {
-        throw new Error(`uploadFile: agent input path resolves outside the upload input directory.`);
+        throw new Error(`uploadFile: "${relativePath}" resolves outside the upload directory.`);
       }
-
-      let stat;
-      try {
-        stat = lstatSync(candidate);
-      } catch {
-        throw new Error(`uploadFile: agent input path does not exist: ${relative(this.baseDir, candidate)}`);
+      if (!lstatSync(candidate).isFile()) {
+        throw new Error(`uploadFile: "${relativePath}" is not a regular file.`);
       }
-      if (!stat.isFile()) {
-        throw new Error(`uploadFile: agent input path is not a regular file: ${relative(this.baseDir, candidate)}`);
-      }
-      return realCandidate;
+      return { relativePath, absolutePath: realCandidate };
     });
+  }
+
+  /** Regular files under the directory, sorted, capped — what the agent is told it can upload. A missing directory is empty. */
+  list(): UploadInputListing {
+    const files: UploadInputFile[] = [];
+    let omitted = 0;
+    const walk = (directory: string, depth: number): void => {
+      let names: string[];
+      try {
+        names = readdirSync(directory).sort();
+      } catch {
+        return;
+      }
+      for (const name of names) {
+        const path = join(directory, name);
+        let stat;
+        try {
+          stat = lstatSync(path);
+        } catch {
+          continue;
+        }
+        if (stat.isSymbolicLink()) continue;
+        if (stat.isDirectory()) {
+          if (depth < MAX_LISTED_DEPTH) walk(path, depth + 1);
+          continue;
+        }
+        if (!stat.isFile()) continue;
+        if (files.length >= MAX_LISTED_FILES) {
+          omitted += 1;
+          continue;
+        }
+        files.push({ relativePath: relative(this.root, path).split(sep).join('/'), sizeBytes: stat.size });
+      }
+    };
+    walk(this.root, 0);
+    return { files, omitted };
   }
 }
 
-export const defaultUploadInputPolicy = new UploadInputPolicy();
+/**
+ * Builds the policy for a run. A relative `directory` is taken from the working directory; an absolute one
+ * (a config-file path already resolved against its file) is shown relative to it, so messages the agent and
+ * the report carry never contain a machine-specific absolute path.
+ */
+export function createUploadInputPolicy(directory?: string, cwd: string = process.cwd()): UploadInputPolicy {
+  const root = resolve(cwd, directory ?? DEFAULT_UPLOAD_INPUT_DIRECTORY);
+  const displayName =
+    directory === undefined
+      ? DEFAULT_UPLOAD_INPUT_DIRECTORY
+      : isAbsolute(directory)
+        ? relative(cwd, root) || '.'
+        : directory;
+  return new UploadInputPolicy(root, displayName);
+}

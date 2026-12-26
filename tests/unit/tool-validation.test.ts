@@ -23,7 +23,7 @@ test('runtime tool validation rejects malformed scalar values before dispatch', 
 test('runtime tool validation enforces action limits and rejects unknown fields', () => {
   assert.throws(
     () => validateToolInput(definition('burst'), { action: 'click', locator: '#submit', count: 2.5 }),
-    /\$\.count must be a integer\./,
+    /\$\.count must be an integer\./,
   );
   assert.throws(
     () => validateToolInput(definition('burst'), { action: 'click', locator: '#submit', count: 21 }),
@@ -46,4 +46,13 @@ test('runtime tool validation accepts valid optional values and nested headers',
     url: 'https://example.test/api/orders',
     headers: { Accept: 'application/json' },
   });
+});
+
+test('runtime tool validation rejects an empty locator before dispatch', () => {
+  assert.throws(() => validateToolInput(definition('click'), { locator: '' }), /\$\.locator/);
+  assert.throws(
+    () =>
+      validateToolInput(definition('verifyExpectation'), { expectationIndex: 1, assertion: 'visible', locator: '' }),
+    /\$\.locator/,
+  );
 });

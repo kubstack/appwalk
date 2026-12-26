@@ -1,13 +1,24 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import test from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { generateSpec, generateSpecBundle } from '../../src/codegen/spec.js';
 import { escapeJsString, serializeJsValue, toLocatorExpression } from '../../src/codegen/locator.js';
-import { writeGeneratedSuite } from '../../src/cli/generated-suite.js';
+import { skippedTestsNotice, writeGeneratedSuite } from '../../src/cli/generated-suite.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
+import { UploadInputPolicy } from '../../src/security/upload-inputs.js';
+import { defaultRedactor } from '../../src/security/redaction.js';
 
 test('generated login helpers are typed and duplicate flow titles are unique', () => {
   const spec = generateSpec(
@@ -17,19 +28,17 @@ test('generated login helpers are typed and duplicate flow titles are unique', (
     ],
     {
       url: 'https://example.test',
-      username: 'tester',
-      password: 'secret',
+      accounts: { default: { username: 'tester', password: 'secret' } },
     },
   );
 
   assert.match(spec, /import \{ loginWithConfiguredCredentials \} from '\.\/auth\.js';/);
-  assert.match(spec, /await loginWithConfiguredCredentials\(page\);/);
+  assert.match(spec, /await loginWithConfiguredCredentials\(page, 'default'\);/);
   assert.doesNotMatch(spec, /tester|secret/);
   assert.doesNotMatch(spec, /findLoginField|loginWithCredentials\(page: Page/);
   const auth = generateSpecBundle([{ title: 'Login', name: 'Login', entries: [] }], {
     url: 'https://example.test',
-    username: 'tester',
-    password: 'secret',
+    accounts: { default: { username: 'tester', password: 'secret' } },
   }).artifacts.find((artifact) => artifact.relativePath === 'auth.ts');
   assert.ok(auth);
   assert.match(
@@ -39,27 +48,28 @@ test('generated login helpers are typed and duplicate flow titles are unique', (
   assert.match(auth.content, /loginWithCredentials\(page: Page, username: string, password: string\): Promise<void>/);
   assert.match(auth.content, /remainsOnLoginRoute/);
   assert.match(auth.content, /Login did not complete/);
-  assert.match(auth.content, /APPWALK_USERNAME/);
-  assert.match(auth.content, /APPWALK_PASSWORD/);
+  assert.match(auth.content, /'APPWALK_' \+ account\.toUpperCase\(\) \+ '_' \+ part/);
+  assert.match(auth.content, /environmentVariable\(account, 'USERNAME'\)/);
+  assert.match(auth.content, /environmentVariable\(account, 'PASSWORD'\)/);
   const credentials = generateSpecBundle([{ title: 'Login', name: 'Login', entries: [] }], {
     url: 'https://example.test',
-    username: 'tester',
-    password: 'secret',
+    accounts: { default: { username: 'tester', password: 'secret' } },
   }).artifacts.find((artifact) => artifact.relativePath === '.secrets.json');
   assert.ok(credentials);
   assert.match(credentials.content, /"username": "tester"/);
   assert.match(credentials.content, /"password": "secret"/);
-  assert.match(spec, /test\('Checkout Order Confirmation - Checkout Order Confirmation for Bluetooth Speaker',/);
-  assert.match(spec, /test\('Checkout Order Confirmation - Checkout Order Confirmation for Webcam',/);
+  // A flow's summary tells what one run did, so it stays in the report; a repeated title is told apart by a number.
+  assert.match(spec, /test\('Checkout Order Confirmation',/);
+  assert.match(spec, /test\('Checkout Order Confirmation \(2\)',/);
+  assert.doesNotMatch(spec, /Bluetooth Speaker|Webcam/);
 });
 
-test('generated response fixtures live in shared artifacts and variants use patches', () => {
+test('only a variant replays captured responses; the discovered flow it derives from runs against the application', () => {
   const baseFixtures = [
     {
       method: 'GET',
       url: 'https://example.test/api/orders/42',
       occurrence: 1,
-      urlPattern: 'https://example.test/api/orders/*',
       status: 200,
       body: { status: 'pending', total: 42 },
     },
@@ -95,12 +105,14 @@ test('generated response fixtures live in shared artifacts and variants use patc
   );
 
   assert.match(bundle.spec, /import \{ installFixtures, loadScenario \} from '\.\/fixtures\.js';/);
-  assert.match(bundle.spec, /loadScenario\('flow-001\.base'\)/);
+  // The discovered flow runs against the real application; only the variant replays responses.
+  assert.doesNotMatch(bundle.spec, /loadScenario\('flow-001\.base'\)/);
+  assert.equal(bundle.spec.match(/installFixtures\(/g)?.length, 1);
   assert.match(bundle.spec, /loadScenario\('flow-001-variant-001'\)/);
   assert.doesNotMatch(bundle.spec, /const fixtures = \[/);
   const fixturesHelper = bundle.artifacts.find((artifact) => artifact.relativePath === 'fixtures.ts');
   assert.ok(fixturesHelper);
-  assert.match(fixturesHelper.content, /exactQueues\.get\(method \+ ' ' \+ route\.request\(\)\.url\(\)\)/);
+  assert.match(fixturesHelper.content, /selectFixture\(sequence\.fixtures, \+\+sequence\.requests\)/);
   assert.doesNotMatch(fixturesHelper.content, /methodQueues/);
 
   const artifactPaths = bundle.artifacts.map((artifact) => artifact.relativePath);
@@ -121,39 +133,16 @@ test('generated credential sidecar is immediately usable and owner-readable only
   try {
     const output = writeGeneratedSuite(directory, [{ name: 'Login', entries: [] }], {
       url: 'https://example.test',
-      username: 'tester',
-      password: 'secret',
+      accounts: { default: { username: 'tester', password: 'secret' } },
     });
 
     assert.ok(output.credentialsPath);
     assert.equal(
       readFileSync(output.credentialsPath, 'utf8'),
-      '{\n  "username": "tester",\n  "password": "secret"\n}\n',
+      '{\n  "accounts": {\n    "default": {\n      "username": "tester",\n      "password": "secret"\n    }\n  }\n}\n',
     );
     assert.equal(statSync(output.credentialsPath).mode & 0o777, 0o600);
     assert.match(readFileSync(join(directory, 'discovered.spec.ts'), 'utf8'), /loginWithConfiguredCredentials/);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('a per-flow storage state sidecar is written owner-readable only, same as the credentials/global storage state files', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'appwalk-generated-suite-'));
-  try {
-    const storageState = JSON.stringify({
-      cookies: [{ name: 'consent', value: 'accepted', domain: 'example.test', path: '/' }],
-      origins: [],
-    });
-    writeGeneratedSuite(
-      directory,
-      [
-        { name: 'First-time visitor', entries: [] },
-        { name: 'Returning after consent', startStorageState: storageState, entries: [] },
-      ],
-      { url: 'https://example.test' },
-    );
-    const sidecarPath = join(directory, '.storage-state.flow-002.json');
-    assert.equal(statSync(sidecarPath).mode & 0o777, 0o600);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -167,15 +156,21 @@ test('generated suites copy supplied storage state beside the spec', () => {
   try {
     const output = writeGeneratedSuite(outputDirectory, [{ name: 'Returning user', entries: [] }], {
       url: 'https://example.test',
-      storageStatePath: sourcePath,
+      accounts: { default: { storageStatePath: sourcePath } },
     });
 
-    assert.ok(output.storageStatePath);
+    assert.equal(output.storageStatePaths.length, 1);
+    const copiedPath = output.storageStatePaths[0]!;
+    assert.equal(copiedPath, join(outputDirectory, '.storage-state.default.json'));
     const spec = readFileSync(join(outputDirectory, 'discovered.spec.ts'), 'utf8');
-    assert.match(spec, /test\.use\(\{ storageState: join\(generatedSuiteDirectory, '\.storage-state\.json'\) \}\);/);
+    assert.match(spec, /test\.describe\('default', \(\) => \{/);
+    assert.match(
+      spec,
+      /test\.use\(\{ storageState: join\(generatedSuiteDirectory, '\.storage-state\.default\.json'\) \}\);/,
+    );
     assert.doesNotMatch(spec, /secret-token/);
-    assert.equal(JSON.parse(readFileSync(output.storageStatePath, 'utf8')).cookies[0].value, 'secret-token');
-    assert.equal(statSync(output.storageStatePath).mode & 0o777, 0o600);
+    assert.equal(JSON.parse(readFileSync(copiedPath, 'utf8')).cookies[0].value, 'secret-token');
+    assert.equal(statSync(copiedPath).mode & 0o777, 0o600);
     assert.equal(output.credentialsPath, undefined);
   } finally {
     rmSync(sourceDirectory, { recursive: true, force: true });
@@ -210,7 +205,6 @@ test('a representative generated suite compiles as TypeScript', () => {
               method: 'GET',
               url: 'https://example.test/api/cart',
               occurrence: 1,
-              urlPattern: 'https://example.test/api/*',
               status: 200,
               body: { items: [] },
             },
@@ -219,8 +213,7 @@ test('a representative generated suite compiles as TypeScript', () => {
       ],
       {
         url: 'https://example.test',
-        username: 'tester',
-        password: 'secret',
+        accounts: { default: { username: 'tester', password: 'secret' } },
       },
     );
     const sourcePaths = [
@@ -534,7 +527,7 @@ test('a flow with a device preset gets its own context with the device spread in
     { url: 'https://example.test' },
   );
 
-  assert.match(spec, /import \{ test, expect, devices \} from 'playwright\/test';/);
+  assert.match(spec, /import \{ test, expect, devices, type BrowserContext \} from 'playwright\/test';/);
   assert.match(spec, /test\('Mobile checkout', async \(\{ browser \}\) => \{/);
   assert.match(spec, /const flowContext = await browser\.newContext\(\{ \.\.\.devices\['iPhone 17'\] \}\);/);
   assert.match(spec, /browser\.newContext\(\{ \.\.\.devices\['iPhone 17'\], storageState \}\)/);
@@ -543,59 +536,27 @@ test('a flow with a device preset gets its own context with the device spread in
   assert.match(spec, /await flowContext\.close\(\);/);
 });
 
-test('an empty captured storage state is not inlined or written as a sidecar', () => {
-  const storageState = JSON.stringify({ cookies: [], origins: [] });
+test('every flow starts from the same setup: later flows get no state of their own, no sidecar, and the same login', () => {
   const bundle = generateSpecBundle(
     [
-      {
-        name: 'Mobile returning user',
-        devicePreset: 'iPhone 17',
-        startUrl: 'https://example.test/account',
-        startStorageState: storageState,
-        entries: [],
-      },
+      { name: 'Browse catalog', entries: [] },
+      { name: 'Update profile', startUrl: 'https://example.test/account', entries: [] },
     ],
-    { url: 'https://example.test' },
+    { url: 'https://example.test', accounts: { default: { username: 'tester', password: 'secret' } } },
   );
   const spec = bundle.spec;
 
-  assert.match(spec, /const flowContext = await browser\.newContext\(\{ \.\.\.devices\['iPhone 17'\] \}\);/);
-  assert.doesNotMatch(spec, /loadStorageState/);
-  assert.doesNotMatch(spec, /"cookies"|"origins"/);
-  assert.doesNotMatch(spec, /storageState:/);
+  // Both tests log in the same way on the plain ambient page; nothing is preloaded for the second.
+  assert.match(spec, /test\('Browse catalog', async \(\{ page \}\) => \{/);
+  assert.match(spec, /test\('Update profile', async \(\{ page \}\) => \{/);
+  assert.equal(spec.match(/await loginWithConfiguredCredentials\(page, 'default'\);/g)?.length, 2);
+  assert.doesNotMatch(spec, /browser\.newContext|storageState|flowContext/);
   assert.match(spec, /await page\.goto\('https:\/\/example\.test\/account'\);/);
-  assert.equal(
-    bundle.artifacts.some((artifact) => artifact.relativePath.startsWith('.storage-state.flow-')),
-    false,
-  );
-});
-
-test('a flow with a meaningful captured storage state gets its own context preloaded from a sidecar file', () => {
-  const storageState = JSON.stringify({
-    cookies: [{ name: 'consent', value: 'accepted', domain: 'example.test', path: '/' }],
-    origins: [],
-  });
-  const bundle = generateSpecBundle(
-    [
-      { name: 'First-time visitor', entries: [] },
-      { name: 'Returning after consent', startStorageState: storageState, entries: [] },
-    ],
-    { url: 'https://example.test' },
-  );
-  const spec = bundle.spec;
-
-  assert.match(spec, /import \{ dirname, join \} from 'node:path';/);
-  assert.match(
-    spec,
-    /const flowContext = await browser\.newContext\(\{ storageState: join\(generatedSuiteDirectory, '\.storage-state\.flow-002\.json'\) \}\);/,
-  );
-  // The other, storageState-less flow must stay on the plain ambient `page` fixture.
-  assert.match(spec, /test\('First-time visitor', async \(\{ page \}\) => \{/);
-
-  const artifact = bundle.artifacts.find((a) => a.relativePath === '.storage-state.flow-002.json');
-  assert.ok(artifact, 'expected a per-flow storage state sidecar file');
-  assert.match(artifact.content, /"consent"/);
-  assert.match(artifact.content, /"accepted"/);
+  assert.deepEqual(bundle.artifacts.map((artifact) => artifact.relativePath).sort(), [
+    '.secrets.json',
+    'auth.ts',
+    'consent.ts',
+  ]);
 });
 
 test('a flow without a device preset still uses the plain ambient page fixture', () => {
@@ -621,13 +582,12 @@ test('every generated suite dismisses a consent banner right after navigating, w
 test('consent is dismissed before login, since a banner can cover the login form itself', () => {
   const spec = generateSpec([{ name: 'Returning customer', entries: [] }], {
     url: 'https://example.test',
-    username: 'tester',
-    password: 'secret',
+    accounts: { default: { username: 'tester', password: 'secret' } },
   });
 
   const gotoIndex = spec.indexOf(`await page.goto('https://example.test');`);
   const dismissIndex = spec.indexOf('await dismissConsentBanner(page);');
-  const loginIndex = spec.indexOf('await loginWithConfiguredCredentials(page);');
+  const loginIndex = spec.indexOf(`await loginWithConfiguredCredentials(page, 'default');`);
   assert.ok(gotoIndex > -1 && dismissIndex > -1 && loginIndex > -1);
   assert.ok(gotoIndex < dismissIndex && dismissIndex < loginIndex);
 });
@@ -682,4 +642,635 @@ test('the URL confirmation fallback ignores the query string, so a search timest
   );
   assert.ok(pattern.test('https://example.test/search/results/'));
   assert.ok(!pattern.test('https://example.test/search/departures/'), 'a different page must not match');
+});
+
+// A record created by the flow gets a new number on every run; the fallback assertions must not pin the one seen now.
+function finalPage(url: string, snapshot: string): EvidenceEntry {
+  return {
+    index: 0,
+    flowIndex: 0,
+    timestamp: '2026-01-01T00:00:00.000Z',
+    toolCall: { name: 'click', input: { locator: '#cancel' } },
+    result: { url, snapshot },
+    network: [],
+    console: [],
+  } as unknown as EvidenceEntry;
+}
+
+test('the heading confirmation fallback accepts another number in the same heading', () => {
+  const spec = generateSpec(
+    [
+      {
+        name: 'Cancel order',
+        entries: [finalPage('https://example.test/orders', '- heading "Order #1008" [level=1]')],
+      },
+    ],
+    { url: 'https://example.test' },
+  );
+  const match = spec.match(/getByRole\('heading', \{ name: new RegExp\('([^']+)'\) \}\)/);
+  assert.ok(match, spec);
+  const pattern = new RegExp(JSON.parse(`"${match[1]}"`));
+  assert.ok(pattern.test('Order #1009'));
+  assert.ok(!pattern.test('Order #1009 details'), 'the whole name is matched, as with exact: true');
+  assert.ok(!pattern.test('Invoice #1009'));
+});
+
+test('the URL confirmation fallback accepts another record number in the path, but keeps the origin', () => {
+  const spec = generateSpec(
+    [{ name: 'Cancel order', entries: [finalPage('http://localhost:4173/orders/1008', 'no heading here')] }],
+    { url: 'http://localhost:4173' },
+  );
+  const match = spec.match(/toHaveURL\(new RegExp\('([^']+)'\)\)/);
+  assert.ok(match, spec);
+  const pattern = new RegExp(JSON.parse(`"${match[1]}"`));
+  assert.ok(pattern.test('http://localhost:4173/orders/1009'));
+  assert.ok(!pattern.test('http://localhost:4174/orders/1009'), 'the port is part of the origin');
+  assert.ok(!pattern.test('http://localhost:4173/invoices/1009'));
+});
+
+function uploadFlow(filePaths: string[], error?: string) {
+  return {
+    name: 'Upload avatar',
+    title: 'Upload avatar',
+    entries: [
+      {
+        index: 0,
+        flowIndex: 0,
+        timestamp: '2026-01-01T00:00:00.000Z',
+        toolCall: { name: 'uploadFile', input: { locator: 'input[type="file"]', filePaths } },
+        ...(error ? { error } : {}),
+        network: [],
+        console: [],
+      },
+    ] as EvidenceEntry[],
+  };
+}
+
+function withUploadInputs(run: (uploadsDirectory: string) => void): void {
+  const directory = mkdtempSync(join(tmpdir(), 'appwalk-codegen-uploads-'));
+  const uploads = join(directory, 'uploads');
+  mkdirSync(join(uploads, 'images'), { recursive: true });
+  writeFileSync(join(uploads, 'images', 'avatar.png'), 'png-bytes');
+  try {
+    run(uploads);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test('an uploadFile step is generated against a copy of the file beside the spec, not the working directory', () => {
+  withUploadInputs((uploads) => {
+    const bundle = generateSpecBundle([uploadFlow(['images/avatar.png'])], {
+      url: 'https://example.test',
+      uploadInputs: new UploadInputPolicy(uploads),
+    });
+
+    assert.match(bundle.spec, /setInputFiles\(\[join\(generatedSuiteDirectory, 'uploads', 'images\/avatar\.png'\)\]\)/);
+    assert.match(bundle.spec, /import \{ dirname, join \} from 'node:path';/);
+    assert.match(bundle.spec, /const generatedSuiteDirectory = dirname\(fileURLToPath\(import\.meta\.url\)\);/);
+    assert.deepEqual(
+      bundle.fileCopies.map((copy) => copy.relativePath),
+      ['uploads/images/avatar.png'],
+    );
+    assert.equal(bundle.fileCopies[0]!.sourcePath, realpathSync(join(uploads, 'images', 'avatar.png')));
+    assert.doesNotMatch(bundle.spec, /agent-inputs/);
+  });
+});
+
+test('only successful uploads are copied, once, and a suite without uploads has no copies or suite-directory import', () => {
+  withUploadInputs((uploads) => {
+    const uploadInputs = new UploadInputPolicy(uploads);
+    const bundle = generateSpecBundle(
+      [uploadFlow(['images/avatar.png']), uploadFlow(['images/avatar.png']), uploadFlow(['missing.png'], 'failed')],
+      { url: 'https://example.test', uploadInputs },
+    );
+    assert.equal(bundle.fileCopies.length, 1);
+
+    const plain = generateSpecBundle([{ name: 'Plain', entries: [] }], { url: 'https://example.test', uploadInputs });
+    assert.deepEqual(plain.fileCopies, []);
+    assert.doesNotMatch(plain.spec, /generatedSuiteDirectory/);
+  });
+});
+
+test('refuses to generate an upload it cannot find, rather than emitting a test that fails later', () => {
+  withUploadInputs((uploads) => {
+    assert.throws(
+      () =>
+        generateSpecBundle([uploadFlow(['gone.png'])], {
+          url: 'https://example.test',
+          uploadInputs: new UploadInputPolicy(uploads),
+        }),
+      /"gone\.png" does not exist/,
+    );
+    assert.throws(
+      () => generateSpecBundle([uploadFlow(['images/avatar.png'])], { url: 'https://example.test' }),
+      /no upload input directory was provided\. Pass --uploads-dir/,
+    );
+  });
+});
+
+test('recorded upload paths are validated at generation time, not trusted from evidence', () => {
+  withUploadInputs((uploads) => {
+    const uploadInputs = new UploadInputPolicy(uploads);
+    for (const path of ['../secret.txt', '/etc/passwd']) {
+      assert.throws(
+        () => generateSpecBundle([uploadFlow([path])], { url: 'https://example.test', uploadInputs }),
+        /Cannot generate uploadFile/,
+        path,
+      );
+    }
+  });
+});
+
+test('writeGeneratedSuite copies the uploaded files and the suite with uploads compiles as TypeScript', () => {
+  withUploadInputs((uploads) => {
+    const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-compile-'));
+    try {
+      const output = writeGeneratedSuite(directory, [uploadFlow(['images/avatar.png'])], {
+        url: 'https://example.test',
+        uploadInputs: new UploadInputPolicy(uploads),
+      });
+
+      assert.equal(readFileSync(join(directory, 'uploads', 'images', 'avatar.png'), 'utf8'), 'png-bytes');
+      const program = ts.createProgram([output.specPath, join(directory, 'consent.ts')], {
+        target: ts.ScriptTarget.ES2023,
+        module: ts.ModuleKind.NodeNext,
+        moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: ['node'],
+      });
+      const errors = ts
+        .getPreEmitDiagnostics(program)
+        .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
+      assert.equal(
+        errors.length,
+        0,
+        ts.formatDiagnostics(errors, {
+          getCanonicalFileName: (f) => f,
+          getCurrentDirectory: () => process.cwd(),
+          getNewLine: () => '\n',
+        }),
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+// A stored session and credentials can both be supplied (CLI flag plus config, or `generate -e -p` over a
+// session-based discovery). The live run uses the session and never logs in; the generated suite must make
+// the same choice everywhere, or it calls a login helper it never wrote.
+test('a stored session wins over credentials: the suite neither calls nor ships a login helper', () => {
+  const flows = [{ name: 'Checkout', entries: [] }];
+  const login = /loginWithConfiguredCredentials/;
+
+  const credentialsOnly = generateSpecBundle(flows, {
+    url: 'https://example.test',
+    accounts: { default: { username: 'tester', password: 'secret' } },
+  });
+  assert.match(credentialsOnly.spec, login);
+  assert.deepEqual(credentialsOnly.artifacts.map((artifact) => artifact.relativePath).sort(), [
+    '.secrets.json',
+    'auth.ts',
+    'consent.ts',
+  ]);
+
+  const sessionOnly = generateSpecBundle(flows, {
+    url: 'https://example.test',
+    accounts: { default: { storageStatePath: './session.json' } },
+  });
+  assert.doesNotMatch(sessionOnly.spec, login);
+
+  const both = generateSpecBundle(flows, {
+    url: 'https://example.test',
+    accounts: { default: { username: 'tester', password: 'secret', storageStatePath: './session.json' } },
+  });
+  assert.doesNotMatch(both.spec, login, 'the call must not survive without its import');
+  assert.match(both.spec, /test\.use\(\{ storageState: '\.\/session\.json' \}\);/);
+  assert.deepEqual(
+    both.artifacts.map((artifact) => artifact.relativePath),
+    ['consent.ts'],
+    'credentials the suite does not use must not be written to disk',
+  );
+});
+
+test('a suite generated from both a session and credentials compiles and carries no credentials', () => {
+  const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-compile-'));
+  const sourceDirectory = mkdtempSync(join(tmpdir(), 'appwalk-session-'));
+  try {
+    const sessionPath = join(sourceDirectory, 'session.json');
+    writeFileSync(sessionPath, JSON.stringify({ cookies: [], origins: [] }));
+    const output = writeGeneratedSuite(directory, [{ name: 'Checkout', title: 'Checkout', entries: [] }], {
+      url: 'https://example.test',
+      accounts: { default: { username: 'tester', password: 'secret', storageStatePath: sessionPath } },
+    });
+
+    assert.equal(existsSync(join(directory, 'auth.ts')), false);
+    assert.equal(existsSync(join(directory, '.secrets.json')), false);
+    assert.equal(output.credentialsPath, undefined);
+    const program = ts.createProgram([output.specPath, join(directory, 'consent.ts')], {
+      target: ts.ScriptTarget.ES2023,
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      types: ['node'],
+    });
+    const errors = ts
+      .getPreEmitDiagnostics(program)
+      .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
+    assert.equal(
+      errors.length,
+      0,
+      ts.formatDiagnostics(errors, {
+        getCanonicalFileName: (f) => f,
+        getCurrentDirectory: () => process.cwd(),
+        getNewLine: () => '\n',
+      }),
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+    rmSync(sourceDirectory, { recursive: true, force: true });
+  }
+});
+
+test('a test that opens its own browser contexts tracks them and closes them in a finally block', () => {
+  const entries = (...names: string[]) =>
+    names.map((name) => ({
+      index: 0,
+      flowIndex: 0,
+      timestamp: '2026-01-01T00:00:00.000Z',
+      toolCall: { name, input: {} },
+      network: [],
+      console: [],
+    })) as EvidenceEntry[];
+  const spec = generateSpec(
+    [
+      { name: 'Opens a tab', entries: entries('openInNewTab') },
+      { name: 'Plain', entries: entries() },
+    ],
+    { url: 'https://example.test' },
+  );
+
+  assert.match(spec, /import \{ test, expect, type BrowserContext \} from 'playwright\/test';/);
+  assert.match(spec, /const ownedContexts: BrowserContext\[\] = \[\];/);
+  assert.match(spec, /ownedContexts\.push\(newContext\);/);
+  assert.match(spec, /\} finally \{\s*await Promise\.all\(ownedContexts\.map\(\(context\) => context\.close\(\)\)\);/);
+  // A suite whose tests open no contexts needs none of it.
+  const plain = generateSpec([{ name: 'Plain', entries: [] }], { url: 'https://example.test' });
+  assert.doesNotMatch(plain, /ownedContexts|BrowserContext/);
+});
+
+test('a generated download starts waiting for the event together with the click, so a failed click leaves nothing dangling', () => {
+  const spec = generateSpec(
+    [
+      {
+        name: 'Exports a report',
+        entries: [
+          {
+            index: 0,
+            flowIndex: 0,
+            timestamp: '2026-01-01T00:00:00.000Z',
+            toolCall: { name: 'download', input: { locator: '#export' } },
+            network: [],
+            console: [],
+          },
+        ] as EvidenceEntry[],
+      },
+    ],
+    { url: 'https://example.test' },
+  );
+
+  assert.match(spec, /const \[download\] = await Promise\.all\(\[page\.waitForEvent\('download'\), .*\.click\(\)\]\);/);
+  assert.doesNotMatch(spec, /downloadPromise/);
+});
+
+function stepEntry(
+  index: number,
+  toolCall: { name: string; input: Record<string, unknown> },
+  result?: object,
+): EvidenceEntry {
+  return {
+    index,
+    flowIndex: 0,
+    timestamp: '2026-01-01T00:00:00.000Z',
+    toolCall,
+    ...(result ? { result } : {}),
+    network: [],
+    console: [],
+  } as EvidenceEntry;
+}
+
+const ACCOUNT = { username: 'qa.tester@example.com', password: 's3cretpass-9X' };
+
+function accountFlow() {
+  return {
+    name: 'Note with account name',
+    title: 'Note with account name',
+    entries: [
+      stepEntry(0, { name: 'fill', input: { locator: 'role=textbox[name="Note"]', value: '{{credential:username}}' } }),
+      stepEntry(1, { name: 'click', input: { locator: 'role=button[name="Go"]' } }),
+      stepEntry(
+        2,
+        {
+          name: 'verifyExpectation',
+          input: {
+            expectationIndex: 1,
+            assertion: 'containsText',
+            locator: '#echo',
+            value: 'Note: {{credential:username}}',
+          },
+        },
+        {
+          url: 'https://example.test/done',
+          snapshot: '- heading "Thank you"',
+          expectation: {
+            expectationIndex: 1,
+            status: 'met',
+            assertion: 'containsText',
+            locator: '#echo',
+            value: 'Note: {{credential:username}}',
+            detail: 'ok',
+          },
+        },
+      ),
+    ],
+  };
+}
+
+test('a step that used the login account is generated as a reference to it, not as its value', () => {
+  const bundle = generateSpecBundle([accountFlow()], { url: 'https://example.test', accounts: { default: ACCOUNT } });
+
+  assert.match(bundle.spec, /\.fill\(credentials\('default'\)\.username\);/);
+  assert.match(bundle.spec, /toContainText\('Note: ' \+ credentials\('default'\)\.username\);/);
+  assert.match(bundle.spec, /import \{ credentials, loginWithConfiguredCredentials \} from '\.\/auth\.js';/);
+  assert.doesNotMatch(bundle.spec, /\{\{credential|qa\.tester|s3cretpass/);
+  assert.deepEqual(bundle.artifacts.map((artifact) => artifact.relativePath).sort(), [
+    '.secrets.json',
+    'auth.ts',
+    'consent.ts',
+  ]);
+  assert.deepEqual(bundle.fixmeTests, []);
+});
+
+test('the credentials file is shipped for references even when the suite does not log in with it', () => {
+  const bundle = generateSpecBundle([accountFlow()], {
+    url: 'https://example.test',
+    accounts: { default: { ...ACCOUNT, storageStatePath: './session.json' } },
+  });
+
+  assert.match(bundle.spec, /import \{ credentials \} from '\.\/auth\.js';/);
+  assert.doesNotMatch(bundle.spec, /loginWithConfiguredCredentials/, 'the session is used, so there is no login call');
+  assert.ok(bundle.artifacts.some((artifact) => artifact.relativePath === '.secrets.json'));
+  assert.ok(bundle.artifacts.some((artifact) => artifact.relativePath === 'auth.ts'));
+});
+
+test('a reference with no credentials to resolve it is an error that says what to pass', () => {
+  assert.throws(
+    () => generateSpecBundle([accountFlow()], { url: 'https://example.test' }),
+    /refers to the login credentials.*account "default".*none were provided/s,
+  );
+  assert.throws(
+    () =>
+      generateSpecBundle([accountFlow()], {
+        url: 'https://example.test',
+        accounts: { default: { username: 'qa.tester@example.com' } },
+      }),
+    /none were provided for it/,
+  );
+});
+
+test('a URL check against the account is generated as a string check, not as a regular expression', () => {
+  const bundle = generateSpecBundle(
+    [
+      {
+        name: 'Profile',
+        entries: [
+          stepEntry(
+            0,
+            {
+              name: 'verifyExpectation',
+              input: { expectationIndex: 1, assertion: 'urlContains', value: '/users/{{credential:username}}' },
+            },
+            {
+              url: 'https://example.test/users/x',
+              snapshot: '-',
+              expectation: {
+                expectationIndex: 1,
+                status: 'met',
+                assertion: 'urlContains',
+                value: '/users/{{credential:username}}',
+                detail: 'ok',
+              },
+            },
+          ),
+        ],
+      },
+    ],
+    { url: 'https://example.test', accounts: { default: ACCOUNT } },
+  );
+
+  assert.match(
+    bundle.spec,
+    /await expect\.poll\(\(\) => page\.url\(\)\)\.toContain\('\/users\/' \+ credentials\('default'\)\.username\);/,
+  );
+  const referenceLine = bundle.spec.split('\n').find((line) => line.includes("credentials('default')"))!;
+  assert.doesNotMatch(
+    referenceLine,
+    /RegExp/,
+    'the check that uses the credential is not built as a regular expression',
+  );
+});
+
+// A value Appwalk had to blank and cannot reference (it is not the login account) cannot be reproduced.
+// The flow stays in the suite, visibly skipped with the reason, instead of being dropped or emitted as a test
+// that types the placeholder.
+test('a flow that used a value Appwalk had to redact is kept as a skipped test with the reason', () => {
+  const bundle = generateSpecBundle(
+    [
+      {
+        name: 'Sign up',
+        title: 'Sign up',
+        entries: [
+          stepEntry(0, { name: 'fill', input: { locator: 'role=textbox[name="Password"]', value: '[REDACTED]' } }),
+        ],
+      },
+      { name: 'Browse', title: 'Browse', entries: [stepEntry(0, { name: 'click', input: { locator: '#go' } })] },
+    ],
+    { url: 'https://example.test' },
+  );
+
+  assert.match(bundle.spec, /test\.fixme\('Sign up', async/);
+  assert.match(bundle.spec, /test\('Browse', async/);
+  assert.match(bundle.spec, /Appwalk could not keep a value this flow used/);
+  assert.deepEqual(bundle.fixmeTests, ['Sign up']);
+});
+
+// A URL keeps its placeholder percent-encoded (`%5BREDACTED%5D`), as the redactor writes it into an address.
+test('a flow that opened an address whose secret was redacted is kept as a skipped test', () => {
+  const redacted = defaultRedactor.redact(
+    stepEntry(0, { name: 'navigate', input: { url: 'https://example.test/reset?token=abc&page=2' } }),
+    { preserveToolInputs: true },
+  ) as ReturnType<typeof stepEntry>;
+  assert.match(JSON.stringify(redacted), /token=%5BREDACTED%5D&page=2/);
+
+  const bundle = generateSpecBundle([{ name: 'Reset', title: 'Reset', entries: [redacted] }], {
+    url: 'https://example.test',
+  });
+
+  assert.match(bundle.spec, /test\.fixme\('Reset', async/);
+  assert.deepEqual(bundle.fixmeTests, ['Reset']);
+});
+
+test('a suite with references and a skipped flow compiles as TypeScript', () => {
+  const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-compile-'));
+  try {
+    const output = writeGeneratedSuite(
+      directory,
+      [
+        accountFlow(),
+        {
+          name: 'Sign up',
+          title: 'Sign up',
+          entries: [
+            stepEntry(0, { name: 'fill', input: { locator: 'role=textbox[name="Password"]', value: '[REDACTED]' } }),
+          ],
+        },
+      ],
+      { url: 'https://example.test', accounts: { default: ACCOUNT } },
+    );
+    const program = ts.createProgram([output.specPath, join(directory, 'auth.ts'), join(directory, 'consent.ts')], {
+      target: ts.ScriptTarget.ES2023,
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      types: ['node'],
+    });
+    const errors = ts
+      .getPreEmitDiagnostics(program)
+      .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
+    assert.equal(
+      errors.length,
+      0,
+      ts.formatDiagnostics(errors, {
+        getCanonicalFileName: (f) => f,
+        getCurrentDirectory: () => process.cwd(),
+        getNewLine: () => '\n',
+      }),
+    );
+    assert.deepEqual(output.fixmeTests, ['Sign up']);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('the user is told which tests were generated skipped, and nothing when none were', () => {
+  assert.equal(skippedTestsNotice([]), undefined);
+  assert.match(
+    skippedTestsNotice(['Sign up'])!,
+    /1 test was generated as test\.fixme because it uses a value Appwalk had to redact.*"Sign up"/,
+  );
+  assert.match(skippedTestsNotice(['A', 'B'])!, /2 tests were generated as test\.fixme because they use/);
+});
+
+// A purchase test that answered its own POST from a file would pass while the server takes no orders at all.
+test('a discovered flow with captured responses and no variant runs against the application, not against them', () => {
+  const bundle = generateSpecBundle(
+    [
+      {
+        fixtureBaseId: 'base-1',
+        name: 'Place order',
+        entries: [],
+        responseFixtures: [
+          { method: 'POST', url: 'https://example.test/api/orders', occurrence: 1, status: 201, body: { id: 7 } },
+          { method: 'GET', url: 'https://example.test/api/orders', occurrence: 1, status: 200, body: { orders: [] } },
+        ],
+      },
+    ],
+    { url: 'https://example.test' },
+  );
+  assert.doesNotMatch(bundle.spec, /installFixtures|loadScenario|fixtures\.js/);
+  assert.deepEqual(
+    bundle.artifacts.map((artifact) => artifact.relativePath).filter((path) => path.startsWith('fixtures')),
+    [],
+  );
+});
+
+/** The pattern of the generated confirmation check, as the test runner will build it. */
+function confirmationRegExp(spec: string): RegExp | undefined {
+  const match = spec.match(/toContainText\(new RegExp\('((?:[^'\\]|\\.)*)'\)\)/);
+  return match ? new RegExp(new Function(`return '${match[1]}';`)() as string) : undefined;
+}
+
+// A heading such as "Your account" is on the page before the save as well as after it; a check on it passes when the
+// save fails. The confirmation that made the flow verified is the one to check.
+test('a flow that ended on a new confirmation is checked on that confirmation, with any number in it left open', () => {
+  const tree = (lines: string[]) =>
+    `Accessibility tree:\n${lines.join('\n')}\n\nInteractive elements:\n- button "Save"`;
+  const spec = generateSpec(
+    [
+      {
+        name: 'Save profile',
+        entries: [
+          stepEntry(
+            0,
+            { name: 'click', input: { locator: 'a[href="/account"]' } },
+            {
+              url: 'https://example.test/account',
+              snapshot: tree(['- heading "Your account" [level=1]', '- button "Save"']),
+            },
+          ),
+          stepEntry(
+            1,
+            { name: 'click', input: { locator: 'text="Save"' } },
+            {
+              url: 'https://example.test/account',
+              snapshot: tree([
+                '- heading "Your account" [level=1]',
+                '- status: "Order #1043 saved successfully: total €9.70"',
+              ]),
+            },
+          ),
+        ],
+      },
+    ],
+    { url: 'https://example.test' },
+  );
+  assert.doesNotMatch(spec, /getByRole\('heading', \{ name: 'Your account'/);
+  const pattern = confirmationRegExp(spec);
+  assert.ok(pattern, spec);
+  assert.ok(pattern.test('Order #1043 saved successfully: total €9.70'));
+  assert.ok(pattern.test('Order #77 saved successfully: total €12.05'), 'another order number and total still match');
+  assert.ok(!pattern.test('Order #77 was not saved'), 'other text does not');
+});
+
+test('a success line the flow started on is no confirmation; the heading check stays', () => {
+  const welcome = 'Accessibility tree:\n- heading "Welcome back, Dana" [level=1]\n- link "Orders"';
+  const spec = generateSpec(
+    [
+      {
+        name: 'Browse',
+        entries: [
+          stepEntry(
+            0,
+            { name: 'click', input: { locator: '#a' } },
+            { url: 'https://example.test/', snapshot: welcome },
+          ),
+          stepEntry(
+            1,
+            { name: 'click', input: { locator: '#b' } },
+            { url: 'https://example.test/', snapshot: welcome },
+          ),
+        ],
+      },
+    ],
+    { url: 'https://example.test' },
+  );
+  assert.equal(confirmationRegExp(spec), undefined);
+  assert.match(spec, /getByRole\('heading', \{ name: 'Welcome back, Dana', exact: true \}\)/);
 });

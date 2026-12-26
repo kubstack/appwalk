@@ -10,6 +10,7 @@ import {
   optionalInteger,
   optionalStatus,
   optionalString,
+  optionalText,
   recordAt,
   requiredInteger,
   requiredString,
@@ -45,7 +46,8 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
   enumValue(object, 'status', path, new Set(['met', 'violated', 'unknown']), issues, true);
   enumValue(object, 'assertion', path, EXPECTATION_ASSERTIONS, issues, true);
   optionalString(object, 'locator', path, issues);
-  optionalString(object, 'value', path, issues);
+  // An empty value is a real expectation: a cleared field.
+  optionalText(object, 'value', path, issues);
   optionalInteger(object, 'expectedCount', path, issues, 0);
   requiredString(object, 'detail', path, issues);
 }
@@ -53,20 +55,34 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
 function validateStepResult(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
   const object = recordAt(value, path, issues);
   if (!object) return;
-  knownKeys(object, new Set(['url', 'snapshot', 'expectation']), path, issues);
+  knownKeys(object, new Set(['url', 'snapshot', 'expectation', 'download']), path, issues);
   requiredString(object, 'url', path, issues);
   requiredString(object, 'snapshot', path, issues);
   if (has(object, 'expectation')) validateExpectation(object.expectation, `${path}.expectation`, issues);
+  if (has(object, 'download')) {
+    const download = recordAt(object.download, `${path}.download`, issues);
+    if (download) {
+      knownKeys(download, new Set(['bytes']), `${path}.download`, issues);
+      requiredInteger(download, 'bytes', `${path}.download`, issues, 1);
+    }
+  }
 }
 
 function validateNetworkEntry(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
   const object = recordAt(value, path, issues);
   if (!object) return;
-  knownKeys(object, new Set(['method', 'url', 'status', 'body', 'bodyReadTimedOut']), path, issues);
+  knownKeys(
+    object,
+    new Set(['method', 'url', 'status', 'body', 'bodyReadTimedOut', 'simulated', 'fromScript']),
+    path,
+    issues,
+  );
   requiredString(object, 'method', path, issues);
   requiredString(object, 'url', path, issues);
   optionalStatus(object, 'status', path, issues);
   optionalBoolean(object, 'bodyReadTimedOut', path, issues);
+  optionalBoolean(object, 'simulated', path, issues);
+  optionalBoolean(object, 'fromScript', path, issues);
   if (has(object, 'body')) validateJsonValue(object.body, `${path}.body`, issues);
 }
 
@@ -75,7 +91,7 @@ function validateRuntimeError(value: unknown, path: string, issues: ArtifactVali
   if (!object) return;
   knownKeys(
     object,
-    new Set(['kind', 'message', 'method', 'url', 'status', 'safetyRelated', 'lifecycle']),
+    new Set(['kind', 'message', 'method', 'url', 'status', 'safetyRelated', 'lifecycle', 'simulated']),
     path,
     issues,
   );
@@ -86,6 +102,7 @@ function validateRuntimeError(value: unknown, path: string, issues: ArtifactVali
   optionalStatus(object, 'status', path, issues);
   optionalBoolean(object, 'safetyRelated', path, issues);
   optionalBoolean(object, 'lifecycle', path, issues);
+  optionalBoolean(object, 'simulated', path, issues);
 }
 
 export function validateEvidenceEntry(value: unknown, line: number): ArtifactValidationIssue[] {

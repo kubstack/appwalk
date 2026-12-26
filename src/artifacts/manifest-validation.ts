@@ -1,5 +1,6 @@
 /** Runtime validation for a persisted discovery manifest. */
 
+import { DEFAULT_ACCOUNT, isValidAccountName } from '../accounts.js';
 import {
   type ArtifactValidationIssue,
   arrayAt,
@@ -20,11 +21,12 @@ import {
 } from './validation-primitives.js';
 
 const RESPONSE_ASSERTIONS = new Set(['visible', 'hidden', 'containsText', 'urlContains', 'urlEquals']);
-const STOP_REASONS = new Set(['completed', 'agent_stopped', 'budget_exhausted', 'no_progress', 'error']);
+const STOP_REASONS = new Set(['completed', 'agent_stopped', 'budget_exhausted', 'no_progress', 'error', 'cancelled']);
 
 function validateResponseFixture(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
   const object = recordAt(value, path, issues);
   if (!object) return;
+  // `urlPattern` was written by earlier versions and is ignored: a fixture answers only its exact URL.
   knownKeys(object, new Set(['method', 'url', 'occurrence', 'urlPattern', 'status', 'body']), path, issues);
   requiredString(object, 'method', path, issues);
   requiredString(object, 'url', path, issues);
@@ -37,7 +39,8 @@ function validateResponseFixture(value: unknown, path: string, issues: ArtifactV
   else validateJsonValue(object.body, `${path}.body`, issues);
 }
 
-function validateResponseVariant(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
+/** Exported so the planner-output parser can be tested against the contract its variants must meet. */
+export function validateResponseVariant(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
   const object = recordAt(value, path, issues);
   if (!object) return;
   knownKeys(
@@ -77,22 +80,22 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
   if (!manifest) return issues;
   knownKeys(
     manifest,
-    new Set(['version', 'executionId', 'url', 'createdAt', 'exhausted', 'setup', 'intent', 'runs', 'flows']),
+    new Set(['version', 'executionId', 'url', 'createdAt', 'exhausted', 'intent', 'runs', 'flows']),
     path,
     issues,
   );
-  if (manifest.version !== 1 && manifest.version !== 2) issue(issues, `${path}.version`, 'must be 1 or 2');
+  if (manifest.version !== 3) {
+    issue(
+      issues,
+      `${path}.version`,
+      'must be 3; this discovery was written by an older version, so run explore again to write a new one',
+    );
+  }
   optionalString(manifest, 'executionId', path, issues);
   requiredWebUrl(manifest, 'url', path, issues);
   requiredString(manifest, 'createdAt', path, issues);
   requiredBoolean(manifest, 'exhausted', path, issues);
 
-  const setup = recordAt(manifest.setup, `${path}.setup`, issues);
-  if (setup) {
-    knownKeys(setup, new Set(['requiresLogin', 'storageStatePath']), `${path}.setup`, issues);
-    requiredBoolean(setup, 'requiresLogin', `${path}.setup`, issues);
-    optionalString(setup, 'storageStatePath', `${path}.setup`, issues);
-  }
   const intent = recordAt(manifest.intent, `${path}.intent`, issues);
   if (intent) {
     knownKeys(intent, new Set(['scope', 'expectations']), `${path}.intent`, issues);
@@ -100,7 +103,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
     validateStringArray(intent.expectations, `${path}.intent.expectations`, issues);
   }
 
-  const runs = has(manifest, 'runs') ? arrayAt(manifest.runs, `${path}.runs`, issues) : undefined;
+  const runs = arrayAt(manifest.runs, `${path}.runs`, issues);
   const runIds = new Set<string>();
   runs?.forEach((run, index) => {
     const runPath = `${path}.runs[${index}]`;
@@ -111,8 +114,11 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
       new Set([
         'id',
         'name',
+        'account',
+        'auth',
         'persona',
         'personaIntent',
+        'devicePreset',
         'maxSteps',
         'scope',
         'expectations',
@@ -130,8 +136,14 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
       runIds.add(item.id);
     }
     requiredString(item, 'name', runPath, issues);
+    requiredString(item, 'account', runPath, issues);
+    if (typeof item.account === 'string' && item.account !== DEFAULT_ACCOUNT && !isValidAccountName(item.account)) {
+      issue(issues, `${runPath}.account`, 'must be "default" or a valid account name');
+    }
+    enumValue(item, 'auth', runPath, new Set(['storageState', 'credentials', 'anonymous']), issues, true);
     optionalString(item, 'persona', runPath, issues);
     enumValue(item, 'personaIntent', runPath, new Set(['journey', 'challenge']), issues);
+    optionalString(item, 'devicePreset', runPath, issues);
     requiredInteger(item, 'maxSteps', runPath, issues, 1);
     optionalString(item, 'scope', runPath, issues);
     validateStringArray(item.expectations, `${runPath}.expectations`, issues);
@@ -179,8 +191,8 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
       if (flowIds.has(item.id)) issue(issues, `${flowPath}.id`, 'must be unique');
       flowIds.add(item.id);
     }
-    optionalString(item, 'runId', flowPath, issues);
-    optionalInteger(item, 'runFlowIndex', flowPath, issues, 0);
+    requiredString(item, 'runId', flowPath, issues);
+    requiredInteger(item, 'runFlowIndex', flowPath, issues, 0);
     requiredString(item, 'name', flowPath, issues);
     optionalString(item, 'title', flowPath, issues);
     requiredBoolean(item, 'verified', flowPath, issues);

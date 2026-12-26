@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPersonaRuns, redactorForArgs, summarizeSafety } from '../../src/cli/orchestrate.js';
+import {
+  blockedRequestCount,
+  createPersonaRuns,
+  redactorForArgs,
+  signedInAccountOf,
+  summarizeSafety,
+  waitingForSharedAccounts,
+} from '../../src/cli/orchestrate.js';
 import type { CliArgs } from '../../src/cli/args.js';
+
+const APPLICATION_ORIGINS = new Set(['https://example.test']);
 
 function baseArgs(overrides: Partial<CliArgs> = {}): CliArgs {
   return {
@@ -14,63 +23,70 @@ function baseArgs(overrides: Partial<CliArgs> = {}): CliArgs {
     model: 'test-model',
     browserEngine: 'chromium',
     allowDestructive: false,
-    blockMethods: [],
+    allowOrigins: [],
     screenshots: false,
     trace: false,
     expectations: [],
+    accounts: {},
+    accountName: 'default',
     cliSpecified: new Set<string>(),
     logLevel: 'quiet',
     ...overrides,
   };
 }
 
-test('a run without its own auth fields inherits the global credentials', () => {
+test('a run that names no account signs in as the default one', () => {
   const args = baseArgs({
     email: 'global@example.test',
     password: 'global-secret',
     runs: [{ name: 'Persona A' }],
   });
   const [runA] = createPersonaRuns(args);
+  assert.equal(runA!.args.accountName, 'default');
   assert.equal(runA!.args.email, 'global@example.test');
   assert.equal(runA!.args.password, 'global-secret');
   assert.equal(runA!.args.storageStatePath, undefined);
 });
 
-test("a run's own credentials fully replace the global auth, not merge with it", () => {
+test('a run that names an account signs in as that whole account and none of the default', () => {
   const args = baseArgs({
     email: 'global@example.test',
     password: 'global-secret',
     storageStatePath: './global-state.json',
-    runs: [
-      { name: 'Persona A', email: 'persona-a@example.test', password: 'persona-a-secret' },
-      { name: 'Persona B', storageState: './persona-b-state.json' },
-      { name: 'Persona C' },
-    ],
+    accounts: {
+      alice: { email: 'alice@example.test', password: 'alice-secret' },
+      bob: { storageState: './bob-state.json' },
+    },
+    runs: [{ name: 'Persona A', account: 'alice' }, { name: 'Persona B', account: 'bob' }, { name: 'Persona C' }],
   });
   const [runA, runB, runC] = createPersonaRuns(args);
 
-  // A declares its own credentials — the global storageState must not leak in and silently win
-  // over them (navigateOrLogin prefers storageState when both are present).
-  assert.equal(runA!.args.email, 'persona-a@example.test');
-  assert.equal(runA!.args.password, 'persona-a-secret');
+  // Alice has a login of her own: the default session must not leak in and silently win over it
+  // (navigateOrLogin prefers a stored session when both are present).
+  assert.equal(runA!.args.accountName, 'alice');
+  assert.equal(runA!.args.email, 'alice@example.test');
+  assert.equal(runA!.args.password, 'alice-secret');
   assert.equal(runA!.args.storageStatePath, undefined);
 
-  // B declares its own storageState — the global email/password must not linger either.
-  assert.equal(runB!.args.storageStatePath, './persona-b-state.json');
+  // Bob has a session: the default login must not linger either.
+  assert.equal(runB!.args.accountName, 'bob');
+  assert.equal(runB!.args.storageStatePath, './bob-state.json');
   assert.equal(runB!.args.email, undefined);
   assert.equal(runB!.args.password, undefined);
 
-  // C declares nothing — it still inherits the global auth unchanged.
+  // A run naming nothing still gets the default account unchanged.
+  assert.equal(runC!.args.accountName, 'default');
   assert.equal(runC!.args.email, 'global@example.test');
   assert.equal(runC!.args.password, 'global-secret');
   assert.equal(runC!.args.storageStatePath, './global-state.json');
 });
 
-test("redactorForArgs redacts a run's own secrets, not just the global ones", () => {
+test('redactorForArgs redacts the secrets of every account, not just the default one', () => {
   const args = baseArgs({
     email: 'global@example.test',
     password: 'global-secret',
-    runs: [{ name: 'Persona A', email: 'persona-a@example.test', password: 'persona-a-only-secret' }],
+    accounts: { alice: { email: 'persona-a@example.test', password: 'persona-a-only-secret' } },
+    runs: [{ name: 'Persona A', account: 'alice' }],
   });
   const redactor = redactorForArgs(args);
   const redacted = redactor.text('login attempt with persona-a-only-secret for persona-a@example.test');
@@ -79,12 +95,123 @@ test("redactorForArgs redacts a run's own secrets, not just the global ones", ()
 });
 
 test('summarizeSafety excludes a same-origin infrastructure beacon from the count and samples', () => {
-  const safety = summarizeSafety([
-    { phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items' },
-    { phase: 'exploration', method: 'POST', url: 'https://example.test/cdn-cgi/rum' },
-    { phase: 'replay', method: 'DELETE', url: 'https://example.test/api/account' },
-  ]);
+  const safety = summarizeSafety(
+    [
+      { phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items', reason: 'method' as const },
+      { phase: 'exploration', method: 'POST', url: 'https://example.test/cdn-cgi/rum', reason: 'method' as const },
+      { phase: 'replay', method: 'DELETE', url: 'https://example.test/api/account', reason: 'method' as const },
+    ],
+    [],
+    APPLICATION_ORIGINS,
+  );
   assert.equal(safety.blockedRequests, 2);
   assert.deepEqual(safety.byMethod, { POST: 1, DELETE: 1 });
   assert.ok(!safety.samples.some((sample) => sample.url.includes('cdn-cgi')));
+});
+
+test('requests a redirect carried past a rule are counted apart from the ones that were blocked', () => {
+  const safety = summarizeSafety(
+    [{ phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items', reason: 'method' as const }],
+    [
+      { phase: 'exploration', method: 'GET', url: 'https://example.test/danger/logout', reason: 'url' as const },
+      { phase: 'exploration', method: 'GET', url: 'https://example.test/danger/logout', reason: 'url' as const },
+      { phase: 'replay', method: 'GET', url: 'https://example.test/danger/logout', reason: 'url' as const },
+      { phase: 'exploration', method: 'GET', url: 'https://example.test/cdn-cgi/rum', reason: 'url' as const },
+    ],
+    APPLICATION_ORIGINS,
+  );
+  assert.equal(safety.blockedRequests, 1, 'a redirect that got past the rule is not a block');
+  assert.equal(safety.redirectedPastRules, 3, 'each request counts, a beacon does not');
+  assert.deepEqual(
+    safety.redirectSamples.map((sample) => `${sample.phase} ${sample.url}`),
+    ['exploration https://example.test/danger/logout', 'replay https://example.test/danger/logout'],
+    'a repeated request is one sample',
+  );
+});
+
+test('runs that sign in as the same account share it; runs without a sign-in share nothing', () => {
+  const runs = createPersonaRuns(
+    baseArgs({
+      email: 'global@example.test',
+      password: 'global-secret',
+      accounts: { bob: { storageState: './bob-state.json' } },
+      runs: [{ name: 'A' }, { name: 'B', account: 'bob' }, { name: 'C' }],
+    }),
+  );
+  assert.deepEqual(runs.map(signedInAccountOf), ['default', 'bob', 'default']);
+  assert.match(
+    waitingForSharedAccounts(runs) ?? '',
+    /"A" and "C" sign in as account "default", so they run one after the other/,
+  );
+
+  const anonymous = createPersonaRuns(baseArgs({ runs: [{ name: 'A' }, { name: 'B' }] }));
+  assert.deepEqual(anonymous.map(signedInAccountOf), [undefined, undefined]);
+  assert.equal(waitingForSharedAccounts(anonymous), undefined);
+});
+
+test("the blocks a phase counts leave out a host's infrastructure beacon, as the report does", () => {
+  const events = [
+    {
+      phase: 'replay' as const,
+      method: 'POST',
+      url: 'https://example.test/cdn-cgi/challenge-platform/h/g/jsd',
+      reason: 'method' as const,
+    },
+    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/cart/items', reason: 'method' as const },
+    {
+      phase: 'exploration' as const,
+      method: 'POST',
+      url: 'https://example.test/api/orders',
+      reason: 'method' as const,
+    },
+  ];
+  assert.equal(blockedRequestCount(events, 'replay', APPLICATION_ORIGINS), 1);
+  assert.equal(blockedRequestCount(events, 'exploration', APPLICATION_ORIGINS), 1);
+  assert.equal(
+    summarizeSafety(events, [], APPLICATION_ORIGINS).replayBlocked,
+    blockedRequestCount(events, 'replay', APPLICATION_ORIGINS),
+  );
+});
+
+// A page reports visits to an analytics service or an error tracker on every site. The guard still stops the request,
+// but it is no write to the application under test: counted, it would keep every replay on such a site from being
+// confirmed and tell the agent each action was limited.
+test('a blocked request to another site is not counted; one to an origin the run allows is', () => {
+  const events = [
+    {
+      phase: 'replay' as const,
+      method: 'POST',
+      url: 'https://region1.google-analytics.com/g/collect',
+      reason: 'method' as const,
+    },
+    { phase: 'replay' as const, method: 'POST', url: 'https://api.example.test/carts', reason: 'method' as const },
+    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/orders', reason: 'method' as const },
+  ];
+  const origins = new Set(['https://example.test', 'https://api.example.test']);
+  assert.equal(blockedRequestCount(events, 'replay', origins), 2);
+  const safety = summarizeSafety(events, [], origins);
+  assert.equal(safety.blockedRequests, 2);
+  assert.ok(!safety.samples.some((sample) => sample.url.includes('google-analytics')));
+});
+
+// A URL rule is the user's own choice of what a run must not reach, so a request it stopped counts wherever it was
+// going: a WebSocket (whose address is ws:// or wss://) or a payment service on another site.
+test('a request a URL rule blocked counts wherever it went; a method block to another site does not', () => {
+  const events = [
+    { phase: 'replay' as const, method: 'GET', url: 'wss://example.test/live', reason: 'url' as const },
+    { phase: 'replay' as const, method: 'GET', url: 'https://payments.other.test/charge', reason: 'url' as const },
+    { phase: 'replay' as const, method: 'POST', url: 'https://payments.other.test/charge', reason: 'method' as const },
+    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/cdn-cgi/rum', reason: 'url' as const },
+  ];
+  assert.equal(blockedRequestCount(events, 'replay', APPLICATION_ORIGINS), 2);
+  const safety = summarizeSafety(events, [], APPLICATION_ORIGINS);
+  assert.equal(safety.blockedRequests, 2);
+  assert.deepEqual(
+    safety.samples.map((sample) => Object.keys(sample)),
+    [
+      ['phase', 'method', 'url'],
+      ['phase', 'method', 'url'],
+    ],
+    'a sample keeps the shape the report promises',
+  );
 });

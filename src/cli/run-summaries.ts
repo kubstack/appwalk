@@ -1,7 +1,12 @@
-import { PERSONAS, type PersonaIntent } from '../agent/personas.js';
+import type { FlowResult } from '../agent/loop-types.js';
+import { PERSONAS, type Persona, type PersonaIntent } from '../agent/personas.js';
+import { performedAnyAction, performedCoreAction } from '../agent/verification.js';
+import { isFlowRequest } from '../agent/state-change.js';
+import { isApplicationError } from '../evidence/application-error.js';
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import type { ReportFlow, ReportRuntimeError, ReportSafety, ReportStopReason } from '../report/contract.js';
 import { isInfrastructureUrl } from '../url.js';
+import type { ExpectationObservation } from '../types.js';
 import type { ReplayResult } from '../verify/replay.js';
 import type { SafetyEvent } from './run-types.js';
 import type { ExplorationRun } from './orchestrate.js';
@@ -14,43 +19,79 @@ export function emptySafety(): ReportSafety {
     byMethod: {},
     samples: [],
     safetyRelatedRuntimeErrors: 0,
+    redirectedPastRules: 0,
+    redirectSamples: [],
   };
 }
 
 export function runOutcome(run: ExplorationRun): {
   personaIntent: PersonaIntent | undefined;
+  devicePreset: string | undefined;
   exhausted: boolean;
   stopReason: ReportStopReason;
 } {
   return {
     personaIntent: run.args.personaName ? PERSONAS[run.args.personaName]?.intent : undefined,
+    devicePreset: run.args.personaName ? PERSONAS[run.args.personaName]?.devicePreset : undefined,
     exhausted: run.discovery?.exhausted ?? false,
-    stopReason: run.discovery?.stopReason ?? (run.error ? 'error' : 'completed'),
+    stopReason: run.cancelled ? 'cancelled' : (run.discovery?.stopReason ?? (run.error ? 'error' : 'completed')),
   };
 }
 
-export function summarizeSafety(rawEvents: SafetyEvent[]): ReportSafety {
-  // A same-origin infrastructure beacon (see `isInfrastructureUrl`) isn't part of the target
-  // application — blocking it is real, but surfacing it as "blocked application traffic" would
-  // inflate the count and samples with noise no application decision ever produced.
-  const events = rawEvents.filter((event) => !isInfrastructureUrl(event.url));
-  const byMethod: Record<string, number> = {};
-  for (const event of events) byMethod[event.method] = (byMethod[event.method] ?? 0) + 1;
+/** The first `limit` events that differ in phase, method or URL: a repeated one adds a count, not a line. */
+function distinctSamples(events: SafetyEvent[], limit: number): ReportSafety['samples'] {
   const samples: ReportSafety['samples'] = [];
   const seen = new Set<string>();
-  for (const event of events) {
-    const key = `${event.phase}:${event.method}:${event.url}`;
-    if (seen.has(key) || samples.length >= 20) continue;
+  for (const { phase, method, url } of events) {
+    const key = `${phase}:${method}:${url}`;
+    if (seen.has(key) || samples.length >= limit) continue;
     seen.add(key);
-    samples.push(event);
+    samples.push({ phase, method, url });
   }
+  return samples;
+}
+
+/**
+ * Whether a request the policy stopped (or a redirect carried past it) counts against the run: the one rule the
+ * agent's note, the replay check, the warnings and the report all use. A URL rule is the user's own choice of what a
+ * run must not reach, so what it covers counts wherever it was going, a WebSocket or another site included. The
+ * default block of methods stops every write, but one to another site than the application's (`isFlowRequest`, given
+ * its origins: its own and the ones the run allows), such as an analytics service or an error tracker, is no write to
+ * the application: counted, it would tell the agent each action was limited and keep every replay on such a site
+ * from being confirmed. A beacon a host adds on the application's own origin (`isInfrastructureUrl`) never counts.
+ */
+function countsAgainstRun(event: SafetyEvent, origins: ReadonlySet<string>): boolean {
+  if (isInfrastructureUrl(event.url)) return false;
+  return event.reason === 'url' || isFlowRequest(event.url, origins);
+}
+
+/** The blocked requests of one phase that count (`countsAgainstRun`). */
+export function blockedRequestCount(
+  events: readonly SafetyEvent[],
+  phase: SafetyEvent['phase'],
+  origins: ReadonlySet<string>,
+): number {
+  return events.filter((event) => event.phase === phase && countsAgainstRun(event, origins)).length;
+}
+
+export function summarizeSafety(
+  rawEvents: SafetyEvent[],
+  rawRedirects: SafetyEvent[],
+  origins: ReadonlySet<string>,
+): ReportSafety {
+  const events = rawEvents.filter((event) => countsAgainstRun(event, origins));
+  const byMethod: Record<string, number> = {};
+  for (const event of events) byMethod[event.method] = (byMethod[event.method] ?? 0) + 1;
+  const redirects = rawRedirects.filter((event) => countsAgainstRun(event, origins));
   return {
     blockedRequests: events.length,
-    explorationBlocked: events.filter((event) => event.phase === 'exploration').length,
-    replayBlocked: events.filter((event) => event.phase === 'replay').length,
+    explorationBlocked: blockedRequestCount(events, 'exploration', origins),
+    replayBlocked: blockedRequestCount(events, 'replay', origins),
     byMethod,
-    samples,
+    samples: distinctSamples(events, 20),
     safetyRelatedRuntimeErrors: 0,
+    redirectedPastRules: redirects.length,
+    redirectSamples: distinctSamples(redirects, 20),
   };
 }
 
@@ -70,6 +111,7 @@ export function summarizeRuntimeErrors(
       error.status,
       error.safetyRelated,
       error.lifecycle,
+      error.simulated,
     ]);
     const existing = grouped.get(key);
     if (existing) {
@@ -85,38 +127,73 @@ export function classifyReplayFailure(
   result: ReplayResult,
   runtimeErrors: RuntimeErrorEntry[],
 ): NonNullable<ReportFlow['replayFailure']>['cause'] {
-  const authenticationSnapshot = /(?:sign\s*in|log\s*in|username|password)/i.test(result.finalSnapshot);
+  // A password field on the page, not a "Sign in" link somewhere in its header.
+  const authenticationSnapshot = /\btextbox\b[^\n]*(?:password|passwd)/i.test(result.finalSnapshot);
   const unauthorizedResponse = runtimeErrors.some(
     (error) => error.status === 401 || error.status === 403 || /status(?: of)? (?:401|403)/i.test(error.message),
   );
   if (/\/login(?:[/?#]|$)/i.test(result.finalUrl) || authenticationSnapshot || unauthorizedResponse)
     return 'authentication';
   if (/loading|skeleton|spinner/i.test(result.finalSnapshot)) return 'loading';
+  // A request the guard blocked is the safety policy at work, whatever error the browser raised for it.
+  if (result.safetyBlocked > 0) return 'safety';
   if (
-    runtimeErrors.some((error) => !error.lifecycle && (error.kind === 'http_error' || error.kind === 'request_failed'))
+    runtimeErrors.some(
+      (error) => isApplicationError(error) && (error.kind === 'http_error' || error.kind === 'request_failed'),
+    )
   )
     return 'request';
-  if (result.safetyBlocked > 0) return 'safety';
   if (result.failedAt) return 'action';
   if (!result.expectationsReproduced) return 'expectation';
   return 'verification';
 }
 
 /**
- * A challenge-mode "confirmed" finding must be backed by some positive evidence — an explicit
- * expectation check, a failed (4xx/5xx) request, or a recorded runtime error — not just silence.
+ * A challenge-mode "confirmed" finding must be backed by some positive evidence — an expectation
+ * check that held or failed, a failed (4xx/5xx) request, or a recorded runtime error — not just silence.
+ * A check recorded as unknown is silence too: it says no reliable signal was found.
  * Without this, a flow that never observed anything at all (e.g. two bare navigates with no
  * `waitFor`/`verifyExpectation`) trivially "passes" on every replay, since replaying the same
- * non-observation reproduces the same non-observation. See FINDINGS-round2.md point 6.
+ * non-observation reproduces the same non-observation. Navigation noise and errors caused by the safety guard say nothing about the
+ * application, so they are not evidence; nor does a request to another site (an analytics beacon), by the rule that
+ * decides which requests belong to a flow (`isFlowRequest`, given the flow's origins).
  */
 export function hasMinimumChallengeEvidence(
-  expectedExpectationsCount: number,
+  expectedExpectations: readonly ExpectationObservation[],
   network: NetworkEntry[],
   runtimeErrors: RuntimeErrorEntry[],
+  origins: ReadonlySet<string>,
 ): boolean {
   return (
-    expectedExpectationsCount > 0 ||
-    network.some((entry) => entry.status !== undefined && entry.status >= 400) ||
-    runtimeErrors.length > 0
+    expectedExpectations.some((expectation) => expectation.status !== 'unknown') ||
+    network.some(
+      (entry) =>
+        !entry.simulated && entry.status !== undefined && entry.status >= 400 && isFlowRequest(entry.url, origins),
+    ) ||
+    runtimeErrors.some(
+      (error) => isApplicationError(error) && (error.url === undefined || isFlowRequest(error.url, origins)),
+    )
   );
+}
+
+/**
+ * The discovered flows worth replaying: verified ones, plus unverified ones for a challenge persona that
+ * performed its defining action, since a condition the application did not meet can itself be a finding.
+ * A flow in which no action succeeded is never replayed, and neither is an unverified one that lacks the
+ * persona's defining action: there is nothing to reproduce, and replay (which applies no gate of its own)
+ * could only "confirm" it on the strength of nothing having been tested.
+ */
+export function selectFlowsForReplay(
+  flows: FlowResult[],
+  persona: Persona | undefined,
+  entriesOfFlow: (flowIndex: number) => ReadonlyArray<{ toolCall?: { name: string }; error?: string }>,
+): Array<{ flow: FlowResult; index: number }> {
+  return flows
+    .map((flow, index) => ({ flow, index }))
+    .filter(({ flow, index }) => {
+      const entries = entriesOfFlow(index);
+      if (!performedAnyAction(entries)) return false;
+      if (flow.verified) return true;
+      return persona?.intent === 'challenge' && performedCoreAction(persona.coreActionTypes, entries);
+    });
 }

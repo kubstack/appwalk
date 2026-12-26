@@ -1,6 +1,26 @@
 import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
+import { isSimulatedRequest } from '../browser/network-simulation.js';
 import { type Logger } from '../logging/logger.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
+
+/**
+ * The most characters kept of one console message, page error or WebSocket frame. The page writes these as freely as
+ * it likes, and a single record over the evidence reader's line limit makes the whole log unreadable to `generate`.
+ */
+export const MAX_CAPTURED_TEXT_CHARS = 20_000;
+
+/** Applied to text that has already been redacted, never before: a cut through a secret would keep half of it. */
+function clipCapturedText(text: string): string {
+  if (text.length <= MAX_CAPTURED_TEXT_CHARS) return text;
+  return `${text.slice(0, MAX_CAPTURED_TEXT_CHARS)}… [truncated, ${text.length} characters in all]`;
+}
+
+/** Chromium's console line for a request that failed: a response with an error status, or none at all (Firefox and
+ * WebKit do not log one). */
+const BROWSER_FAILED_LOAD_LINE =
+  /^Failed to load resource: (?:the server responded with a status of \d{3}\b|net::ERR_)/;
+/** The request types a page's own scripts start, in Playwright's naming. */
+const SCRIPT_RESOURCE_TYPES = new Set(['fetch', 'xhr', 'eventsource']);
 
 export interface NetworkEntry {
   method: string;
@@ -10,6 +30,11 @@ export interface NetworkEntry {
   body?: unknown;
   /** True when the body read exceeded the configured timeout and the entry was finalized without a body. */
   bodyReadTimedOut?: boolean;
+  /** True when Appwalk's `simulateFailure` fabricated this response; the application never sent it. */
+  simulated?: boolean;
+  /** True when the page's own scripts made the request (fetch, XHR, EventSource), as opposed to a navigation or an
+   * asset the document loads. */
+  fromScript?: boolean;
 }
 
 export interface ConsoleEntry {
@@ -36,6 +61,9 @@ export interface RuntimeErrorEntry {
   safetyRelated?: boolean;
   /** True when the browser cancelled a request as part of normal navigation or page teardown. */
   lifecycle?: boolean;
+  /** True when the failure was staged by Appwalk's own `simulateFailure` or `setOffline`, or is the browser's report
+   * of one. An uncaught error the application raises in response is its own and is not marked. */
+  simulated?: boolean;
 }
 
 export interface EvidenceRecorderOptions {
@@ -121,7 +149,7 @@ export class EvidenceRecorder {
     this.webSocketFrames.push({
       ...entry,
       url: this.redactor.url(entry.url),
-      payload: this.redactor.text(entry.payload),
+      payload: clipCapturedText(this.redactor.text(entry.payload)),
     });
   }
 
@@ -139,10 +167,14 @@ export class EvidenceRecorder {
     this.attachedContexts.add(context);
 
     context.on('response', (response) => {
+      const simulated = isSimulatedRequest(context, response.request());
+      const fromScript = SCRIPT_RESOURCE_TYPES.has(response.request().resourceType());
       const entry: NetworkEntry = {
         method: response.request().method(),
         url: this.redactor.url(response.url()),
         status: response.status(),
+        ...(simulated ? { simulated } : {}),
+        ...(fromScript ? { fromScript } : {}),
       };
       this.network.push(entry); // pushed synchronously — preserves arrival order
 
@@ -153,6 +185,7 @@ export class EvidenceRecorder {
           method: response.request().method(),
           url: this.redactor.diagnosticUrl(response.url()),
           status: response.status(),
+          ...(simulated ? { simulated } : {}),
         };
         this.runtimeErrors.push(error);
       }
@@ -164,13 +197,15 @@ export class EvidenceRecorder {
     });
 
     context.on('console', (msg: ConsoleMessage) => {
-      const text = this.redactor.text(msg.text());
+      const text = clipCapturedText(this.redactor.text(msg.text()));
       this.consoleLog.push({ type: msg.type(), text });
-      if (msg.type() === 'error') {
+      // The browser logs every failed request this way, on any site. The request itself is recorded, with its address
+      // (a 5xx as an http_error, one with no response as request_failed), so the line is kept in the console log only.
+      if (msg.type() === 'error' && !BROWSER_FAILED_LOAD_LINE.test(msg.text())) {
         this.runtimeErrors.push({
           kind: 'console_error',
           message: text,
-          safetyRelated: this.isSafetyRelatedConsoleError(msg.text()),
+          safetyRelated: this.isSafetyRelatedBrowserError(msg.text()),
         });
       }
       this.logger?.debug('browser.console', 'Page console message', { type: msg.type(), text });
@@ -179,13 +214,19 @@ export class EvidenceRecorder {
     // aggregated across every page in the context instead of bound to just one.
     context.on('weberror', (webError) => {
       const error = webError.error();
-      this.runtimeErrors.push({ kind: 'page_error', message: this.redactor.text(error.message) });
+      this.runtimeErrors.push({
+        kind: 'page_error',
+        message: clipCapturedText(this.redactor.text(error.message)),
+        // An app that does not catch the rejected fetch of a blocked request reports it as an uncaught error.
+        safetyRelated: this.isSafetyRelatedBrowserError(error.message),
+      });
       this.logger?.debug('browser.page_error', 'Page JavaScript error', { error: error.message });
     });
     context.on('requestfailed', (request) => {
       const safetyRelated = this.consumeSafetyBlock({ method: request.method(), url: request.url() });
       const message = request.failure()?.errorText ?? 'Request failed';
       const lifecycle = isLifecycleRequestFailure(message);
+      const simulated = isSimulatedRequest(context, request, message);
       this.runtimeErrors.push({
         kind: 'request_failed',
         message: this.redactor.text(message),
@@ -193,6 +234,7 @@ export class EvidenceRecorder {
         url: this.redactor.diagnosticUrl(request.url()),
         safetyRelated,
         lifecycle,
+        ...(simulated ? { simulated } : {}),
       });
       this.logger?.debug(
         lifecycle ? 'browser.lifecycle_noise' : 'browser.request_failed',
@@ -254,11 +296,10 @@ export class EvidenceRecorder {
     }
   }
 
-  private isSafetyRelatedConsoleError(message: string): boolean {
+  /** A console or page error that reads as a failed network request, shortly after the guard blocked one. */
+  private isSafetyRelatedBrowserError(message: string): boolean {
     if (this.safetyBlocksSeen === 0) return false;
-    const isNetworkFailure = /Failed to load resource: net::ERR_FAILED|Failed to fetch|NetworkError|Load failed/i.test(
-      message,
-    );
+    const isNetworkFailure = /Failed to fetch|NetworkError|Load failed/i.test(message);
     return isNetworkFailure && Date.now() - this.lastSafetyBlockAt <= 2000;
   }
 

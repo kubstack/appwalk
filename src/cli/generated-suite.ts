@@ -1,19 +1,33 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   GENERATED_CREDENTIALS_FILE,
-  GENERATED_FLOW_STORAGE_STATE_PREFIX,
-  GENERATED_STORAGE_STATE_FILE,
+  generatedStorageStateFile,
   generateSpecBundle,
+  type CodegenAccount,
   type CodegenOptions,
   type FlowEntries,
+  type GeneratedSpecBundle,
 } from '../codegen/spec.js';
+
+/** A flow that could not be turned into a test; `index` is its position in the flows that were passed in. */
+export interface SkippedFlow {
+  index: number;
+  name: string;
+  reason: string;
+}
 
 export interface GeneratedSuiteOutput {
   specPath: string;
+  /** Flows left out because they could not be generated; the rest of the suite was written without them. */
+  skippedFlows: SkippedFlow[];
   fixtureHelperPath?: string;
   credentialsPath?: string;
-  storageStatePath?: string;
+  /** The stored sessions copied beside the spec, one per account that signs in with one. */
+  storageStatePaths: string[];
+  /** Titles of tests emitted as `test.fixme` because they use a value that had to be redacted. */
+  fixmeTests: string[];
 }
 
 function storageStateFileContent(path: string): string {
@@ -25,30 +39,90 @@ function storageStateFileContent(path: string): string {
   }
 }
 
-export function writeGeneratedSuite(
-  directory: string,
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Generates what can be generated. A flow that fails on its own is skipped (with its response variants, which are
+ * derived from it), so one unusable flow does not cost the suite, or the report of the run, all the others. A
+ * problem that every flow shares (the target URL, say) leaves nothing to generate and fails as a whole.
+ */
+function generateIsolated(
   flows: FlowEntries[],
   options: CodegenOptions,
-): GeneratedSuiteOutput {
-  const storageStateContent = options.storageStatePath ? storageStateFileContent(options.storageStatePath) : undefined;
-  const bundle = generateSpecBundle(
-    flows,
-    options.storageStatePath ? { ...options, storageStateArtifactPath: GENERATED_STORAGE_STATE_FILE } : options,
+): { bundle: GeneratedSpecBundle; usable: FlowEntries[]; skipped: SkippedFlow[] } {
+  try {
+    return { bundle: generateSpecBundle(flows, options), usable: flows, skipped: [] };
+  } catch (error) {
+    const failures = new Map<number, string>();
+    flows.forEach((flow, index) => {
+      try {
+        generateSpecBundle([flow], options);
+      } catch (flowError) {
+        failures.set(index, errorMessage(flowError));
+      }
+    });
+    // A variant is a patch on its base flow's captured responses; without the base it has nothing to patch.
+    flows.forEach((flow, index) => {
+      if (failures.has(index) || flow.origin !== 'derived' || flow.baseResponseFixtures?.length) return;
+      const baseFailed = flows.some(
+        (other, otherIndex) =>
+          failures.has(otherIndex) && other.origin !== 'derived' && other.fixtureBaseId === flow.fixtureBaseId,
+      );
+      if (baseFailed) failures.set(index, 'its base flow could not be generated');
+    });
+    const usable = flows.filter((_, index) => !failures.has(index));
+    if (usable.length === 0) {
+      const reasons = [...new Set(failures.values())].slice(0, 3).join('; ');
+      throw new Error(`No flow could be generated: ${reasons || errorMessage(error)}`, { cause: error });
+    }
+    const skipped = [...failures].map(([index, reason]) => ({ index, name: flows[index]!.name, reason }));
+    return { bundle: generateSpecBundle(usable, options), usable, skipped };
+  }
+}
+
+/** What the suite needs to know of the accounts: each one's login, or the stored session (read here, copied below). */
+export function toCodegenAccounts(accounts: Accounts): Record<string, CodegenAccount> {
+  return Object.fromEntries(
+    Object.entries(accounts).map(([name, account]) => [
+      name,
+      { username: account.email, password: account.password, storageStatePath: account.storageState },
+    ]),
   );
+}
+
+export function writeGeneratedSuite(
+  directory: string,
+  allFlows: FlowEntries[],
+  options: CodegenOptions,
+): GeneratedSuiteOutput {
+  // Only the accounts some flow signs in as; a stored session is copied beside the spec so the suite carries it.
+  const usedNames = new Set(allFlows.map((flow) => flow.account ?? DEFAULT_ACCOUNT));
+  const accounts: Record<string, CodegenAccount> = {};
+  const storageStates: Array<{ relativePath: string; content: string }> = [];
+  for (const name of usedNames) {
+    const account = options.accounts?.[name];
+    if (!account) continue;
+    if (account.storageStatePath) {
+      const relativePath = generatedStorageStateFile(name);
+      storageStates.push({ relativePath, content: storageStateFileContent(account.storageStatePath) });
+      accounts[name] = { ...account, storageStateArtifactPath: relativePath };
+    } else {
+      accounts[name] = account;
+    }
+  }
+  const { bundle, skipped: skippedFlows } = generateIsolated(allFlows, { ...options, accounts });
   const specPath = join(directory, 'discovered.spec.ts');
   writeFileSync(specPath, bundle.spec);
 
-  const artifacts =
-    storageStateContent === undefined
-      ? bundle.artifacts
-      : [...bundle.artifacts, { relativePath: GENERATED_STORAGE_STATE_FILE, content: storageStateContent }];
+  const artifacts = [...bundle.artifacts, ...storageStates];
   for (const artifact of artifacts) {
     const artifactPath = join(directory, artifact.relativePath);
     mkdirSync(dirname(artifactPath), { recursive: true });
     const isSensitiveArtifact =
       artifact.relativePath === GENERATED_CREDENTIALS_FILE ||
-      artifact.relativePath === GENERATED_STORAGE_STATE_FILE ||
-      artifact.relativePath.startsWith(GENERATED_FLOW_STORAGE_STATE_PREFIX);
+      storageStates.some((state) => state.relativePath === artifact.relativePath);
     if (isSensitiveArtifact) {
       writeFileSync(artifactPath, artifact.content, { mode: 0o600 });
       chmodSync(artifactPath, 0o600);
@@ -57,14 +131,29 @@ export function writeGeneratedSuite(
     }
   }
 
+  for (const copy of bundle.fileCopies) {
+    const copyPath = join(directory, copy.relativePath);
+    mkdirSync(dirname(copyPath), { recursive: true });
+    copyFileSync(copy.sourcePath, copyPath);
+  }
+
   return {
     specPath,
+    skippedFlows,
     fixtureHelperPath: artifacts.some((artifact) => artifact.relativePath === 'fixtures.ts')
       ? join(directory, 'fixtures.ts')
       : undefined,
     credentialsPath: artifacts.some((artifact) => artifact.relativePath === GENERATED_CREDENTIALS_FILE)
       ? join(directory, GENERATED_CREDENTIALS_FILE)
       : undefined,
-    storageStatePath: storageStateContent === undefined ? undefined : join(directory, GENERATED_STORAGE_STATE_FILE),
+    storageStatePaths: storageStates.map((state) => join(directory, state.relativePath)),
+    fixmeTests: bundle.fixmeTests,
   };
+}
+
+/** Tells the user which tests were generated skipped, and why, or nothing when there are none. */
+export function skippedTestsNotice(titles: readonly string[]): string | undefined {
+  if (titles.length === 0) return undefined;
+  const quoted = titles.map((title) => `"${title}"`).join(', ');
+  return `${titles.length} test${titles.length === 1 ? ' was' : 's were'} generated as test.fixme because ${titles.length === 1 ? 'it uses' : 'they use'} a value Appwalk had to redact and cannot store: ${quoted}. Replace each [REDACTED] in the spec (%5BREDACTED%5D inside an address) with the real value, then change test.fixme to test.`;
 }

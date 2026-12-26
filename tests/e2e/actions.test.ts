@@ -1,18 +1,28 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { executeToolCall } from '../../src/agent/tools.js';
+import { createOriginPolicy } from '../../src/safety/origin-policy.js';
 import {
   burst,
+  clearCookie,
+  check,
+  fill,
+  pressKey,
+  scroll,
+  select,
   clearUnusedDialogHandler,
   clearUnusedRouteHandlers,
   handleDialog,
   simulateFailure,
   simulateLatency,
   type BrowserLifecycle,
+  download,
 } from '../../src/browser/actions.js';
 import type { TabRegistry } from '../../src/agent/tools.js';
-import { createBrowserLifecycle } from '../../src/cli/browser-lifecycle.js';
+import { BrowserTracker, createBrowserLifecycle } from '../../src/cli/browser-lifecycle.js';
+import type { BlockedRequest } from '../../src/safety/guard.js';
 
 test('burst enforces its count limit even when called outside tool dispatch', async () => {
   const page = {} as import('playwright').Page;
@@ -50,6 +60,7 @@ test('network simulation handlers unroute even when settling the route fails', a
   let failureUnroutes = 0;
   let latencyUnroutes = 0;
   const failurePage = {
+    context: () => ({}),
     route: async (_pattern: string, handler: RouteHandler) => {
       failureHandler = handler;
     },
@@ -69,6 +80,7 @@ test('network simulation handlers unroute even when settling the route fails', a
   await simulateFailure(failurePage, '**/api/failure', '500');
   await assert.rejects(
     failureHandler!({
+      request: () => ({ url: () => 'http://localhost/api/failure' }),
       fulfill: async () => {
         throw new Error('fulfill failed');
       },
@@ -78,11 +90,11 @@ test('network simulation handlers unroute even when settling the route fails', a
   await simulateLatency(latencyPage, '**/api/slow', 0);
   await assert.rejects(
     latencyHandler!({
-      continue: async () => {
-        throw new Error('continue failed');
+      fallback: async () => {
+        throw new Error('fallback failed');
       },
     } as unknown as import('playwright').Route),
-    /continue failed/,
+    /fallback failed/,
   );
 
   assert.equal(failureUnroutes, 1);
@@ -128,6 +140,32 @@ test('navigate rejects non-web URLs before calling Playwright', async () => {
   }
 });
 
+test('navigating to an address that serves a file says so and points to the download action', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://app.test/**', async (route) => {
+      if (route.request().url().endsWith('.csv')) {
+        await route.fulfill({ headers: { 'content-disposition': 'attachment; filename=prices.csv' }, body: 'a,b' });
+      } else {
+        await route.fulfill({ contentType: 'text/html', body: '<h1>Files</h1>' });
+      }
+    });
+    await page.goto('https://app.test/files');
+    await assert.rejects(
+      executeToolCall(page, { id: '1', name: 'navigate', input: { url: 'https://app.test/prices.csv' } }),
+      (error: Error) => {
+        assert.match(error.message, /^navigate: https:\/\/app\.test\/prices\.csv starts a file download/);
+        assert.match(error.message, /use the download action on the link or button that starts it/);
+        return true;
+      },
+    );
+    assert.equal(page.url(), 'https://app.test/files');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('executes expanded pointer, drag, download, and state assertion actions', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -165,6 +203,11 @@ test('executes expanded pointer, drag, download, and state assertion actions', a
 
     const downloadResult = await executeToolCall(page, { id: '3', name: 'download', input: { locator: '#download' } });
     assert.match(downloadResult.snapshot, /Download - export\.txt \(6 bytes\)/);
+    assert.deepEqual(
+      downloadResult.download,
+      { bytes: 6 },
+      'the finished download is recorded as data, not only as text',
+    );
 
     await executeToolCall(page, { id: '3b', name: 'select', input: { locator: '#tags', value: ['one', 'three'] } });
     assert.deepEqual(
@@ -262,28 +305,30 @@ test('apiRequest applies URL safety rules while keeping GET allowed elsewhere', 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
   const url = `http://127.0.0.1:${port}/api/read-only`;
-  const blocked: Array<{ method: string; url: string }> = [];
+  const blocked: BlockedRequest[] = [];
   const safety = {
     allowDestructive: false,
     config: { block: [url], allow: [] },
-    onBlocked: (request: { method: string; url: string }) => blocked.push(request),
+    onBlocked: (request: BlockedRequest) => blocked.push(request),
   };
 
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
     await assert.rejects(
-      executeToolCall(page, { id: '1', name: 'apiRequest', input: { method: 'GET', url } }, undefined, safety),
+      executeToolCall(page, { id: '1', name: 'apiRequest', input: { method: 'GET', url } }, undefined, { safety }),
       /apiRequest: blocked by safety policy: GET/,
     );
-    assert.deepEqual(blocked, [{ method: 'GET', url: `http://127.0.0.1:${port}/api/read-only` }]);
+    assert.deepEqual(blocked, [{ method: 'GET', url: `http://127.0.0.1:${port}/api/read-only`, reason: 'url' }]);
 
     const allowedUrl = `${url}/allowed`;
     const allowed = await executeToolCall(
       page,
       { id: '2', name: 'apiRequest', input: { method: 'GET', url: allowedUrl } },
       undefined,
-      { allowDestructive: false, config: { block: [`http://127.0.0.1:${port}/**`], allow: [allowedUrl] } },
+      {
+        safety: { allowDestructive: false, config: { block: [`http://127.0.0.1:${port}/**`], allow: [allowedUrl] } },
+      },
     );
     assert.match(allowed.snapshot, /API GET .*\/allowed -> 200/);
   } finally {
@@ -323,7 +368,7 @@ test('documents why apiRequest is read-only-only: page.request bypasses the cont
   }
 });
 
-test('download flags a 0-byte file as an empty download, not a silent success', async () => {
+test('a 0-byte download is a failed action, so it cannot count as the exporter completing a download', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
@@ -336,14 +381,16 @@ test('download flags a 0-byte file as an empty download, not a silent success', 
     });
     await page.setContent(`<a id="download" href="https://app.test/empty.txt" download>Download</a>`);
 
-    const result = await executeToolCall(page, { id: '1', name: 'download', input: { locator: '#download' } });
-    assert.match(result.snapshot, /Download - empty\.txt \(0 bytes — an empty file was downloaded\)/);
+    await assert.rejects(
+      executeToolCall(page, { id: '1', name: 'download', input: { locator: '#download' } }),
+      /Download - empty\.txt is empty \(0 bytes\)/,
+    );
   } finally {
     await browser.close();
   }
 });
 
-test('download reports a real failure reason instead of claiming success', async () => {
+test("a download that fails is a failed action with Playwright's reason, not a success", async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
@@ -367,8 +414,10 @@ test('download reports a real failure reason instead of claiming success', async
     });
     await page.goto('https://app.test/page');
 
-    const result = await executeToolCall(page, { id: '1', name: 'download', input: { locator: '#download' } });
-    assert.match(result.snapshot, /Download - broken\.bin FAILED: /);
+    await assert.rejects(
+      executeToolCall(page, { id: '1', name: 'download', input: { locator: '#download' } }),
+      /Download - broken\.bin FAILED: /,
+    );
   } finally {
     await browser.close();
   }
@@ -499,16 +548,11 @@ test('openTab and switchTab track multiple pages by id and share live storage li
     await originalPage.goto('https://app.test/cart');
     await originalPage.evaluate(() => localStorage.setItem('counter', '1'));
     const tabs: TabRegistry = new Map([['tab-0', originalPage]]);
-    const browserLifecycle = createBrowserLifecycle({ browserEngine: 'chromium' });
+    const browserLifecycle = createBrowserLifecycle({ browsers: new BrowserTracker(), browserEngine: 'chromium' });
 
-    const openResult = await executeToolCall(
-      originalPage,
-      { id: '1', name: 'openTab', input: {} },
-      tabs,
-      undefined,
-      undefined,
+    const openResult = await executeToolCall(originalPage, { id: '1', name: 'openTab', input: {} }, tabs, {
       browserLifecycle,
-    );
+    });
     assert.match(openResult.snapshot, /Opened tab: tab-1\. Open tabs: tab-0, tab-1 \(active: tab-1\)\./);
     assert.ok(openResult.activePage);
     assert.equal(tabs.size, 2);
@@ -573,14 +617,9 @@ test('openInNewTab uses the shared lifecycle before navigating the replacement c
       },
     };
 
-    const result = await executeToolCall(
-      page,
-      { id: '1', name: 'openInNewTab', input: {} },
-      undefined,
-      undefined,
-      undefined,
-      lifecycle,
-    );
+    const result = await executeToolCall(page, { id: '1', name: 'openInNewTab', input: {} }, undefined, {
+      browserLifecycle: lifecycle,
+    });
 
     assert.equal(preparedContexts, 1);
     assert.equal(preparedPages, 1);
@@ -620,14 +659,9 @@ test('reopenBrowser launches the configured browser and prepares its context bef
       },
     };
 
-    const result = await executeToolCall(
-      page,
-      { id: '1', name: 'reopenBrowser', input: {} },
-      undefined,
-      undefined,
-      undefined,
-      lifecycle,
-    );
+    const result = await executeToolCall(page, { id: '1', name: 'reopenBrowser', input: {} }, undefined, {
+      browserLifecycle: lifecycle,
+    });
     reopenedBrowser = result.activePage?.context().browser() ?? undefined;
 
     assert.equal(preparedContexts, 1);
@@ -636,6 +670,436 @@ test('reopenBrowser launches the configured browser and prepares its context bef
     assert.match(result.activePage ? ((await result.activePage.textContent('h1')) ?? '') : '', /Reopened/);
   } finally {
     await reopenedBrowser?.close();
+    await browser.close();
+  }
+});
+
+// `download` starts waiting for the event before it clicks. If the click then fails, nothing awaits that wait,
+// and when it times out Node treats it as an unhandled rejection and ends the whole process.
+test('a download whose click fails rejects to its caller and leaves no unhandled rejection behind', async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(300);
+    await page.setContent('<button id="export">Export</button>');
+
+    await assert.rejects(download(page, '#no-such-control', { startTimeoutMs: 300 }), /Timeout 300ms exceeded/);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+
+    assert.deepEqual(unhandled, [], 'the abandoned wait for a download event must not surface later');
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    await browser.close();
+  }
+});
+
+test('a click that starts no download rejects once the download start timeout passes, with nothing left over', async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<button id="export">Export</button>');
+
+    await assert.rejects(
+      download(page, '#export', { startTimeoutMs: 300 }),
+      /Timeout 300ms exceeded while waiting for event "download"/,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    await browser.close();
+  }
+});
+
+function startStreamingServer(): Promise<{
+  origin: string;
+  state: { sent: number; closed: boolean };
+  stop: () => void;
+}> {
+  const state = { sent: 0, closed: false };
+  const server = createServer((request, response) => {
+    if (request.url === '/endless.bin') {
+      response.writeHead(200, {
+        'content-disposition': 'attachment; filename=endless.bin',
+        'content-type': 'application/octet-stream',
+      });
+      const timer = setInterval(() => {
+        state.sent += 1024;
+        response.write(Buffer.alloc(1024, 1));
+      }, 25);
+      response.on('close', () => {
+        state.closed = true;
+        clearInterval(timer);
+      });
+      return;
+    }
+    if (request.url === '/slow.bin') {
+      // Finishes, but not instantly: three chunks over ~450 ms.
+      response.writeHead(200, {
+        'content-disposition': 'attachment; filename=slow.bin',
+        'content-type': 'application/octet-stream',
+      });
+      let chunks = 0;
+      const timer = setInterval(() => {
+        response.write(Buffer.alloc(1024, 2));
+        if (++chunks === 3) {
+          clearInterval(timer);
+          response.end();
+        }
+      }, 150);
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(
+      '<a id="endless" href="/endless.bin" download>All data</a><a id="slow" href="/slow.bin" download>Slow</a>',
+    );
+  });
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () =>
+      resolve({
+        origin: `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`,
+        state,
+        stop: () => {
+          server.closeAllConnections();
+          server.close();
+        },
+      }),
+    ),
+  );
+}
+
+// A download that never finishes used to make `download` wait forever: nothing bounded the wait for the file to
+// be complete, only the wait for it to start.
+test(
+  'a download that never finishes is cancelled and reported as failed, not waited on forever',
+  { timeout: 20_000 },
+  async () => {
+    const app = await startStreamingServer();
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.goto(app.origin);
+
+      const startedAt = Date.now();
+      await assert.rejects(
+        download(page, '#endless', { completeTimeoutMs: 400 }),
+        /Download - endless\.bin FAILED: did not finish within 400ms and was cancelled/,
+      );
+
+      assert.ok(Date.now() - startedAt < 8000, 'returned promptly instead of waiting for the end of the stream');
+      // Cancelled for real: the browser dropped the connection, so the server stops being asked to send more.
+      const deadline = Date.now() + 5000;
+      while (!app.state.closed && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(app.state.closed, true, 'the browser stopped receiving the stream');
+    } finally {
+      await browser.close();
+      app.stop();
+    }
+  },
+);
+
+test('a download that finishes within the limit is still reported as a success', { timeout: 20_000 }, async () => {
+  const app = await startStreamingServer();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(app.origin);
+
+    const result = await download(page, '#slow', { completeTimeoutMs: 5000 });
+
+    assert.match(result.snapshot, /Download - slow\.bin \(3072 bytes\)/);
+    assert.doesNotMatch(result.snapshot, /FAILED/);
+  } finally {
+    await browser.close();
+    app.stop();
+  }
+});
+
+test('a burst in which not even the first repetition could be performed fails instead of reporting success', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<button id="real">Buy</button>');
+
+    await assert.rejects(burst(page, 'click', '#no-such-button', 3), /burst: no repetition could be performed/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a burst that stopped after some repetitions still reports what it did', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    // The button removes itself on the first click, like a submit that navigates away.
+    await page.setContent('<button id="go" onclick="this.remove()">Go</button>');
+
+    const result = await burst(page, 'click', '#go', 3);
+
+    assert.match(result.snapshot, /Burst: completed 1\/3 repetitions, then stopped/);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The network a burst caused is read right after it returns, so every response must already have arrived by then.
+// A server slower than the old fixed half-second settle used to have its answers land in the next step.
+async function slowEndpointServer(delayMs: number) {
+  const server = createServer((req, res) => {
+    if (req.url === '/') {
+      res.setHeader('content-type', 'text/html');
+      res.end(`<button id="buy" onclick="fetch('/api/order', { method: 'POST' })">Buy</button>`);
+      return;
+    }
+    setTimeout(() => {
+      res.setHeader('content-type', 'application/json');
+      res.end('{}');
+    }, delayMs);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as import('node:net').AddressInfo;
+  return { url: `http://127.0.0.1:${port}/`, stop: () => server.close() };
+}
+
+test('a burst waits for the responses of a slow endpoint before it returns', async () => {
+  const app = await slowEndpointServer(900);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const responses: string[] = [];
+    page.context().on('response', (response) => {
+      if (response.url().endsWith('/api/order')) responses.push(response.url());
+    });
+    await page.goto(app.url);
+
+    const result = await burst(page, 'click', '#buy', 3);
+
+    assert.equal(responses.length, 3, 'every answer to the burst must have arrived when burst returns');
+    assert.doesNotMatch(result.snapshot, /not answered/);
+  } finally {
+    await browser.close();
+    app.stop();
+  }
+});
+
+test('a burst reports the requests that still had no answer when its wait ran out', async () => {
+  const app = await slowEndpointServer(60_000);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(app.url);
+
+    const result = await burst(page, 'click', '#buy', 2);
+
+    assert.match(result.snapshot, /2 requests? sent by the burst had not been answered/);
+  } finally {
+    await browser.close();
+    app.stop();
+  }
+});
+
+test('navigate and apiRequest refuse an origin outside the policy, before any request is made', async () => {
+  const requested: string[] = [];
+  const server = createServer((request, response) => {
+    requested.push(request.url ?? '');
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('ok');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  const other = createServer((request, response) => {
+    requested.push(`other${request.url ?? ''}`);
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('other');
+  });
+  await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+  const otherPort = (other.address() as { port: number }).port;
+  const target = `http://127.0.0.1:${port}/`;
+  const elsewhere = `http://127.0.0.1:${otherPort}/secret`;
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const safety = { allowDestructive: false, originPolicy: createOriginPolicy(target) };
+
+    await assert.rejects(
+      executeToolCall(page, { id: '1', name: 'navigate', input: { url: elsewhere } }, undefined, { safety }),
+      /navigate: http:\/\/127\.0\.0\.1:\d+ is outside the allowed origins/,
+    );
+    await assert.rejects(
+      executeToolCall(page, { id: '2', name: 'apiRequest', input: { method: 'GET', url: elsewhere } }, undefined, {
+        safety,
+      }),
+      /apiRequest: .* is outside the allowed origins/,
+    );
+    assert.deepEqual(requested, [], 'the refused request never reached any server');
+
+    const own = await executeToolCall(page, { id: '3', name: 'navigate', input: { url: target } }, undefined, {
+      safety,
+    });
+    assert.match(own.url, new RegExp(`^${target}`));
+
+    const allowed = {
+      allowDestructive: false,
+      originPolicy: createOriginPolicy(target, [`http://127.0.0.1:${otherPort}`]),
+    };
+    const reached = await executeToolCall(
+      page,
+      { id: '4', name: 'apiRequest', input: { method: 'GET', url: elsewhere } },
+      undefined,
+      { safety: allowed },
+    );
+    assert.match(reached.snapshot, /-> 200/);
+    assert.deepEqual(requested, ['/', 'other/secret'], 'the application, then the allowed origin');
+  } finally {
+    await browser.close();
+    server.close();
+    other.close();
+  }
+});
+
+// Why a burst stopped is told as what it was, so the agent and the report do not blame a navigation for a button
+// that was disabled or covered.
+for (const [name, html, expected] of [
+  ['removed', '<button id="go" onclick="this.remove()">Go</button>', /the target is gone from the page/],
+  ['disabled', '<button id="go" onclick="this.disabled = true">Go</button>', /the target became disabled/],
+  [
+    'covered',
+    '<button id="go" onclick="document.body.insertAdjacentHTML(\'beforeend\', \'<div style=&quot;position:fixed;inset:0&quot;></div>\')">Go</button>',
+    /another element covered the target/,
+  ],
+] as const) {
+  test(`a burst that stopped because the target was ${name} says so`, async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(html);
+      const result = await burst(page, 'click', '#go', 3);
+      assert.match(result.snapshot, /Burst: completed 1\/3 repetitions, then stopped/);
+      assert.match(result.snapshot, expected);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+// A page often answers an action a moment later (a request, a debounce). The step result is what the agent decides
+// from, so every action that can cause such an answer waits for it the same way a click does.
+const LATE_ANSWER_PAGE = `
+  <input id="field" aria-label="Field">
+  <select id="choice" aria-label="Choice"><option>a</option><option>b</option></select>
+  <input id="flag" type="checkbox" aria-label="Flag">
+  <output id="answer"></output>
+  <script>
+    const answer = (text) => setTimeout(() => { document.getElementById('answer').textContent = text; }, 200);
+    document.getElementById('field').addEventListener('keydown', (event) => { if (event.key === 'Enter') answer('after-enter'); });
+    document.getElementById('field').addEventListener('input', () => answer('after-fill'));
+    document.getElementById('choice').addEventListener('change', () => answer('after-select'));
+    document.getElementById('flag').addEventListener('change', () => answer('after-check'));
+  </script>`;
+
+for (const [name, run, expected] of [
+  ['pressKey', (page: import('playwright').Page) => pressKey(page, '#field', 'Enter'), 'after-enter'],
+  ['fill', (page: import('playwright').Page) => fill(page, '#field', 'x'), 'after-fill'],
+  ['select', (page: import('playwright').Page) => select(page, '#choice', 'b'), 'after-select'],
+  ['check', (page: import('playwright').Page) => check(page, '#flag'), 'after-check'],
+] as const) {
+  test(`${name} returns the page as it is after the page has answered`, async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(LATE_ANSWER_PAGE);
+      const result = await run(page);
+      assert.match(result.snapshot, new RegExp(expected));
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+test('scroll without a locator moves the scroller that holds the content, not only the document', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    // The document does not scroll; an inner container does, as in most single-page application shells.
+    await page.setContent(`
+      <style>html, body { height: 100%; margin: 0; overflow: hidden } #shell { height: 100%; overflow-y: auto }</style>
+      <div id="shell"><div style="height: 5000px">tall content</div></div>`);
+    await scroll(page);
+    assert.ok((await page.evaluate(() => document.getElementById('shell')!.scrollTop)) > 0);
+
+    await page.setContent('<div style="height: 5000px">tall document</div>');
+    await scroll(page);
+    assert.ok((await page.evaluate(() => document.scrollingElement!.scrollTop)) > 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a storage summary does not hang on an IndexedDB database that is waiting on another connection', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://app.test/', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<main>app</main>' }),
+    );
+    await page.goto('https://app.test/');
+    // One connection stays open on version 1 and ignores the request to close; a second asks for version 2 and is
+    // blocked behind it. Opening the database for a look then waits in the same queue, behind that request.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const first = indexedDB.open('shop', 1);
+          first.onupgradeneeded = () => first.result.createObjectStore('orders');
+          first.onsuccess = () => {
+            const second = indexedDB.open('shop', 2);
+            second.onblocked = () => resolve();
+          };
+        }),
+    );
+    const started = Date.now();
+    const result = await Promise.race([
+      clearCookie(page),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('still waiting after 20 s')), 20_000)),
+    ]);
+    assert.match(result.snapshot, /indexedDB: shop \(unavailable/);
+    assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
+  } finally {
+    await browser.close();
+  }
+});
+
+// A control that only a mouse can use looks the same in the page as one a keyboard can; pressing a key on it is how
+// the difference shows, so the result has to say it.
+test('pressKey says when its element cannot take keyboard focus, and stays quiet when it can', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <button id="real">Save</button>
+      <div id="fake" onclick="this.textContent='clicked'">Contact support</div>
+      <a id="nohref" onclick="this.textContent='opened'">Cart</a>
+      <div id="custom" role="button" tabindex="0">Menu</div>
+    `);
+    for (const locator of ['#real', '#custom']) {
+      const result = await executeToolCall(page, { id: '1', name: 'pressKey', input: { locator, key: 'Enter' } });
+      assert.doesNotMatch(result.snapshot, /cannot take keyboard focus/, locator);
+    }
+    for (const locator of ['#fake', '#nohref']) {
+      const result = await executeToolCall(page, { id: '1', name: 'pressKey', input: { locator, key: 'Enter' } });
+      assert.match(
+        result.snapshot,
+        new RegExp(`Keyboard: ${locator} cannot take keyboard focus, so Enter did not reach it`),
+      );
+    }
+  } finally {
     await browser.close();
   }
 });

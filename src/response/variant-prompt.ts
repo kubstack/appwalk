@@ -1,3 +1,4 @@
+import type { ExpectationObservation } from '../types.js';
 import type { ResponseFixture } from './types.js';
 
 function compactPromptValue(value: unknown): unknown {
@@ -33,7 +34,19 @@ export function responseVariantPrompt(
   maxVariants: number,
   finalSnapshot = '',
   replayTimeline: Array<{ url: string; snapshot: string }> = [],
+  flowChecks: readonly ExpectationObservation[] = [],
 ): string {
+  // A derived scenario replays the whole flow, these checks included, before its own expectation is checked.
+  const checks = flowChecks.length
+    ? `The flow's own checks, replayed unchanged in every scenario:\n${flowChecks
+        .map(
+          (check) =>
+            `- ${[check.assertion, check.locator, check.value === undefined ? undefined : JSON.stringify(check.value), check.expectedCount === undefined ? undefined : `count ${check.expectedCount}`].filter(Boolean).join(' ')}`,
+        )
+        .join(
+          '\n',
+        )}\nDo not patch a value that one of these checks reads: the scenario would fail on the flow's own check. Choose another field.`
+    : 'The flow recorded no checks of its own.';
   const timeline = replayTimeline.length
     ? replayTimeline
         .map((step, index) => `${index + 1}. URL: ${step.url}\n${step.snapshot.slice(0, 1200)}`)
@@ -55,6 +68,8 @@ ${timeline}
 
 Observed final UI snapshot for the original flow:
 ${finalSnapshot}
+
+${checks}
 
 Return ONLY a JSON object with a "variants" array containing at most ${maxVariants} useful variants and a "reason" string. Each item must have:
 {"name":"short scenario name","sourceMethod":"POST","sourceUrl":"exact URL from the input","sourceOccurrence":1,"patches":[{"path":"$.existing.path","value": "new JSON value"}],"expectation":{"assertion":"containsText","locator":"role=heading[name=\"Pending\"]","value":"Pending"},"reason":"why this is a useful UI scenario"}

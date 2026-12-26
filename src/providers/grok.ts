@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { LlmProvider, ProviderCallOptions, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
 import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
+import { chooseToolCall, unansweredCallOutputs } from './function-calls.js';
 import {
   estimateRequestTokens,
   rateLimitHeadersSummary,
   rateLimitRetryDelayMs,
   sharedRateLimitCoordinator,
+  type RateLimitCoordinator,
 } from './rate-limit.js';
 import { Logger } from '../logging/logger.js';
 import { providerHttpError, ProviderRequestError, withHostedProviderRequest } from './request-policy.js';
@@ -52,6 +54,8 @@ export class GrokProvider implements LlmProvider {
   private convId: string;
   private tools: ReturnType<typeof toGrokTools> = [];
   private lastResponseId: string | null = null;
+  /** Calls the model made that were not run; the server holds them in the conversation and wants an answer to each. */
+  private unansweredCallIds: string[] = [];
   // The Responses API resends only the newest turn — server-side history reconstructed from
   // previous_response_id isn't in the wire body estimateRequestTokens() sees, so this
   // conversation's own last-observed size is the only way to guess what the server will really
@@ -61,7 +65,13 @@ export class GrokProvider implements LlmProvider {
   private requestIndex = 0;
   private readonly logger: Logger;
 
-  constructor(apiKey: string, model: string, logger = new Logger('quiet')) {
+  constructor(
+    apiKey: string,
+    model: string,
+    logger = new Logger('quiet'),
+    /** Shared by every provider of the process, since they all draw on one account's quota; a test passes its own. */
+    private readonly rateLimits: RateLimitCoordinator = sharedRateLimitCoordinator,
+  ) {
     this.apiKey = apiKey;
     this.model = model;
     this.logger = logger;
@@ -79,6 +89,7 @@ export class GrokProvider implements LlmProvider {
     signal?: AbortSignal;
   }): Promise<ProviderTurn> {
     this.lastResponseId = null;
+    this.unansweredCallIds = [];
     this.lastObservedInputTokens = undefined;
     this.convId = randomUUID();
     this.tools = toGrokTools(params.tools);
@@ -98,6 +109,7 @@ export class GrokProvider implements LlmProvider {
 
   async continue(toolResult: ToolResult, options?: ProviderCallOptions): Promise<ProviderTurn> {
     const input: unknown[] = [
+      ...unansweredCallOutputs(this.unansweredCallIds),
       {
         type: 'function_call_output',
         call_id: toolResult.toolCallId,
@@ -130,7 +142,8 @@ export class GrokProvider implements LlmProvider {
       model: this.model,
       input,
       tools: this.tools,
-      parallel_tool_calls: false,
+      // Only a request that has tools has calls to serialize.
+      ...(this.tools.length > 0 ? { parallel_tool_calls: false } : {}),
       max_output_tokens: maxOutputTokens,
     };
     if (this.lastResponseId) body.previous_response_id = this.lastResponseId;
@@ -168,7 +181,7 @@ export class GrokProvider implements LlmProvider {
         signal,
         logger: this.logger,
         beforeAttempt: (attemptSignal) =>
-          sharedRateLimitCoordinator.acquire(
+          this.rateLimits.acquire(
             `grok:${this.model}`,
             Math.max(
               estimateRequestTokens(body, maxOutputTokens),
@@ -186,7 +199,7 @@ export class GrokProvider implements LlmProvider {
     const { data } = result;
     const usage = data.usage;
     if (usage?.input_tokens !== undefined) this.lastObservedInputTokens = usage.input_tokens;
-    sharedRateLimitCoordinator.observe(`grok:${this.model}`, result.headers);
+    this.rateLimits.observe(`grok:${this.model}`, result.headers);
     this.logger.debug('provider.response_received', 'Grok response received', {
       provider: 'grok',
       model: this.model,
@@ -218,16 +231,13 @@ export class GrokProvider implements LlmProvider {
         },
       );
     }
-    const callItem = functionCalls[0];
-    if (callItem) {
-      return {
-        type: 'tool_call',
-        toolCall: {
-          id: callItem.call_id ?? '',
-          name: callItem.name ?? '',
-          input: callItem.arguments ? (JSON.parse(callItem.arguments) as Record<string, unknown>) : {},
-        },
-      };
+    const chosen = chooseToolCall(functionCalls);
+    this.unansweredCallIds = chosen?.unanswered ?? [];
+    if (chosen) {
+      if (chosen.malformed) {
+        this.logger.warn(`Grok wrote the arguments of ${chosen.toolCall.name} as text that is not JSON; using none.`);
+      }
+      return { type: 'tool_call', toolCall: chosen.toolCall };
     }
 
     const text = output

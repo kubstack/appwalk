@@ -1,8 +1,17 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DiscoveryManifest, DiscoveryManifestFlow, DiscoveryManifestRun } from './manifest.js';
+import { resolveAuthMethod } from '../auth-method.js';
 import { runOutcome } from './run-summaries.js';
 import type { ExplorationBatch } from './orchestrate.js';
+import type { FlowFinding } from './run-types.js';
+
+/** A flow's finding as the manifest records it: on the flow it belongs to, so without the run's flow index. */
+function manifestFinding(finding: FlowFinding | undefined): DiscoveryManifestFlow['finding'] {
+  if (!finding) return undefined;
+  const { status, summary, failure } = finding;
+  return { status, summary, ...(failure === undefined ? {} : { failure }) };
+}
 
 function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
   let nextFlowId = 1;
@@ -29,7 +38,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
         startUrl: flow.startUrl,
         responseFixtures: confirmed?.responseFixtures,
         origin: 'discovered',
-        finding: run.findings.find((finding) => finding.flowIndex === runFlowIndex),
+        finding: manifestFinding(run.findings.find((finding) => finding.flowIndex === runFlowIndex)),
       });
     }
     for (const derived of run.confirmedFlows.filter((flow) => flow.origin === 'derived')) {
@@ -41,7 +50,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
       flows.push({
         id,
         runId: run.runId,
-        runFlowIndex: derived.sourceFlowIndex,
+        runFlowIndex: source.runFlowIndex,
         name: derived.name,
         title: derived.title,
         verified: true,
@@ -60,8 +69,15 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
     return {
       id: run.runId,
       name: run.runName,
+      account: run.args.accountName,
+      auth: resolveAuthMethod({
+        storageState: run.args.storageStatePath,
+        email: run.args.email,
+        password: run.args.password,
+      }),
       persona: run.args.personaName,
       personaIntent: outcome.personaIntent,
+      devicePreset: outcome.devicePreset,
       maxSteps: run.args.maxSteps,
       scope: run.args.scope,
       expectations: run.args.expectations,
@@ -73,15 +89,11 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
   });
 
   return {
-    version: 2,
+    version: 3,
     executionId: batch.executionId,
     url: batch.args.url,
     createdAt: new Date().toISOString(),
-    exhausted: batch.runs.some((run) => Boolean(run.error) || Boolean(run.discovery?.exhausted)),
-    setup: {
-      requiresLogin: Boolean(batch.args.email || batch.args.password),
-      storageStatePath: batch.args.storageStatePath,
-    },
+    exhausted: batch.runs.some((run) => Boolean(run.discovery?.exhausted)),
     intent: {
       scope: batch.args.scope,
       expectations: batch.args.expectations,

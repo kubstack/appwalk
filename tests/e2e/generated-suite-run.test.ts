@@ -1,0 +1,432 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type RequestListener } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { writeGeneratedSuite } from '../../src/cli/generated-suite.js';
+import type { CodegenOptions } from '../../src/codegen/spec.js';
+import type { EvidenceEntry } from '../../src/evidence/log.js';
+import type { ResponseFixture, ResponseVariant } from '../../src/response/types.js';
+import { defaultRedactor } from '../../src/security/redaction.js';
+
+// These tests run generated suites with the real Playwright test runner. What a generated test does to
+// the browser around it cannot be judged from its source text alone.
+
+function entry(name: string, input: Record<string, unknown> = {}): EvidenceEntry {
+  return {
+    index: 0,
+    flowIndex: 0,
+    timestamp: '2026-01-01T00:00:00.000Z',
+    toolCall: { name, input },
+    network: [],
+    console: [],
+  } as EvidenceEntry;
+}
+
+const APP_PAGE = '<!doctype html><h1>app</h1>';
+
+type SuiteFlows = Array<{
+  name: string;
+  entries: EvidenceEntry[];
+  devicePreset?: string;
+  account?: string;
+  responseFixtures?: ResponseFixture[];
+  origin?: 'discovered' | 'derived';
+  baseResponseFixtures?: ResponseFixture[];
+  responseVariant?: ResponseVariant;
+}>;
+
+/**
+ * A response scenario that replays exactly the captured responses: only a derived flow's test answers requests from
+ * captured responses, so the matching of those responses is tested through one with no patch of its own.
+ */
+function replayingCaptured(name: string, captured: ResponseFixture[], entries: EvidenceEntry[]): SuiteFlows[number] {
+  const fixtures = captured.map((fixture) => ({ occurrence: 1, ...fixture }));
+  const source = fixtures[0]!;
+  return {
+    name,
+    origin: 'derived',
+    baseResponseFixtures: fixtures,
+    responseFixtures: fixtures,
+    responseVariant: {
+      name: 'Captured responses',
+      sourceMethod: source.method,
+      sourceUrl: source.url,
+      sourceOccurrence: source.occurrence,
+      patches: [],
+      expectation: { assertion: 'containsText', locator: 'body', value: '' },
+    },
+    entries,
+  };
+}
+
+async function runGeneratedSuite(
+  flowsOrBuilder: SuiteFlows | ((appUrl: string) => SuiteFlows),
+  probe: string,
+  handler: RequestListener = (_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(APP_PAGE);
+  },
+  codegenOptions: Partial<CodegenOptions> = {},
+): Promise<{ status: number | null; output: string; spec: string }> {
+  const server = createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  // Below the repository so `playwright/test` resolves exactly as it does for a user with a local install.
+  const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-run-'));
+  try {
+    const flows = typeof flowsOrBuilder === 'function' ? flowsOrBuilder(url) : flowsOrBuilder;
+    const output = writeGeneratedSuite(directory, flows, { url, ...codegenOptions });
+    writeFileSync(output.specPath, readFileSync(output.specPath, 'utf8') + '\n' + probe);
+    // Asynchronous on purpose: the app under test is served from this very process.
+    const result = await new Promise<{ status: number | null; output: string }>((resolve) => {
+      const child = spawn(
+        join(process.cwd(), 'node_modules', '.bin', 'playwright'),
+        ['test', 'discovered.spec.ts', '--workers=1', '--reporter=line'],
+        { cwd: directory },
+      );
+      let output = '';
+      child.stdout.on('data', (chunk) => (output += chunk));
+      child.stderr.on('data', (chunk) => (output += chunk));
+      const timer = setTimeout(() => child.kill('SIGKILL'), 120_000);
+      child.on('close', (status) => {
+        clearTimeout(timer);
+        resolve({ status, output });
+      });
+    });
+    return { status: result.status, output: result.output, spec: readFileSync(output.specPath, 'utf8') };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+// Runs after the generated tests in the same worker: a context a test opened and did not close is still
+// alive here, because `browser` is shared across the worker's tests.
+const NOTHING_LEFT_OPEN = `test('zz-probe: no browser context outlives the tests above', async ({ browser }) => {
+  expect(browser.contexts()).toHaveLength(0);
+});
+`;
+
+test('generated tests that open their own browser contexts close every one, so none outlives the test', async () => {
+  const run = await runGeneratedSuite(
+    [
+      { name: 'Opens a second tab', entries: [entry('openInNewTab')] },
+      { name: 'Restarts the browser', entries: [entry('reopenBrowser')] },
+      { name: 'Does both', entries: [entry('openInNewTab'), entry('reopenBrowser')] },
+    ],
+    NOTHING_LEFT_OPEN,
+  );
+
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /4 passed/);
+});
+
+test('a device-profile test that also opens contexts closes its own context and the ones it opened', async () => {
+  const run = await runGeneratedSuite(
+    [{ name: 'Mobile restart', devicePreset: 'iPhone 13', entries: [entry('openInNewTab'), entry('reopenBrowser')] }],
+    NOTHING_LEFT_OPEN,
+  );
+
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /2 passed/);
+});
+
+test('a generated download test passes in the real runner, with the click and the wait started together', async () => {
+  const run = await runGeneratedSuite(
+    [{ name: 'Exports a file', entries: [entry('download', { locator: '#export' })] }],
+    '',
+    (request, response) => {
+      if (request.url === '/report.csv') {
+        response.writeHead(200, {
+          'content-disposition': 'attachment; filename=report.csv',
+          'content-type': 'text/csv',
+        });
+        response.end('id,total\n1,10\n');
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<!doctype html><a id="export" href="/report.csv" download>Export</a>');
+    },
+  );
+
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /1 passed/);
+  assert.match(run.spec, /Promise\.all\(\[page\.waitForEvent\('download'\)/);
+});
+
+test('a generated test that refers to the login account types and checks the real value from the credentials file', async () => {
+  const flowAt = (appUrl: string) => ({
+    name: 'Note with account name',
+    entries: [
+      {
+        ...entry('fill', { locator: '#note', value: '{{credential:username}}' }),
+      },
+      entry('click', { locator: '#go' }),
+      {
+        ...entry('verifyExpectation', {
+          expectationIndex: 1,
+          assertion: 'containsText',
+          locator: '#echo',
+          value: 'Note: {{credential:username}}',
+        }),
+        result: {
+          url: appUrl,
+          snapshot: '-',
+          expectation: {
+            expectationIndex: 1,
+            status: 'met' as const,
+            assertion: 'containsText' as const,
+            locator: '#echo',
+            value: 'Note: {{credential:username}}',
+            detail: 'ok',
+          },
+        },
+      },
+    ],
+  });
+  const sessionDirectory = mkdtempSync(join(tmpdir(), 'appwalk-session-'));
+  const sessionPath = join(sessionDirectory, 'session.json');
+  writeFileSync(sessionPath, JSON.stringify({ cookies: [], origins: [] }));
+  const run = await runGeneratedSuite(
+    (appUrl) => [flowAt(appUrl)],
+    '',
+    (_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        '<!doctype html><input id="note"><button id="go" onclick="document.getElementById(\'echo\').textContent = \'Note: \' + document.getElementById(\'note\').value">Go</button><output id="echo"></output>',
+      );
+    },
+    // A stored session means the suite does not log in; it still needs the account to type and check.
+    {
+      accounts: {
+        default: { username: 'qa.tester@example.com', password: 's3cretpass-9X', storageStatePath: sessionPath },
+      },
+    },
+  );
+  rmSync(sessionDirectory, { recursive: true, force: true });
+
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /1 passed/);
+  assert.match(run.spec, /\.fill\(credentials\('default'\)\.username\)/);
+  assert.doesNotMatch(run.spec, /loginWithConfiguredCredentials/, 'no login: a session is in use');
+  assert.doesNotMatch(run.spec, /qa\.tester@example\.com|s3cretpass|\{\{credential/);
+});
+
+test('a generated suite answers a request with a sensitive query value from its captured response', async () => {
+  const paths = ['/api/search?q=shoes', '/api/search?q=a,b&session=abc123&page=2'];
+  const run = await runGeneratedSuite(
+    (appUrl) => [
+      replayingCaptured(
+        'Search',
+        // Captured URLs are stored redacted, exactly as the evidence recorder writes them.
+        paths.map((path) => ({
+          method: 'GET',
+          url: defaultRedactor.url(new URL(path, appUrl).href),
+          status: 200,
+          body: { from: 'fixture' },
+        })),
+        [
+          {
+            ...entry('click', { locator: '#go' }),
+          },
+          {
+            ...entry('verifyExpectation', {
+              expectationIndex: 1,
+              assertion: 'containsText',
+              locator: '#out',
+              value: 'fixture|fixture',
+            }),
+            result: {
+              url: appUrl,
+              snapshot: '-',
+              expectation: {
+                expectationIndex: 1,
+                status: 'met' as const,
+                assertion: 'containsText' as const,
+                locator: '#out',
+                value: 'fixture|fixture',
+                detail: 'ok',
+              },
+            },
+          },
+        ],
+      ),
+    ],
+    '',
+    (request, response) => {
+      if (request.url?.startsWith('/api/')) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end('{"from":"server"}');
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        `<!doctype html><button id="go">Go</button><output id="out"></output><script>
+          document.getElementById('go').onclick = async () => {
+            const rows = await Promise.all(${JSON.stringify(paths)}.map((path) => fetch(path).then((r) => r.json())));
+            document.getElementById('out').textContent = rows.map((row) => row.from).join('|');
+          };
+        </script>`,
+      );
+    },
+  );
+
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /1 passed/);
+});
+
+test('a generated suite gives each repeated request the response captured at its position', async () => {
+  const run = await runGeneratedSuite(
+    (appUrl) => [
+      replayingCaptured(
+        'Polls the cart',
+        [3, 4].map((occurrence) => ({
+          method: 'GET',
+          url: new URL('/api/cart', appUrl).href,
+          occurrence,
+          status: 200,
+          body: occurrence === 3 ? 'third' : 'fourth',
+        })),
+        [
+          entry('click', { locator: '#go' }),
+          {
+            ...entry('verifyExpectation', {
+              expectationIndex: 1,
+              assertion: 'containsText',
+              locator: '#out',
+              value: 'server,server,third,fourth,fourth',
+            }),
+            result: {
+              url: appUrl,
+              snapshot: '-',
+              expectation: {
+                expectationIndex: 1,
+                status: 'met' as const,
+                assertion: 'containsText' as const,
+                locator: '#out',
+                value: 'server,server,third,fourth,fourth',
+                detail: 'ok',
+              },
+            },
+          },
+        ],
+      ),
+    ],
+    '',
+    (request, response) => {
+      if (request.url === '/api/cart') {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end('"server"');
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<!doctype html><button id="go">Go</button><output id="out"></output><script>
+        document.getElementById('go').onclick = async () => {
+          const seen = [];
+          for (let call = 0; call < 5; call += 1) seen.push(await (await fetch('/api/cart')).json());
+          document.getElementById('out').textContent = seen.join(',');
+        };
+      </script>`);
+    },
+  );
+
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /1 passed/);
+});
+
+// An application that knows two users: a login form for alice, and a session cookie that already says bob.
+function twoUserApp(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse): void {
+  const user = /(?:^|; )user=([^;]+)/.exec(request.headers.cookie ?? '')?.[1];
+  response.writeHead(200, { 'content-type': 'text/html' });
+  if (user) {
+    response.end(`<!doctype html><main><h1>Welcome ${user}</h1></main>`);
+    return;
+  }
+  response.end(`<!doctype html><main>
+    <label for="username">Username</label><input id="username" name="username">
+    <label for="password">Password</label><input id="password" name="password" type="password">
+    <button id="go">Sign In</button></main>
+    <script>
+      document.getElementById('go').addEventListener('click', () => {
+        const user = document.getElementById('username').value;
+        if (document.getElementById('password').value !== user + '-pass') return;
+        history.pushState({}, '', '/home');
+        document.body.innerHTML = '<main><h1>Welcome ' + user + '</h1></main>';
+      });
+    </script>`);
+}
+
+function welcomes(user: string, account: string, finalUrl: string): SuiteFlows[number] {
+  const expectation = {
+    expectationIndex: 1,
+    status: 'met',
+    assertion: 'containsText',
+    locator: 'h1',
+    value: `Welcome ${user}`,
+    detail: 'ok',
+  };
+  return {
+    name: `Sees the welcome of ${user} as ${account}`,
+    account,
+    entries: [
+      {
+        ...entry('verifyExpectation', { ...expectation, status: undefined, detail: undefined }),
+        result: { url: finalUrl, snapshot: '-', expectation },
+      } as EvidenceEntry,
+    ],
+  };
+}
+
+test('flows of two accounts each run signed in as their own, by login and by stored session', async () => {
+  const sessionDirectory = mkdtempSync(join(tmpdir(), 'appwalk-two-accounts-'));
+  const sessionPath = join(sessionDirectory, 'bob.json');
+  writeFileSync(
+    sessionPath,
+    JSON.stringify({
+      cookies: [
+        {
+          name: 'user',
+          value: 'bob',
+          domain: '127.0.0.1',
+          path: '/',
+          expires: -1,
+          httpOnly: false,
+          secure: false,
+          sameSite: 'Lax',
+        },
+      ],
+      origins: [],
+    }),
+  );
+  try {
+    const run = await runGeneratedSuite(
+      (url) => [welcomes('alice', 'alice', `${url}home`), welcomes('bob', 'bob', url)],
+      '',
+      twoUserApp,
+      {
+        accounts: {
+          alice: { username: 'alice', password: 'alice-pass' },
+          bob: { storageStatePath: sessionPath },
+        },
+      },
+    );
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.output, /2 passed/);
+    assert.match(run.spec, /loginWithConfiguredCredentials\(page, 'alice'\)/);
+    assert.match(run.spec, /test\.describe\('bob'/);
+  } finally {
+    rmSync(sessionDirectory, { recursive: true, force: true });
+  }
+});
+
+test('a test signed in as the wrong account fails, so the accounts above were really told apart', async () => {
+  const run = await runGeneratedSuite((url) => [welcomes('bob', 'alice', `${url}home`)], '', twoUserApp, {
+    accounts: { alice: { username: 'alice', password: 'alice-pass' } },
+  });
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.output, /Welcome bob/);
+});

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Writable } from 'node:stream';
 import test from 'node:test';
-import { Logger } from '../../src/logging/logger.js';
+import { Logger, streamSupportsColor } from '../../src/logging/logger.js';
 
 function outputFor(level: 'normal' | 'verbose' | 'debug', callback: (logger: Logger) => void): string {
   let output = '';
@@ -67,7 +67,9 @@ test('interactive output carries status through color alone, never a status glyp
   // No checkmarks, arrows, or warning signs anywhere — color alone is the status signal (never
   // bold — a tone is never boosted to bold), and the old ad hoc "ok"/"!" bracket tags never
   // come back either.
-  assert.doesNotMatch(output, /[✓✗⚠▸]|ok\]|!\]|;1m/);
+  assert.doesNotMatch(output, /[✓✗⚠▸]|ok\]|!\]/);
+  // Bold is the escape `ESC [ 1 m`, alone or among others (`ESC [ 36 ; 1 m`).
+  assert.equal(/\[(?:\d+;)*1(?:;\d+)*m/.test(output), false, 'a tone is never boosted to bold');
 });
 
 test('info carries no color at all; debug gets neutral gray, never a status color', () => {
@@ -212,4 +214,40 @@ test('task() is a plain passthrough at quiet level', async () => {
   );
   const result = await logger.task('Launching browser', async () => 'ok');
   assert.equal(result, 'ok');
+});
+
+test('colors follow NO_COLOR when it is set to something, and an empty NO_COLOR changes nothing', () => {
+  const saved = { NO_COLOR: process.env.NO_COLOR, FORCE_COLOR: process.env.FORCE_COLOR };
+  const terminal = Object.assign(new Writable({ write: (_c, _e, done) => done() }), { isTTY: true });
+  try {
+    delete process.env.FORCE_COLOR;
+    process.env.NO_COLOR = '';
+    assert.equal(streamSupportsColor(terminal), true, 'an empty NO_COLOR is no NO_COLOR');
+    process.env.NO_COLOR = '1';
+    assert.equal(streamSupportsColor(terminal), false);
+    delete process.env.NO_COLOR;
+    process.env.FORCE_COLOR = '0';
+    assert.equal(streamSupportsColor(terminal), false);
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+test('forced colors on a stream that is not a terminal do not fill it with spinner frames', async () => {
+  let output = '';
+  const stream = new Writable({
+    write(chunk, _encoding, done) {
+      output += chunk.toString();
+      done();
+    },
+  });
+  const logger = new Logger('normal', stream, {}, { color: true });
+  await logger.task('Working', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.equal(output.includes('\r') || output.includes('\u001b[K'), false);
+  assert.match(output, /Working/);
 });

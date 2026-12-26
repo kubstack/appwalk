@@ -2,29 +2,41 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Browser, type BrowserContext, type Page } from 'playwright';
 import { runAgentLoop, type LoopResult } from '../agent/loop.js';
+import { accountsOf, DEFAULT_ACCOUNT } from '../accounts.js';
+import { createOriginPolicy } from '../safety/origin-policy.js';
 import { PERSONAS } from '../agent/personas.js';
+import { flowOrigins } from '../agent/state-change.js';
+import { PROVIDER_API_KEY_ENV, providerApiKey, type ProviderName, type RunConfig } from '../config.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import { login } from '../browser/login.js';
 import { dismissKnownConsentBanner } from '../browser/consent.js';
 import { EvidenceLog, readEvidenceLog, type EvidenceEntry, type EvidenceReadIssue } from '../evidence/log.js';
 import { EvidenceRecorder, type RuntimeErrorEntry } from '../evidence/recorder.js';
 import { extractResponseFixtures } from '../response/variants.js';
-import type { ExpectationObservation } from '../types.js';
-import type { SafetyConfig } from '../safety/guard.js';
+import type { BlockedRequest, SafetyConfig } from '../safety/guard.js';
 import { installDestructiveActionGuard } from '../safety/guard.js';
+import { createUploadInputPolicy } from '../security/upload-inputs.js';
+import { toPersistedEntry } from './persisted-entry.js';
+import { resolveAuthMethod } from '../auth-method.js';
 import { logError } from '../logging/logger.js';
 import { Redactor } from '../security/redaction.js';
+import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
-import { extractActions } from '../verify/replay.js';
+import { expectedObservations, extractActions, type ReplayableStep } from '../verify/replay.js';
 import type { CliArgs } from './args.js';
-import { EXIT_CODES } from '../exit-codes.js';
 import { appLogger, setAppLogger } from './logger-state.js';
 import { runWithConcurrencyLimit } from './concurrency.js';
 import { createProvider } from './provider-factory.js';
 import { executeReplay } from './replay-execution.js';
 import { runResponseVariants } from './response-variant-runner.js';
-import type { ConfirmedFlow, FlowFinding, SafetyEvent } from './run-types.js';
-import { closeBrowserWithTimeout, closeTrackedContexts, createBrowserLifecycle } from './browser-lifecycle.js';
+import { codegenStartUrl, fixtureBaseId, type ConfirmedFlow, type FlowFinding, type SafetyEvent } from './run-types.js';
+import {
+  BrowserTracker,
+  closeBrowserWithTimeout,
+  closeTrackedContexts,
+  createBrowserLifecycle,
+  createFlowStarter,
+} from './browser-lifecycle.js';
 import {
   attachCrashDetection,
   attachPopupDetection,
@@ -37,7 +49,9 @@ import {
   summarizeSafety,
   classifyReplayFailure,
   summarizeRuntimeErrors,
+  blockedRequestCount,
   hasMinimumChallengeEvidence,
+  selectFlowsForReplay,
 } from './run-summaries.js';
 
 export { deviceContextOptions } from './browser-lifecycle.js';
@@ -49,7 +63,7 @@ export {
   startTracing,
   stopTracing,
 } from './browser-observability.js';
-export { runOutcome, summarizeSafety, hasMinimumChallengeEvidence } from './run-summaries.js';
+export { runOutcome, summarizeSafety, hasMinimumChallengeEvidence, blockedRequestCount } from './run-summaries.js';
 export { writeDiscoveryArtifacts } from './discovery-manifest-writer.js';
 
 export interface ExplorationRun {
@@ -67,6 +81,8 @@ export interface ExplorationRun {
   runtimeErrors: ReportRuntimeError[];
   replayFailures: Record<number, NonNullable<ReportFlow['replayFailure']>>;
   error?: string;
+  /** The user cancelled the execution while this run was in progress or before it started, so its work is partial. */
+  cancelled?: true;
 }
 
 export interface ExplorationBatch {
@@ -77,6 +93,8 @@ export interface ExplorationBatch {
   allEntries: EvidenceEntry[];
   confirmedFlows: ConfirmedFlow[];
   evidenceIssues: EvidenceReadIssue[];
+  /** The signal that cancelled the execution, once the user did; set by the caller that handles signals. */
+  cancelledBy?: 'SIGINT' | 'SIGTERM';
   redactor: Redactor;
 }
 
@@ -92,11 +110,14 @@ async function navigateOrLogin(
   startUrl = args.url,
   logger = appLogger,
 ) {
-  if (hasPreloadedState || args.storageStatePath) {
+  const method = hasPreloadedState
+    ? 'storageState'
+    : resolveAuthMethod({ storageState: args.storageStatePath, email: args.email, password: args.password });
+  if (method === 'storageState') {
     logger.debug('browser.navigation_started', 'Navigating with preloaded storage state', { startUrl });
     await page.goto(startUrl);
     await dismissKnownConsentBanner(page);
-  } else if (args.email && args.password) {
+  } else if (method === 'credentials' && args.email && args.password) {
     logger.debug('browser.navigation_started', 'Navigating with credential login', { startUrl });
     await login(page, startUrl, args.email, args.password, logger);
   } else {
@@ -107,76 +128,43 @@ async function navigateOrLogin(
 }
 
 export function redactorForArgs(args: CliArgs): Redactor {
-  const apiKeyEnvVar =
-    args.provider === 'gemini'
-      ? 'GEMINI_API_KEY'
-      : args.provider === 'grok'
-        ? 'XAI_API_KEY'
-        : args.provider === 'openai'
-          ? 'OPENAI_API_KEY'
-          : 'ANTHROPIC_API_KEY';
+  // Before the provider is resolved (arguments only) any provider's key may be the one in use.
+  const providerKeys = args.provider
+    ? [providerApiKey(args.provider)]
+    : (Object.keys(PROVIDER_API_KEY_ENV) as ProviderName[]).map((provider) => providerApiKey(provider));
   return new Redactor([
     args.email,
     args.password,
     args.storageStatePath,
     args.safetyConfigPath,
-    args.provider === 'ollama' ? undefined : process.env[apiKeyEnvVar],
-    // A run's own email/password/storageState overrides the global auth for that run only (see
-    // createPersonaRuns) — fold them in here too, since this redactor is shared (the execution's
-    // evidence log, the app logger) rather than rebuilt per run.
-    ...(args.runs ?? []).flatMap((run) => [run.email, run.password, run.storageState]),
+    ...providerKeys,
+    // The named accounts too: this redactor is shared (the execution's evidence log, the app logger) by runs
+    // that sign in as different accounts, so it must know every one of their secrets.
+    ...Object.values(args.accounts).flatMap((account) => [account.email, account.password, account.storageState]),
   ]);
-}
-
-function validatePersona(args: CliArgs) {
-  const persona = args.personaName ? PERSONAS[args.personaName] : undefined;
-  if (args.personaName && !persona) {
-    appLogger.error('Unknown persona "' + args.personaName + '". Available: ' + Object.keys(PERSONAS).join(', '));
-    process.exit(EXIT_CODES.executionError);
-  }
-  return persona;
 }
 
 async function exploreAndVerify(
   args: CliArgs,
+  redactor: Redactor,
   evidenceLog: EvidenceLog,
   runId: string,
   runName: string,
   signal?: AbortSignal,
 ): Promise<ExplorationRun> {
-  return exploreAndVerifyInBrowser(args, evidenceLog, runId, runName, signal);
-}
-
-async function exploreAndVerifyInBrowser(
-  args: CliArgs,
-  evidenceLog: EvidenceLog,
-  runId: string,
-  runName: string,
-  signal?: AbortSignal,
-): Promise<ExplorationRun> {
-  const persona = validatePersona(args);
+  // The name was checked against the known personas when the options were resolved (`applyConfig`).
+  const persona = args.personaName ? PERSONAS[args.personaName] : undefined;
   const runLogger = appLogger.child({ runId, persona: args.personaName ?? runName });
   const provider = args.provider;
   const model = args.model;
   if (!provider || !model) throw new Error('Provider and model must be configured before starting an exploration run.');
-  const requiresApiKey = provider !== 'ollama';
-  const apiKeyEnvVar =
-    provider === 'gemini'
-      ? 'GEMINI_API_KEY'
-      : provider === 'grok'
-        ? 'XAI_API_KEY'
-        : provider === 'openai'
-          ? 'OPENAI_API_KEY'
-          : 'ANTHROPIC_API_KEY';
-  const apiKey = requiresApiKey ? process.env[apiKeyEnvVar] : undefined;
-  if (requiresApiKey && !apiKey) {
-    throw new Error('Set ' + apiKeyEnvVar + ' before starting an exploration run.');
-  }
-  const redactor = redactorForArgs(args);
+  // Presence was checked once, before the execution started (`main`); here the key is only read.
+  const apiKey = providerApiKey(provider);
 
   const evidencePath = join(args.output, 'evidence.jsonl');
   const safetyConfig = loadSafetyConfig(args.safetyConfigPath);
   const safetyEvents: SafetyEvent[] = [];
+  const redirectEvents: SafetyEvent[] = [];
   let safetyPhase: SafetyEvent['phase'] = 'exploration';
   let activeRecorder: EvidenceRecorder | undefined;
   let runtimeServicesReady = false;
@@ -186,17 +174,25 @@ async function exploreAndVerifyInBrowser(
   // call will actually read, not a stale one from a flow that already ended.
   const tabRegistryHandle: TabRegistryHandle = { tabs: new Map() };
   const guardOptions = {
+    originPolicy: createOriginPolicy(args.url, args.allowOrigins),
     allowDestructive: args.allowDestructive,
-    blockMethods: args.blockMethods,
     config: safetyConfig,
     logger: runLogger,
-    onBlocked: (request: { method: string; url: string }) => {
+    onBlocked: (request: BlockedRequest) => {
       safetyEvents.push({ phase: safetyPhase, ...request });
       activeRecorder?.markSafetyBlocked(request);
     },
+    onRedirectedPastRule: (request: BlockedRequest) => {
+      redirectEvents.push({ phase: safetyPhase, ...request });
+    },
   };
 
+  const uploadInputs = createUploadInputPolicy(args.uploadsDir);
+
+  // Every browser this run launches, whichever lifecycle starts it, so the end of the run can close what is left.
+  const browsers = new BrowserTracker();
   const browserLifecycle = createBrowserLifecycle({
+    browsers,
     browserEngine: args.browserEngine,
     storageStatePath: args.storageStatePath,
     persona,
@@ -221,11 +217,23 @@ async function exploreAndVerifyInBrowser(
     const context = await browserLifecycle.createContext(browser);
     const page = await browserLifecycle.createPage(context);
     attachPopupDetection(page, runLogger, tabRegistryHandle);
+    // What is written down (evidence, manifest, generated tests) is `runEntries`, with credentials turned into references
+    // and secrets blanked. What actually ran is `rawSteps`, held in memory only, and is what replay reproduces: a step
+    // with its secrets taken out can describe what it did but no longer do it.
     const runEntries: EvidenceEntry[] = [];
+    const rawSteps: Array<ReplayableStep & { flowIndex: number }> = [];
+    const persist = (entry: EvidenceEntry): EvidenceEntry =>
+      toPersistedEntry(entry, redactor, { username: args.email, password: args.password });
 
     await runLogger.task('Navigating to application URL', () =>
       navigateOrLogin(page, args, false, args.url, runLogger),
     );
+    // The browser as the run's setup left it (login or a supplied session). Every flow starts from this, in
+    // exploration and in replay, so no flow inherits what an earlier one did. Held in memory only: it
+    // carries the live session.
+    const baselineStorageState = await context.storageState({ indexedDB: true });
+    // The session is a secret from here on, whether a login created it or a storage state supplied it.
+    redactor.learn(storageStateSecrets(baselineStorageState));
     // Start recording after setup so login and token-refresh traffic never become application
     // fixtures. Also context-scoped, for the same reason.
     const recorder = new EvidenceRecorder(context, runLogger, { redactor });
@@ -246,11 +254,17 @@ async function exploreAndVerifyInBrowser(
       scope: args.scope,
       expectations: args.expectations,
       logger: runLogger,
-      getSafetyBlockCount: () => safetyEvents.filter((event) => event.phase === 'exploration').length,
+      getSafetyBlockCount: () => blockedRequestCount(safetyEvents, 'exploration', guardOptions.originPolicy.allowed),
       tabRegistryHandle,
       redactor,
       safety: guardOptions,
+      uploadInputs,
       signal,
+      startFlowPage: createFlowStarter({
+        lifecycle: browserLifecycle,
+        baseline: baselineStorageState,
+        logger: runLogger,
+      }),
       browserRestartHooks: traceSession,
       browserLifecycle,
       // The lifecycle adapter prepares every new context/page before its first navigation. This
@@ -272,7 +286,15 @@ async function exploreAndVerifyInBrowser(
           runtimeErrors,
           webSocketFrames,
         } satisfies EvidenceEntry;
-        const safeEntry = redactor.redact(entry, { preserveToolInputs: true }) as EvidenceEntry;
+        const safeEntry = persist(entry);
+        rawSteps.push({
+          flowIndex,
+          toolCall: step.toolCall,
+          error: step.error,
+          result: step.result?.expectation
+            ? { expectation: { status: step.result.expectation.status, detail: step.result.expectation.detail } }
+            : undefined,
+        });
         runEntries.push(safeEntry);
         evidenceLog.append(safeEntry);
       },
@@ -282,24 +304,36 @@ async function exploreAndVerifyInBrowser(
     await traceSession?.finish();
     await closeBrowserWithTimeout(discovery.finalPage.context().browser(), runLogger, 'exploration');
     runLogger.debug('exploration.finalization_completed', 'Exploration cleanup completed');
-    const explorationBlockedRequests = safetyEvents.filter((event) => event.phase === 'exploration').length;
+    const explorationBlockedRequests = blockedRequestCount(
+      safetyEvents,
+      'exploration',
+      guardOptions.originPolicy.allowed,
+    );
     if (explorationBlockedRequests > 0) {
       runLogger.warn(
         `Safety policy blocked ${explorationBlockedRequests} destructive request${explorationBlockedRequests === 1 ? '' : 's'} during exploration`,
       );
     }
-    runLogger.info(
-      `Exploration completed: ${discovery.flows.length} flow(s) found${discovery.exhausted ? '; action budget reached' : ''}`,
-    );
+    if (discovery.error) {
+      // The flows found before the failure are still verified and turned into tests below.
+      runLogger.error(
+        `Exploration stopped early by an error after ${discovery.flows.length} flow(s): ${discovery.error}`,
+      );
+    } else {
+      runLogger.info(
+        `Exploration completed: ${discovery.flows.length} flow(s) found${discovery.exhausted ? '; action budget reached' : ''}`,
+      );
+    }
     runLogger.debug('exploration.completed', 'Exploration completed', {
       flowsFound: discovery.flows.length,
       exhausted: discovery.exhausted,
+      stopReason: discovery.stopReason,
     });
 
-    const verifiedFlows = discovery.flows
-      .map((flow, index) => ({ flow, index }))
-      .filter(({ flow }) => flow.verified || persona?.intent === 'challenge');
     const allEntries = runEntries;
+    const verifiedFlows = selectFlowsForReplay(discovery.flows, persona, (flowIndex) =>
+      rawSteps.filter((step) => step.flowIndex === flowIndex),
+    );
     const confirmedFlows: ConfirmedFlow[] = [];
     const replayConfirmedIds: number[] = [];
     const findings: FlowFinding[] = [];
@@ -310,9 +344,17 @@ async function exploreAndVerifyInBrowser(
       phase: 'exploration' | 'replay';
       flowIndex?: number;
     }> = recorder.runtimeErrors.map((error) => ({ error, phase: 'exploration' }));
-    let runError: string | undefined;
+    let runError: string | undefined = discovery.error;
 
-    if (verifiedFlows.length > 0) {
+    // Set when the cancellation cut the run short: during exploration, or by stopping the replay before every
+    // discovered flow was verified.
+    let cancelled = discovery.stopReason === 'cancelled';
+
+    if (cancelled) {
+      runLogger.warn(
+        `Cancelled: ${discovery.flows.length} discovered flow(s) were not verified by replay, so none become tests`,
+      );
+    } else if (verifiedFlows.length > 0) {
       runLogger.phase(
         `Verifying ${verifiedFlows.length} of ${discovery.flows.length} discovered flow(s) by replay in a clean session`,
       );
@@ -323,16 +365,20 @@ async function exploreAndVerifyInBrowser(
         replayBrowser = await browserLifecycle.launchBrowser();
         try {
           for (const { flow, index } of verifiedFlows) {
+            if (signal?.aborted) {
+              cancelled = true;
+              runLogger.warn('Cancelled: the remaining discovered flows were not verified by replay');
+              break;
+            }
             safetyPhase = 'replay';
             const flowLogger = runLogger.child({ flowIndex: index + 1 });
             const flowEntries = allEntries.filter((entry) => entry.flowIndex === index);
-            const actions = extractActions(flowEntries);
-            const hasCoreAction =
-              !persona?.coreActionTypes || actions.some((action) => persona.coreActionTypes!.includes(action.name));
-            const findingCandidate = persona?.intent === 'challenge' && !flow.verified && hasCoreAction;
-            const expectedExpectations = flowEntries
-              .filter((entry) => entry.result?.expectation)
-              .map((entry) => entry.result!.expectation!) as ExpectationObservation[];
+            const flowSteps = rawSteps.filter((step) => step.flowIndex === index);
+            const actions = extractActions(flowSteps);
+            // Only an unverified challenge flow that performed its defining action reaches this point
+            // (see selectFlowsForReplay), so being unverified here is itself the candidate finding.
+            const findingCandidate = persona?.intent === 'challenge' && !flow.verified;
+            const expectedExpectations = expectedObservations(flowSteps);
             if (!replayBrowser) throw new Error('Replay browser was not initialized.');
             const replayExecution = await executeReplay({
               replayBrowser,
@@ -346,12 +392,15 @@ async function exploreAndVerifyInBrowser(
               redactor,
               flowLogger,
               guardOptions,
-              getSafetyBlockCount: () => safetyEvents.filter((event) => event.phase === 'replay').length,
+              uploadInputs,
+              baselineStorageState,
+              getSafetyBlockCount: () => blockedRequestCount(safetyEvents, 'replay', guardOptions.originPolicy.allowed),
               navigateOrLogin,
               setActiveRecorder: (nextRecorder) => {
                 activeRecorder = nextRecorder;
               },
               trackedContexts: replayContexts,
+              browsers,
             });
             replayBrowser = replayExecution.replayBrowser;
             const replayResult = replayExecution.replayResult;
@@ -373,7 +422,7 @@ async function exploreAndVerifyInBrowser(
                       ? 'The replay did not reproduce the recorded expectation signals.'
                       : 'The replay did not reach the recorded verification state.',
                 cause: classifyReplayFailure(replayResult, replayRecorder.runtimeErrors),
-                step: replayResult.failedAt ? replayResult.failedAt.index + 1 : undefined,
+                step: replayResult.failedAt?.step,
                 action: replayResult.failedAt?.action,
                 error: replayResult.failedAt?.error,
                 lastUrl: replayResult.finalUrl,
@@ -382,9 +431,10 @@ async function exploreAndVerifyInBrowser(
             }
             if (findingCandidate) {
               const hasEvidence = hasMinimumChallengeEvidence(
-                expectedExpectations.length,
+                expectedExpectations,
                 replayRecorder.network,
                 replayRecorder.runtimeErrors,
+                flowOrigins(flow.startUrl, replayResult.finalUrl),
               );
               const confirmedFinding =
                 !replayResult.failedAt &&
@@ -397,7 +447,7 @@ async function exploreAndVerifyInBrowser(
                 status: confirmedFinding ? 'confirmed' : 'inconclusive',
                 summary: flow.finalText || 'The application did not satisfy the challenge verification condition.',
                 failure: replayResult.failedAt
-                  ? `step ${replayResult.failedAt.index}, ${replayResult.failedAt.action}: ${replayResult.failedAt.error}`
+                  ? `step ${replayResult.failedAt.step}, ${replayResult.failedAt.action}: ${replayResult.failedAt.error}`
                   : replayResult.safetyBlocked > 0
                     ? `Replay was limited by safety policy: ${replayResult.safetyBlocked} request${replayResult.safetyBlocked === 1 ? '' : 's'} blocked.`
                     : !replayResult.expectationsReproduced
@@ -405,7 +455,7 @@ async function exploreAndVerifyInBrowser(
                       : replayResult.verificationPassed
                         ? 'The replay defended the application on the clean session.'
                         : !hasEvidence
-                          ? 'The flow recorded no explicit expectation, failed request, or runtime error — not enough evidence to confirm either way.'
+                          ? 'The flow recorded no decided expectation check, and no failed request or runtime error of the application — not enough evidence to confirm either way.'
                           : undefined,
               };
               findings.push(finding);
@@ -418,13 +468,8 @@ async function exploreAndVerifyInBrowser(
             if (!replayResult.reproduced) {
               if (replayResult.failedAt) {
                 flowLogger.warn(
-                  `Flow ${index + 1} not confirmed: replay could not complete the ${replayResult.failedAt.action} action at step ${replayResult.failedAt.index + 1}`,
+                  `Flow ${index + 1} not confirmed: replay could not complete the ${replayResult.failedAt.action} action at step ${replayResult.failedAt.step}`,
                 );
-                flowLogger.debug('replay.step_failed', 'Replay action failed', {
-                  stepIndex: replayResult.failedAt.index,
-                  action: replayResult.failedAt.action,
-                  error: replayResult.failedAt.error,
-                });
               } else if (!replayResult.expectationsReproduced) {
                 flowLogger.warn(`Flow ${index + 1} not confirmed: expected result was not reproduced`);
               } else if (replayResult.safetyBlocked > 0) {
@@ -442,13 +487,18 @@ async function exploreAndVerifyInBrowser(
               name: flow.finalText || 'Flow ' + (index + 1),
               title: flow.title,
               entries: flowEntries,
-              startUrl: index === 0 ? undefined : flow.startUrl,
-              startStorageState: index === 0 ? undefined : flow.startStorageState,
-              responseFixtures: extractResponseFixtures(flowEntries, args.url, args.responseFixtureMaxBytes, redactor),
+              startUrl: codegenStartUrl(index, flow.startUrl),
+              responseFixtures: extractResponseFixtures(
+                flowEntries,
+                guardOptions.originPolicy.allowed,
+                args.responseFixtureMaxBytes,
+                redactor,
+              ),
               origin: 'discovered',
               sourceFlowIndex: index,
-              fixtureBaseId: `${runId}-flow-${index + 1}`,
+              fixtureBaseId: fixtureBaseId(runId, index),
               devicePreset: persona?.devicePreset,
+              account: args.accountName,
             };
             confirmedFlows.push(baseFlow);
 
@@ -479,6 +529,7 @@ async function exploreAndVerifyInBrowser(
 
             if (baseFlow.responseFixtures?.length && responseVariantAudit.enabled) {
               const variantRun = await runResponseVariants({
+                signal,
                 replayBrowser,
                 baseFlow,
                 flow,
@@ -496,22 +547,28 @@ async function exploreAndVerifyInBrowser(
                 redactor,
                 flowLogger,
                 guardOptions,
-                getSafetyBlockCount: () => safetyEvents.filter((event) => event.phase === 'replay').length,
+                uploadInputs,
+                baselineStorageState,
+                getSafetyBlockCount: () =>
+                  blockedRequestCount(safetyEvents, 'replay', guardOptions.originPolicy.allowed),
                 navigateOrLogin,
                 setActiveRecorder: (nextRecorder) => {
                   activeRecorder = nextRecorder;
                 },
                 trackedContexts: replayContexts,
+                browsers,
                 evidenceLog,
+                persist,
               });
               replayBrowser = variantRun.replayBrowser;
+              if (variantRun.cancelled) cancelled = true;
               confirmedFlows.push(...variantRun.confirmedFlows);
               runtimeErrorEntries.push(...variantRun.runtimeErrorEntries);
             }
             await closeTrackedContexts(replayContexts, flowLogger, `flow ${index + 1} finalization`);
           }
         } finally {
-          const replayBlockedRequests = safetyEvents.filter((event) => event.phase === 'replay').length;
+          const replayBlockedRequests = blockedRequestCount(safetyEvents, 'replay', guardOptions.originPolicy.allowed);
           if (replayBlockedRequests > 0) {
             runLogger.warn(
               `Safety policy blocked ${replayBlockedRequests} destructive request${replayBlockedRequests === 1 ? '' : 's'} during replay`,
@@ -521,13 +578,14 @@ async function exploreAndVerifyInBrowser(
           await closeBrowserWithTimeout(replayBrowser, runLogger, 'replay');
         }
       } catch (error) {
-        runError = logError(error);
-        runLogger.error(`Replay stopped before all discovered flows were verified: ${runError}`);
+        const replayError = logError(error);
+        runError = runError ? `${runError}; ${replayError}` : replayError;
+        runLogger.error(`Replay stopped before all discovered flows were verified: ${replayError}`);
         runLogger.debug('replay.incomplete', 'Replay stopped with partial results', {
           confirmedFlows: confirmedFlows.length,
           replayConfirmed: replayConfirmedIds.length,
           findings: findings.length,
-          error: runError,
+          error: replayError,
         });
       }
     } else {
@@ -535,7 +593,7 @@ async function exploreAndVerifyInBrowser(
     }
 
     const summarizedRuntimeErrors = summarizeRuntimeErrors(runtimeErrorEntries);
-    const summarizedSafety = summarizeSafety(safetyEvents);
+    const summarizedSafety = summarizeSafety(safetyEvents, redirectEvents, guardOptions.originPolicy.allowed);
     summarizedSafety.safetyRelatedRuntimeErrors = runtimeErrorEntries
       .filter(({ error }) => error.safetyRelated)
       .reduce((total) => total + 1, 0);
@@ -555,24 +613,27 @@ async function exploreAndVerifyInBrowser(
       runtimeErrors: summarizedRuntimeErrors,
       replayFailures,
       error: runError,
+      ...(cancelled ? { cancelled: true as const } : {}),
     };
   } finally {
-    await closeBrowserWithTimeout(browser, runLogger, 'exploration owner');
+    // The normal path finishes the trace right after exploration. If something threw before that, the trace is saved
+    // here, while its browser is still open; finishing twice does nothing the second time.
+    await traceSession?.finish();
+    await browsers.closeAll(runLogger);
   }
 }
 
 export function createPersonaRuns(args: CliArgs): Array<{ id: string; name: string; args: CliArgs }> {
-  const configuredRuns = args.runs?.length
+  const configuredRuns: RunConfig[] = args.runs?.length
     ? args.runs
     : [{ name: args.personaName ? `${args.personaName} baseline` : 'default' }];
 
+  const accounts = accountsOf(args);
   return configuredRuns.map((run, index) => {
-    // A run declaring any auth field of its own (e.g. so concurrent personas don't share one
-    // login session) replaces the global auth entirely for that run, rather than mixing fields
-    // from both — a run-level storageState paired with a leftover global email/password would
-    // otherwise leave navigateOrLogin's storageState-wins priority silently ignoring the run's
-    // own credentials, or vice versa.
-    const overridesAuth = run.email !== undefined || run.password !== undefined || run.storageState !== undefined;
+    // The run signs in as one whole account (a login or a session), never as a mix of fields from two: the config
+    // was validated so that the name exists.
+    const accountName = run.account ?? DEFAULT_ACCOUNT;
+    const account = accounts[accountName]!;
     return {
       id: `run-${index + 1}`,
       name: run.name,
@@ -583,18 +644,50 @@ export function createPersonaRuns(args: CliArgs): Array<{ id: string; name: stri
         maxSteps: run.maxSteps ?? args.maxSteps,
         scope: run.scope ?? args.scope,
         expectations: run.expect !== undefined ? run.expect : args.expectations,
-        email: overridesAuth ? run.email : args.email,
-        password: overridesAuth ? run.password : args.password,
-        storageStatePath: overridesAuth ? run.storageState : args.storageStatePath,
+        accountName,
+        email: account.email,
+        password: account.password,
+        storageStatePath: account.storageState,
       },
     };
   });
 }
 
-export async function exploreRuns(args: CliArgs, executionId: string, signal?: AbortSignal): Promise<ExplorationBatch> {
+type PersonaRun = ReturnType<typeof createPersonaRuns>[number];
+
+/** The account a run signs in as, or nothing for a run that signs in as nobody. Runs signed in as one account share
+ * whatever the application keeps for it (a cart, drafts, settings, its sessions), so one run's actions would change
+ * what another run sees and replays. */
+export function signedInAccountOf(run: PersonaRun): string | undefined {
+  return run.args.email || run.args.storageStatePath ? run.args.accountName : undefined;
+}
+
+/** Names the runs that wait for each other because they share an account, for the log of a concurrent execution. */
+export function waitingForSharedAccounts(runs: readonly PersonaRun[]): string | undefined {
+  const byAccount = new Map<string, string[]>();
+  for (const run of runs) {
+    const account = signedInAccountOf(run);
+    if (account !== undefined) byAccount.set(account, [...(byAccount.get(account) ?? []), run.name]);
+  }
+  const lines = [...byAccount]
+    .filter(([, names]) => names.length > 1)
+    .map(([account, names]) => {
+      const quoted = names.map((name) => `"${name}"`);
+      return `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)} sign in as account "${account}", so they run one after the other`;
+    });
+  return lines.length ? lines.join('; ') : undefined;
+}
+
+/** `redactor` is the one the rest of the execution (its log) uses too, so what a run learns, such as a session, is
+ * known everywhere at once. */
+export async function exploreRuns(
+  args: CliArgs,
+  executionId: string,
+  signal?: AbortSignal,
+  redactor: Redactor = redactorForArgs(args),
+): Promise<ExplorationBatch> {
   mkdirSync(args.output, { recursive: true });
   const evidencePath = join(args.output, 'evidence.jsonl');
-  const redactor = redactorForArgs(args);
   const evidenceLog = new EvidenceLog(evidencePath, redactor);
 
   const configuredRuns = createPersonaRuns(args);
@@ -606,36 +699,18 @@ export async function exploreRuns(args: CliArgs, executionId: string, signal?: A
     // to reach every persona's spinner-using task() calls without threading a logger through.
     setAppLogger(appLogger.withPlainTasks());
   }
-  const runs = await runWithConcurrencyLimit(configuredRuns, concurrency, async (configuredRun, runIndex) => {
-    const personaLabel = configuredRun.args.personaName ?? configuredRun.name;
-    const batchRunLogger = appLogger.child({ persona: personaLabel });
-    appLogger.phase(`Persona ${runIndex + 1}/${configuredRuns.length}: ${personaLabel}`);
-    try {
-      const run = await exploreAndVerify(configuredRun.args, evidenceLog, configuredRun.id, configuredRun.name, signal);
-      batchRunLogger.phase(
-        `Summary: ${run.replayConfirmedIds.length} of ${run.discovery?.flows.length ?? 0} discovered flow(s) replay-confirmed`,
-        {
-          runId: configuredRun.id,
-          flowsFound: run.discovery?.flows.length ?? 0,
-          replayConfirmed: run.replayConfirmedIds.length,
-          findings: run.findings.length,
-        },
-      );
-      if (runOutcome(run).stopReason !== 'completed') {
-        const reason =
-          runOutcome(run).stopReason === 'budget_exhausted'
-            ? 'the action budget was exhausted'
-            : runOutcome(run).stopReason === 'no_progress'
-              ? 'exploration stopped after repeated no-progress attempts'
-              : 'exploration ended before the next flow was completed';
-        batchRunLogger.warn(`Coverage incomplete: ${reason}`);
-      }
-      return run;
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      const message = error instanceof Error ? error.message : String(error);
-      batchRunLogger.error(`Persona failed: ${message}`);
-      const failedRun: ExplorationRun = {
+  if (concurrency > 1) {
+    const waiting = waitingForSharedAccounts(configuredRuns);
+    if (waiting) appLogger.info(`${waiting}: they would share what the application keeps for the account.`);
+  }
+  const runs = await runWithConcurrencyLimit(
+    configuredRuns,
+    concurrency,
+    async (configuredRun, runIndex) => {
+      const personaLabel = configuredRun.args.personaName ?? configuredRun.name;
+      const batchRunLogger = appLogger.child({ persona: personaLabel });
+      // A run that produced nothing, because it failed or was cancelled before it could.
+      const emptyRun = (outcome: { error: string } | { cancelled: true }): ExplorationRun => ({
         runId: configuredRun.id,
         runName: configuredRun.name,
         args: configuredRun.args,
@@ -648,11 +723,56 @@ export async function exploreRuns(args: CliArgs, executionId: string, signal?: A
         safety: emptySafety(),
         runtimeErrors: [],
         replayFailures: {},
-        error: redactor.text(message),
-      };
-      return failedRun;
-    }
-  });
+        ...outcome,
+      });
+      if (signal?.aborted) {
+        // Runs waiting for a free slot when the cancellation arrives are not started.
+        batchRunLogger.warn('Cancelled before this run started');
+        return emptyRun({ cancelled: true });
+      }
+      appLogger.phase(`Persona ${runIndex + 1}/${configuredRuns.length}: ${personaLabel}`);
+      try {
+        const run = await exploreAndVerify(
+          configuredRun.args,
+          redactor,
+          evidenceLog,
+          configuredRun.id,
+          configuredRun.name,
+          signal,
+        );
+        batchRunLogger.phase(
+          `Summary: ${run.replayConfirmedIds.length} of ${run.discovery?.flows.length ?? 0} discovered flow(s) replay-confirmed`,
+          {
+            runId: configuredRun.id,
+            flowsFound: run.discovery?.flows.length ?? 0,
+            replayConfirmed: run.replayConfirmedIds.length,
+            findings: run.findings.length,
+          },
+        );
+        if (runOutcome(run).stopReason !== 'completed') {
+          const reason =
+            runOutcome(run).stopReason === 'budget_exhausted'
+              ? 'the action budget was exhausted'
+              : runOutcome(run).stopReason === 'no_progress'
+                ? 'exploration stopped after repeated no-progress attempts'
+                : runOutcome(run).stopReason === 'error'
+                  ? 'exploration stopped because of an error'
+                  : runOutcome(run).stopReason === 'cancelled'
+                    ? 'the execution was cancelled'
+                    : 'exploration ended before the next flow was completed';
+          batchRunLogger.warn(`Coverage incomplete: ${reason}`);
+        }
+        return run;
+      } catch (error) {
+        // Whatever the cancellation interrupted (browser launch, login, a provider call) is not this run's failure.
+        if (signal?.aborted) return emptyRun({ cancelled: true });
+        const message = error instanceof Error ? error.message : String(error);
+        batchRunLogger.error(`Persona failed: ${message}`);
+        return emptyRun({ error: redactor.text(message) });
+      }
+    },
+    signedInAccountOf,
+  );
 
   const evidence = readEvidenceLog(evidencePath);
   if (evidence.issues.length > 0) {

@@ -1,7 +1,10 @@
 import { isValidBurstCount } from '../limits.js';
+import { isPointerInterceptionError } from '../browser/actions.js';
 import type { ExpectationObservation } from '../types.js';
 import type { ExpectationResult, FlowResult, LoopStep } from './loop-types.js';
 import type { StepResult } from '../types.js';
+import { actionLabel } from './action-labels.js';
+import { pageContent } from './page-content.js';
 
 export function actionBudgetCost(toolCall: { name: string; input: Record<string, unknown> }): number {
   if (toolCall.name !== 'burst') return 1;
@@ -10,39 +13,23 @@ export function actionBudgetCost(toolCall: { name: string; input: Record<string,
 }
 
 export const DEFAULT_CONTEXT_CHECKPOINT_ACTIONS = 8;
-export const MODEL_SNAPSHOT_MAX_CHARS = 18_000;
+const MODEL_SNAPSHOT_MAX_CHARS = 18_000;
 export const CHECKPOINT_ACTIONS = 10;
 export const CHECKPOINT_FLOW_SUMMARY_MAX_CHARS = 500;
 export const MAX_EMPTY_FLOW_ENDINGS = 3;
-
-export function actionLabel(name: string): string {
-  const labels: Record<string, string> = {
-    navigate: 'Navigate',
-    click: 'Click',
-    doubleClick: 'Double click',
-    fill: 'Fill field',
-    select: 'Select option',
-    pressKey: 'Press key',
-    check: 'Check option',
-    uncheck: 'Uncheck option',
-    hover: 'Hover element',
-    dragAndDrop: 'Drag and drop',
-    waitFor: 'Wait for element',
-    reload: 'Reload page',
-    goBack: 'Go back',
-    goForward: 'Go forward',
-    setViewportSize: 'Set viewport',
-    download: 'Download file',
-    verifyExpectation: 'Verify expectation',
-  };
-  return labels[name] ?? name;
-}
+/** Consecutive invalid `flowComplete` calls tolerated before the run ends. They cost no action budget, so this is
+ * the only bound on a model that keeps sending one. */
+export const MAX_INVALID_FLOW_COMPLETES = 3;
 
 export function actionFailureReason(error: string): string {
-  if (/strict mode violation/i.test(error)) return 'the locator matched more than one element';
-  if (/intercepts pointer events/i.test(error)) return 'another element blocked the interaction';
-  if (/timeout/i.test(error)) return 'the target did not become available in time';
-  return (error.split('\n')[0] ?? error).replace(/^locator\.[^:]+:\s*/i, '');
+  // The first line is Playwright's message; the call log under it also lists request and response headers, whose
+  // words (`keep-alive: timeout=5`) say nothing about why the action failed.
+  const message = error.split('\n')[0] ?? error;
+  if (/strict mode violation/i.test(message)) return 'the locator matched more than one element';
+  // A covered target times out; only the call log names the element that covered it.
+  if (isPointerInterceptionError(error)) return 'another element blocked the interaction';
+  if (/timeout/i.test(message)) return 'the target did not become available in time';
+  return message.replace(/^locator\.[^:]+:\s*/i, '');
 }
 
 export function actionDescription(name: string, input: Record<string, unknown>): string {
@@ -69,22 +56,15 @@ export function aggregateExpectationResults(
   });
 }
 
-// Checks result *presence*, not field truthiness — a step with a real but empty snapshot must not be
-// skipped; only a step with no result at all (an error) falls through to an earlier entry.
-export function lastKnownUrl(history: LoopStep[], fallback: string): string {
+/** The state the page was left in by the last step that produced one, or undefined when none did. Checks result
+ * *presence*, not field truthiness — a step with a real but empty snapshot must not be skipped; only a step with
+ * no result at all (an error) falls through to an earlier entry. */
+export function lastStepResult(history: LoopStep[]): StepResult | undefined {
   for (let i = history.length - 1; i >= 0; i--) {
     const result = history[i]?.result;
-    if (result) return result.url;
+    if (result) return result;
   }
-  return fallback;
-}
-
-export function lastKnownSnapshot(history: LoopStep[]): string {
-  for (let i = history.length - 1; i >= 0; i--) {
-    const result = history[i]?.result;
-    if (result) return result.snapshot;
-  }
-  return '';
+  return undefined;
 }
 
 export function clipForCheckpoint(value: string, maxChars: number): string {
@@ -94,19 +74,37 @@ export function clipForCheckpoint(value: string, maxChars: number): string {
   return `${value.slice(0, headChars)}\n...[snapshot clipped]...\n${value.slice(-tailChars)}`;
 }
 
+/** What the model is shown of a page: its address and its snapshot, clipped, as data from the application. */
+export function pageObservation(page: Pick<StepResult, 'url' | 'snapshot'>): string {
+  return pageContent(`URL: ${page.url}\n${clipForCheckpoint(page.snapshot, MODEL_SNAPSHOT_MAX_CHARS)}`);
+}
+
+/** The action budget left, as the agent is told it after every action and at every new context. With none left, the
+ * agent is told to end the flow while it still can report what it observed. */
+export function remainingBudgetLine(remainingSteps: number): string {
+  const line = `Remaining loop budget: ${remainingSteps} steps.`;
+  if (remainingSteps > 0) return line;
+  return `${line} That was the last action: call \`flowComplete\` now, and describe what your checks actually showed.`;
+}
+
 export function checkpointInput(
   history: LoopStep[],
   flowStartIndex: number,
   currentSnapshot: StepResult,
   flows: FlowResult[],
   remainingSteps: number,
+  lastActionNotes: readonly string[] = [],
 ): string {
   const recentActions = history
     .slice(Math.max(flowStartIndex, history.length - CHECKPOINT_ACTIONS))
     .map((step, index) => {
       const action = step.toolCall ? `${step.toolCall.name} ${JSON.stringify(step.toolCall.input)}` : '(no tool call)';
-      const outcome = step.error ? `error: ${step.error}` : step.result ? `URL: ${step.result.url}` : 'no result';
-      return `${index + 1}. ${clipForCheckpoint(action, 900)} -> ${clipForCheckpoint(outcome, 500)}`;
+      const outcome = step.error
+        ? `error: ${pageContent(clipForCheckpoint(step.error, 500))}`
+        : step.result
+          ? `URL: ${pageContent(step.result.url)}`
+          : 'no result';
+      return `${index + 1}. ${clipForCheckpoint(action, 900)} -> ${outcome}`;
     })
     .join('\n');
   const completedFlows = flows
@@ -126,10 +124,9 @@ Recent actions in the current flow:
 ${recentActions || '(none)'}
 
 Current page:
-URL: ${currentSnapshot.url}
-  ${clipForCheckpoint(currentSnapshot.snapshot, MODEL_SNAPSHOT_MAX_CHARS)}
-
-Remaining loop budget: ${remainingSteps} steps.`;
+${pageObservation(currentSnapshot)}
+${lastActionNotes.length > 0 ? `\nResult of the last action:\n${lastActionNotes.join('\n')}\n` : ''}
+${remainingBudgetLine(remainingSteps)}`;
 }
 
 export function nextFlowInput(flows: FlowResult[], currentSnapshot: StepResult, remainingSteps: number): string {
@@ -146,8 +143,7 @@ Completed flows:
 ${completedFlows || '(none)'}
 
 Current page:
-URL: ${currentSnapshot.url}
-${clipForCheckpoint(currentSnapshot.snapshot, MODEL_SNAPSHOT_MAX_CHARS)}
+${pageObservation(currentSnapshot)}
 
-Remaining loop budget: ${remainingSteps} steps.`;
+${remainingBudgetLine(remainingSteps)}`;
 }

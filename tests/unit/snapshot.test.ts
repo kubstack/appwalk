@@ -15,10 +15,15 @@ function fakePage(evaluateResults: Array<(() => unknown) | Error>): { page: Page
   let call = 0;
   const page = {
     locator: () => ({ ariaSnapshot: async () => '- generic' }),
-    evaluate: async () => {
+    evaluateHandle: async () => {
       const result = evaluateResults[call++]!;
       if (result instanceof Error) throw result;
-      return result();
+      const dom = { observation: result(), nodes: [] };
+      return {
+        evaluate: async (read: (value: typeof dom) => unknown) => read(dom),
+        getProperty: async () => ({}),
+        dispose: async () => undefined,
+      };
     },
     waitForLoadState: async () => {
       state.waitForLoadStateCalls.push(1);
@@ -28,7 +33,13 @@ function fakePage(evaluateResults: Array<(() => unknown) | Error>): { page: Page
   return { page: page as unknown as Page, waitForLoadStateCalls: state.waitForLoadStateCalls };
 }
 
-const EMPTY_DOM_OBSERVATION = () => ({ interactiveElements: [], frames: [], hasHorizontalOverflow: false });
+const EMPTY_DOM_OBSERVATION = () => ({
+  interactiveElements: [],
+  interactiveOmitted: 0,
+  frames: [],
+  framesOmitted: 0,
+  hasHorizontalOverflow: false,
+});
 
 test('captureSnapshot retries once after "Execution context was destroyed", the transient error any navigating action can trigger', async () => {
   const { page, waitForLoadStateCalls } = fakePage([

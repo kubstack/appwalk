@@ -44,7 +44,7 @@ function validateSchema(value: unknown, schema: Schema, path: string, errors: st
 
   const type = schema.type;
   if (typeof type === 'string' && !schemaTypeMatches(value, type)) {
-    errors.push(`${path} must be a ${type}.`);
+    errors.push(`${path} must be ${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}.`);
     return;
   }
 

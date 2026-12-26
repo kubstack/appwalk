@@ -1,13 +1,75 @@
+import type { ExpectationStatus } from '../types.js';
 import { EXIT_CODES } from '../exit-codes.js';
+import { isApplicationError } from '../evidence/application-error.js';
 import type { ReportCoverage } from './coverage.js';
 
-type ExecutionOutcome = 'passed' | 'findings' | 'inconclusive' | 'failed';
+type ExecutionOutcome = 'passed' | 'findings' | 'inconclusive' | 'failed' | 'cancelled';
+
+/** Shown for an execution the user stopped. */
+const CANCELLED_OUTCOME_LABEL = 'cancelled — stopped before finishing, results are partial';
+
+export interface OutcomeDescription {
+  tone: 'success' | 'warning' | 'critical';
+  label: string;
+}
+
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/** The causes buildExecutionReport found for an inconclusive outcome, named one by one. */
+function inconclusiveCauses(report: ExecutionReport): string {
+  const { summary } = report;
+  const causes: string[] = [];
+  if (summary.inconclusiveFindings > 0) causes.push(`${plural(summary.inconclusiveFindings, 'finding')} inconclusive`);
+  if (summary.replayConfirmed === 0) causes.push('nothing replay-confirmed');
+  const exhaustedRuns = report.runs.filter((run) => run.exhausted).length;
+  const coverage = [
+    exhaustedRuns > 0 ? `the action budget ran out in ${plural(exhaustedRuns, 'run')}` : undefined,
+    summary.safetyBlockedRequests > 0
+      ? `${plural(summary.safetyBlockedRequests, 'request')} blocked by the safety policy`
+      : undefined,
+    summary.runtimeErrors > 0 ? plural(summary.runtimeErrors, 'runtime error') : undefined,
+  ].filter((cause) => cause !== undefined);
+  if (coverage.length > 0) causes.push(`coverage incomplete: ${coverage.join(', ')}`);
+  else if (summary.coverageIncomplete) causes.push('coverage incomplete');
+  return causes.length > 0 ? causes.join('; ') : 'see the issues in the report';
+}
+
+/** What an execution came to, in words, read from the exit code the report already carries so that report.html and the
+ * terminal summary cannot say something other than the process exit code does. */
+export function describeOutcome(report: ExecutionReport): OutcomeDescription {
+  const { summary } = report;
+  if (summary.cancelled) return { tone: 'warning', label: CANCELLED_OUTCOME_LABEL };
+  switch (report.exitCode) {
+    case EXIT_CODES.success:
+      return { tone: 'success', label: 'passed — every confirmed flow verified cleanly' };
+    case EXIT_CODES.findings:
+      return { tone: 'warning', label: `${plural(summary.confirmedFindings, 'finding')} confirmed` };
+    case EXIT_CODES.executionError:
+      return {
+        tone: 'critical',
+        label:
+          summary.errors > 0
+            ? 'failed — an execution error stopped one or more runs'
+            : 'failed — an error in the evidence or the generated tests, see the issues',
+      };
+    default: {
+      if (summary.evidenceWarnings === 0)
+        return { tone: 'warning', label: `inconclusive — ${inconclusiveCauses(report)}` };
+      const found = summary.confirmedFindings > 0 ? `; ${plural(summary.confirmedFindings, 'finding')} confirmed` : '';
+      return {
+        tone: 'warning',
+        label: `inconclusive — ${plural(summary.evidenceWarnings, 'issue')} with the evidence or the generated tests${found}`,
+      };
+    }
+  }
+}
 
 export const REPORT_EXIT_CODES = {
   passed: EXIT_CODES.success,
   findings: EXIT_CODES.findings,
   failed: EXIT_CODES.executionError,
   inconclusive: EXIT_CODES.inconclusive,
+  cancelled: EXIT_CODES.interrupted,
 } as const satisfies Record<ExecutionOutcome, number>;
 
 export interface ReportFinding {
@@ -25,9 +87,28 @@ export interface ReportStep {
   action: string;
   target?: string;
   value?: string;
+  /** The outcome of a `verifyExpectation` step. */
+  expectation?: ReportStepExpectation;
   error?: string;
   errorLabel?: string;
   safetyBlocked?: number;
+}
+
+export interface ReportStepExpectation {
+  /** 1-based position of the expectation in the run's `expectations`. */
+  index: number;
+  status: ExpectationStatus;
+  detail: string;
+}
+
+/** What the run's checks established about one expectation, across its discovered flows. */
+export interface ReportExpectationResult {
+  index: number;
+  text: string;
+  /** `violated` when any check failed it, else `met` when one passed, else `unknown`; `unchecked` without a check. */
+  status: ExpectationStatus | 'unchecked';
+  /** Ids of the flows whose checks decided the status. */
+  flows: string[];
 }
 
 export interface ReportFlow {
@@ -76,9 +157,12 @@ export interface ReportResponseVariantAudit {
 }
 
 export interface ReportIssue {
-  source: 'evidence';
-  severity: 'warning';
-  line: number;
+  /** Where the problem arose: a record of the evidence log, or the generation of the test suite. */
+  source: 'evidence' | 'generation';
+  /** An `error` fails the execution; a `warning` leaves it inconclusive. */
+  severity: 'warning' | 'error';
+  /** The evidence line, for an issue in the evidence log. */
+  line?: number;
   message: string;
 }
 
@@ -93,6 +177,7 @@ export interface ReportRuntimeError {
   occurrences: number;
   safetyRelated?: boolean;
   lifecycle?: boolean;
+  simulated?: boolean;
 }
 
 export interface ReportSafety {
@@ -106,9 +191,20 @@ export interface ReportSafety {
     url: string;
   }>;
   safetyRelatedRuntimeErrors: number;
+  /**
+   * Requests that reached a URL a block rule covers, by way of a redirect. The browser applies the rules only to the
+   * first URL of a redirect chain, so these were not prevented, only seen; they are not part of `blockedRequests`.
+   */
+  redirectedPastRules: number;
+  redirectSamples: Array<{
+    phase: 'exploration' | 'replay';
+    method: string;
+    url: string;
+  }>;
 }
 
-export type ReportStopReason = 'completed' | 'agent_stopped' | 'budget_exhausted' | 'no_progress' | 'error';
+export type ReportStopReason =
+  'completed' | 'agent_stopped' | 'budget_exhausted' | 'no_progress' | 'error' | 'cancelled';
 
 export interface ReportRun {
   id: string;
@@ -118,6 +214,7 @@ export interface ReportRun {
   maxSteps: number;
   scope?: string;
   expectations: string[];
+  expectationResults: ReportExpectationResult[];
   flowsFound: number;
   replayConfirmed: number;
   generatedTests: number;
@@ -158,7 +255,11 @@ export interface ExecutionReport {
     errors: number;
     evidenceWarnings: number;
     coverageIncomplete: boolean;
+    /** The execution was stopped by the user (Ctrl+C or SIGTERM) before it finished; the results are partial. */
+    cancelled: boolean;
     safetyBlockedRequests: number;
+    /** Requests that reached a blocked URL through a redirect: not prevented, only reported. */
+    redirectedPastRules: number;
     runtimeErrors: number;
   };
   issues: ReportIssue[];
@@ -187,6 +288,8 @@ export interface ExecutionReportInput {
   artifacts: ExecutionReport['artifacts'];
   coverage: ReportCoverage;
   issues?: ReportIssue[];
+  /** The signal that cancelled the execution, which decides the exit code (130 for SIGINT, 143 for SIGTERM). */
+  cancelledBy?: 'SIGINT' | 'SIGTERM';
   runs: Array<{
     id: string;
     name: string;
@@ -209,6 +312,27 @@ export interface ExecutionReportInput {
   }>;
 }
 
+function expectationResults(expectations: string[], flows: ReportFlow[]): ReportExpectationResult[] {
+  return expectations.map((text, position) => {
+    const index = position + 1;
+    const checks = flows
+      .filter((flow) => flow.origin === 'discovered')
+      .flatMap((flow) =>
+        flow.steps.flatMap((step) =>
+          step.expectation?.index === index ? [{ flow: flow.id, ...step.expectation }] : [],
+        ),
+      );
+    const status =
+      checks.length === 0
+        ? 'unchecked'
+        : (['violated', 'met', 'unknown'] as const).find((candidate) =>
+            checks.some((check) => check.status === candidate),
+          )!;
+    const deciding = checks.filter((check) => check.status === status);
+    return { index, text, status, flows: [...new Set(deciding.map((check) => check.flow))] };
+  });
+}
+
 export function buildExecutionReport(input: ExecutionReportInput): ExecutionReport {
   let nextFindingId = 1;
   const runs = input.runs.map((run): ReportRun => {
@@ -226,6 +350,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       maxSteps: run.maxSteps,
       scope: run.scope,
       expectations: run.expectations,
+      expectationResults: expectationResults(run.expectations, run.flows),
       flowsFound: run.flowsFound,
       replayConfirmed: run.replayConfirmed,
       generatedTests: run.generatedTests,
@@ -249,25 +374,26 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
   );
   const errors = runs.filter((run) => Boolean(run.error)).length;
   const safetyBlockedRequests = runs.reduce((total, run) => total + run.safety.blockedRequests, 0);
+  const redirectedPastRules = runs.reduce((total, run) => total + run.safety.redirectedPastRules, 0);
   const runtimeErrors = runs.reduce(
     (total, run) =>
-      total +
-      run.runtimeErrors
-        .filter((error) => !error.safetyRelated && !error.lifecycle)
-        .reduce((count, error) => count + error.occurrences, 0),
+      total + run.runtimeErrors.filter(isApplicationError).reduce((count, error) => count + error.occurrences, 0),
     0,
   );
   const coverageIncomplete = runs.some(
     (run) =>
       run.exhausted ||
+      run.stopReason === 'cancelled' ||
       Boolean(run.error) ||
       run.safety.blockedRequests > 0 ||
-      run.runtimeErrors.some((error) => !error.safetyRelated && !error.lifecycle),
+      run.runtimeErrors.some(isApplicationError),
   );
   const flowsFound = runs.reduce((total, run) => total + run.flowsFound, 0);
   const replayConfirmed = runs.reduce((total, run) => total + run.replayConfirmed, 0);
-  const outcome: ExecutionOutcome =
-    errors > 0
+  const cancelled = runs.some((run) => run.stopReason === 'cancelled');
+  const outcome: ExecutionOutcome = cancelled
+    ? 'cancelled'
+    : errors > 0 || (input.issues ?? []).some((issue) => issue.severity === 'error')
       ? 'failed'
       : (input.issues?.length ?? 0) > 0
         ? 'inconclusive'
@@ -284,7 +410,8 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
     url: input.url,
     startedAt: input.startedAt,
     completedAt: input.completedAt,
-    exitCode: REPORT_EXIT_CODES[outcome],
+    exitCode:
+      outcome === 'cancelled' && input.cancelledBy === 'SIGTERM' ? EXIT_CODES.terminated : REPORT_EXIT_CODES[outcome],
     intent: { scope: input.scope, expectations: input.expectations },
     summary: {
       runs: runs.length,
@@ -297,7 +424,9 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       errors,
       evidenceWarnings: input.issues?.length ?? 0,
       coverageIncomplete,
+      cancelled,
       safetyBlockedRequests,
+      redirectedPastRules,
       runtimeErrors,
     },
     issues: input.issues ?? [],

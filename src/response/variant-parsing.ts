@@ -7,6 +7,8 @@ import {
   type ResponseVariantParseResult,
 } from './types.js';
 
+const FORBIDDEN_PATH_TOKENS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function parsePath(path: string): Array<string | number> | null {
   if (path === '$' || !path.startsWith('$')) return null;
   const tokens: Array<string | number> = [];
@@ -15,7 +17,7 @@ function parsePath(path: string): Array<string | number> | null {
   while (offset < expression.length) {
     if (expression[offset] === '.') {
       const match = /^\.([A-Za-z_][A-Za-z0-9_-]*)/.exec(expression.slice(offset));
-      if (!match) return null;
+      if (!match || FORBIDDEN_PATH_TOKENS.has(match[1]!)) return null;
       tokens.push(match[1]!);
       offset += match[0].length;
       continue;
@@ -32,19 +34,40 @@ function parsePath(path: string): Array<string | number> | null {
   return tokens.length > 0 ? tokens : null;
 }
 
+/** The container's own entry for `token`: an array takes an index below its length, an object an own key. */
+function hasOwnEntry(container: object, token: string | number): boolean {
+  if (Array.isArray(container)) return typeof token === 'number' && token < container.length;
+  return typeof token === 'string' && Object.hasOwn(container, token);
+}
+
 function setExistingJsonPath(root: unknown, path: string, value: unknown): boolean {
   const tokens = parsePath(path);
   if (!tokens) return false;
   let current: unknown = root;
   for (let index = 0; index < tokens.length - 1; index += 1) {
     const token = tokens[index]!;
-    if (current === null || typeof current !== 'object' || !(token in current)) return false;
+    if (current === null || typeof current !== 'object' || !hasOwnEntry(current, token)) return false;
     current = (current as Record<string | number, unknown>)[token];
   }
   const last = tokens[tokens.length - 1]!;
-  if (current === null || typeof current !== 'object' || !(last in current)) return false;
+  if (current === null || typeof current !== 'object' || !hasOwnEntry(current, last)) return false;
   (current as Record<string | number, unknown>)[last] = jsonClone(value);
   return true;
+}
+
+/** All patches of a proposal, or the reason one of them is unusable: a variant is applied whole or not at all. */
+function parsePatches(raw: unknown[]): ResponsePatch[] | string {
+  const patches: ResponsePatch[] = [];
+  for (const [index, patch] of raw.entries()) {
+    const label = `patch ${index + 1}`;
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return `${label} was not an object`;
+    const item = patch as Record<string, unknown>;
+    if (typeof item.path !== 'string') return `${label} had no path`;
+    if (!parsePath(item.path)) return `${label} had an unsupported path: ${JSON.stringify(item.path.slice(0, 60))}`;
+    if (item.value === undefined) return `${label} had no value`;
+    patches.push({ path: item.path, value: item.value });
+  }
+  return patches;
 }
 
 export function applyResponseVariant(fixtures: ResponseFixture[], variant: ResponseVariant): ResponseFixture[] | null {
@@ -75,6 +98,13 @@ export function responseFixtureMatchesSelector(fixture: ResponseFixture, selecto
     (!selector.method || fixture.method === selector.method) &&
     (selector.occurrence === undefined || fixture.occurrence === selector.occurrence)
   );
+}
+
+/** The text of a field the planner may leave out, with an empty or blank one counted as left out. The manifest
+ * validator rejects an empty string in these fields, so none may be stored. */
+function nonEmptyText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  return value.trim() === '' ? undefined : value;
 }
 
 function extractJson(text: string): unknown {
@@ -131,7 +161,7 @@ export function parseResponseVariantsDetailed(
     }
     const value = candidate as Record<string, unknown>;
     const name = typeof value.name === 'string' ? value.name.trim() : '';
-    const sourceMethod = typeof value.sourceMethod === 'string' ? value.sourceMethod.toUpperCase() : undefined;
+    const sourceMethod = nonEmptyText(value.sourceMethod)?.toUpperCase();
     const sourceUrl = typeof value.sourceUrl === 'string' ? value.sourceUrl : '';
     const rawSourceOccurrence = value.sourceOccurrence;
     if (
@@ -182,8 +212,8 @@ export function parseResponseVariantsDetailed(
       reject('expectation assertion was invalid');
       continue;
     }
-    const locator = typeof expectationValue.locator === 'string' ? expectationValue.locator : undefined;
-    const expectedValue = typeof expectationValue.value === 'string' ? expectationValue.value : undefined;
+    const locator = nonEmptyText(expectationValue.locator);
+    const expectedValue = nonEmptyText(expectationValue.value);
     if ((assertion === 'visible' || assertion === 'hidden' || assertion === 'containsText') && !locator) {
       reject('expectation locator was missing');
       continue;
@@ -195,17 +225,12 @@ export function parseResponseVariantsDetailed(
       reject('expectation value was missing');
       continue;
     }
-    const patches: ResponsePatch[] = [];
-    for (const patch of value.patches) {
-      if (!patch || typeof patch !== 'object') continue;
-      const item = patch as Record<string, unknown>;
-      if (typeof item.path !== 'string' || item.value === undefined || !parsePath(item.path)) continue;
-      patches.push({ path: item.path, value: item.value });
-    }
-    if (patches.length === 0) {
-      reject('no patch targeted an existing JSON path');
+    const parsedPatches = parsePatches(value.patches);
+    if (typeof parsedPatches === 'string') {
+      reject(parsedPatches);
       continue;
     }
+    const patches = parsedPatches;
     const variant: ResponseVariant = {
       name,
       sourceMethod,
@@ -213,7 +238,7 @@ export function parseResponseVariantsDetailed(
       sourceOccurrence,
       patches,
       expectation: { assertion, locator, value: expectedValue },
-      reason: typeof value.reason === 'string' ? value.reason.trim() : undefined,
+      reason: nonEmptyText(value.reason)?.trim(),
     };
     if (!applyResponseVariant(fixtures, variant)) {
       reject('patch did not apply to the captured response');
@@ -237,12 +262,4 @@ export function parseResponseVariantsDetailed(
           : undefined,
     plannerReason,
   };
-}
-
-export function parseResponseVariants(
-  text: string,
-  fixtures: ResponseFixture[],
-  maxVariants?: number,
-): ResponseVariant[] {
-  return parseResponseVariantsDetailed(text, fixtures, maxVariants).variants;
 }

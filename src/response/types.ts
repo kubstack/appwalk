@@ -3,10 +3,8 @@ import type { ExpectationAssertion } from '../types.js';
 export interface ResponseFixture {
   method: string;
   url: string;
-  /** Position among captured responses with the same method and URL. */
+  /** Position among all responses the app received for this method and URL, including ones not captured. */
   occurrence?: number;
-  /** Glob used for replay when the captured URL contains a resource identifier. */
-  urlPattern?: string;
   status: number;
   body: unknown;
 }

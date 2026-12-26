@@ -18,19 +18,21 @@ export interface FlowResult {
   verified: boolean;
   /** URL captured at the flow's starting point, which may differ from the CLI's root URL. */
   startUrl: string;
-  /** JSON-serialized browser storage captured when this flow began, for deterministic replay. */
-  startStorageState: string;
 }
 
-export type LoopStopReason = 'completed' | 'agent_stopped' | 'budget_exhausted' | 'no_progress';
+export type LoopStopReason = 'completed' | 'agent_stopped' | 'budget_exhausted' | 'no_progress' | 'error' | 'cancelled';
 
 export interface LoopResult {
   history: LoopStep[];
-  /** One entry per flow the agent completed (via `flowComplete`, or by ending its turn in plain text). */
+  /** One entry per flow the agent completed with `flowComplete`. Ending a turn in plain text ends the exploration and
+   * adds no flow. */
   flows: FlowResult[];
   /** True if the loop stopped because it ran out of step budget. */
   exhausted: boolean;
   stopReason: LoopStopReason;
+  /** Why the exploration ended early, when `stopReason` is `error`. The flows completed before it are still in
+   * `flows`: an error ends the exploration, it does not erase what it had already found. */
+  error?: string;
   expectationResults: ExpectationResult[];
   /** The page actually active when the loop ended — the same page it was called with, unless an action
    * (a new tab, a reopened browser) switched it. The caller must close this page's browser, not

@@ -81,11 +81,10 @@ test('runtime and generated login helpers pass the same login contract', async (
   try {
     writeGeneratedSuite(directory, [{ name: 'Login', entries: [] }], {
       url: 'https://app.test/',
-      username: 'standard_user',
-      password: 'secret',
+      accounts: { default: { username: 'standard_user', password: 'secret' } },
     });
     const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?contract=${Date.now()}`)) as {
-      loginWithConfiguredCredentials: (page: import('playwright').Page) => Promise<void>;
+      loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
     };
     const runtimePage = await loginFixturePage(browser);
     const generatedPage = await loginFixturePage(browser);
@@ -94,7 +93,7 @@ test('runtime and generated login helpers pass the same login contract', async (
     // Unlike the runtime login(), the generated helper takes no url — a generated spec always
     // navigates itself (see src/codegen/spec.ts) before calling loginWithConfiguredCredentials.
     await generatedPage.goto('https://app.test/');
-    await generatedAuth.loginWithConfiguredCredentials(generatedPage);
+    await generatedAuth.loginWithConfiguredCredentials(generatedPage, 'default');
 
     assert.equal(runtimePage.url(), 'https://app.test/catalog');
     assert.equal(generatedPage.url(), runtimePage.url());
@@ -104,3 +103,68 @@ test('runtime and generated login helpers pass the same login contract', async (
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// Two common designs where the address never changes: a modal that is already in the page, hidden, and one that is
+// mounted when the trigger is clicked. After a successful login the form is gone and the page says who is signed in.
+const MODAL_PAGES = {
+  'a modal already in the page, hidden': `
+    <header><button id="open">Log in</button></header>
+    <main id="content"><p>Public home</p></main>
+    <div id="modal" hidden>
+      <label for="u">Username</label><input id="u" name="username">
+      <label for="p">Password</label><input id="p" type="password">
+      <button id="go">Log in</button>
+    </div>
+    <script>
+      document.querySelector('#open').addEventListener('click', () => { document.querySelector('#modal').hidden = false; });
+      document.querySelector('#go').addEventListener('click', () => {
+        document.querySelector('#modal').hidden = true;
+        document.querySelector('#content').innerHTML = '<h1>Account</h1>';
+      });
+    </script>`,
+  'a modal mounted by the trigger': `
+    <header><button id="open">Sign in</button></header>
+    <main id="content"><p>Public home</p></main>
+    <div id="host"></div>
+    <script>
+      document.querySelector('#open').addEventListener('click', () => {
+        document.querySelector('#host').innerHTML =
+          '<label for="u">Username</label><input id="u" name="username">' +
+          '<label for="p">Password</label><input id="p" type="password"><button id="go">Sign in</button>';
+        document.querySelector('#go').addEventListener('click', () => {
+          document.querySelector('#host').innerHTML = '';
+          document.querySelector('#content').innerHTML = '<h1>Account</h1>';
+        });
+      });
+    </script>`,
+} as const;
+
+for (const [name, body] of Object.entries(MODAL_PAGES)) {
+  test(`login succeeds with ${name}, without the address changing, in the runtime and in the generated helper`, async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'appwalk-login-modal-'));
+    const browser = await chromium.launch({ headless: true });
+    try {
+      writeGeneratedSuite(directory, [{ name: 'Login', entries: [] }], {
+        url: 'https://app.test/',
+        accounts: { default: { username: 'standard_user', password: 'secret' } },
+      });
+      const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?modal=${Date.now()}`)) as {
+        loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
+      };
+      for (const run of ['runtime', 'generated'] as const) {
+        const page = await browser.newPage();
+        await page.route('https://app.test/', (route) => route.fulfill({ contentType: 'text/html', body }));
+        if (run === 'runtime') await login(page, 'https://app.test/', 'standard_user', 'secret');
+        else {
+          await page.goto('https://app.test/');
+          await generatedAuth.loginWithConfiguredCredentials(page, 'default');
+        }
+        assert.equal(page.url(), 'https://app.test/', `${run}: the address does not change`);
+        assert.match(await page.locator('#content').innerText(), /Account/, run);
+      }
+    } finally {
+      await browser.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}

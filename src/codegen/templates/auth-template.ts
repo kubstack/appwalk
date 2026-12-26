@@ -10,16 +10,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-type Credentials = { username: string; password: string };
+export type Credentials = { username: string; password: string };
 
-function readLocalCredentials(): Credentials | null {
+/** The local file holds every account's login by name: { "accounts": { "<name>": { "username": …, "password": … } } }. */
+function readLocalCredentials(account: string): Credentials | null {
   const credentialsPath = join(dirname(fileURLToPath(import.meta.url)), '${GENERATED_CREDENTIALS_FILE}');
   try {
-    const parsed = JSON.parse(readFileSync(credentialsPath, 'utf8')) as Partial<Credentials>;
-    if (typeof parsed.username !== 'string' || typeof parsed.password !== 'string') {
-      throw new Error('must contain string username and password fields');
+    const parsed = JSON.parse(readFileSync(credentialsPath, 'utf8')) as { accounts?: Record<string, Partial<Credentials>> };
+    const entry = parsed.accounts?.[account];
+    if (!entry) return null;
+    if (typeof entry.username !== 'string' || typeof entry.password !== 'string') {
+      throw new Error('account "' + account + '" must contain string username and password fields');
     }
-    return { username: parsed.username, password: parsed.password };
+    return { username: entry.username, password: entry.password };
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return null;
     const detail = error instanceof Error ? error.message : String(error);
@@ -27,14 +30,29 @@ function readLocalCredentials(): Credentials | null {
   }
 }
 
-function readCredentials(): Credentials {
-  const localCredentials = readLocalCredentials();
+/** The environment variable a CI run sets for one part of an account's login, e.g. APPWALK_BOB_USERNAME. */
+function environmentVariable(account: string, part: 'USERNAME' | 'PASSWORD'): string {
+  return 'APPWALK_' + account.toUpperCase() + '_' + part;
+}
+
+function readCredentials(account: string): Credentials {
+  const localCredentials = readLocalCredentials(account);
   if (localCredentials) return localCredentials;
 
-  const username = process.env.APPWALK_USERNAME;
-  const password = process.env.APPWALK_PASSWORD;
+  const usernameVariable = environmentVariable(account, 'USERNAME');
+  const passwordVariable = environmentVariable(account, 'PASSWORD');
+  const username = process.env[usernameVariable];
+  const password = process.env[passwordVariable];
   if (username && password) return { username, password };
-  throw new Error('Credentials not found. Keep ${GENERATED_CREDENTIALS_FILE} next to auth.ts or set APPWALK_USERNAME and APPWALK_PASSWORD.');
+  throw new Error(
+    'Credentials for account "' + account + '" not found. Keep ${GENERATED_CREDENTIALS_FILE} next to auth.ts with an entry for it, or set ' +
+      usernameVariable + ' and ' + passwordVariable + '.',
+  );
+}
+
+/** The login credentials of an account, read when called (not when imported) from the local credentials file or the environment. */
+export function credentials(account: string): Credentials {
+  return readCredentials(account);
 }
 
 async function findLoginField(root: Page | Locator, ...patterns: RegExp[]): Promise<Locator | null> {
@@ -121,7 +139,7 @@ export async function loginWithCredentials(page: Page, username: string, passwor
   }
   const finalPath = new URL(page.url()).pathname.toLowerCase();
   const remainsOnLoginRoute = /${LOGIN_CONTRACT.loginRoutePattern}/.test(finalPath);
-  if (stillOnPasswordField || page.url() === loginPageUrl || remainsOnLoginRoute) {
+  if (stillOnPasswordField || remainsOnLoginRoute) {
     const message = stillOnPasswordField
       ? 'Login did not complete. Check credentials or use --storage-state for 2FA, SSO, or CAPTCHA.'
       : 'Login outcome could not be verified. Use --storage-state if the app keeps the login route after authentication.';
@@ -129,7 +147,7 @@ export async function loginWithCredentials(page: Page, username: string, passwor
   }
 }
 
-export async function loginWithConfiguredCredentials(page: Page): Promise<void> {
-  const { username, password } = readCredentials();
+export async function loginWithConfiguredCredentials(page: Page, account: string): Promise<void> {
+  const { username, password } = readCredentials(account);
   await loginWithCredentials(page, username, password);
 }`;

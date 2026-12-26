@@ -4,7 +4,10 @@ import { MAX_RATE_LIMIT_WAIT_MS, sleep } from './rate-limit.js';
 export const HOSTED_PROVIDER_REQUEST_TIMEOUT_MS = 60_000;
 export const HOSTED_PROVIDER_MAX_RETRIES = 2;
 export const HOSTED_PROVIDER_TOTAL_TIMEOUT_MS = HOSTED_PROVIDER_REQUEST_TIMEOUT_MS * (HOSTED_PROVIDER_MAX_RETRIES + 1);
-const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+/** 529 is Anthropic's "overloaded". */
+const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504, 529]);
+/** A response body is quoted in an error message only so far; the full text is in the debug log of the SDK. */
+const ERROR_BODY_MAX_CHARS = 300;
 
 export interface ProviderRequestFailure {
   provider: string;
@@ -39,8 +42,10 @@ export function providerHttpError(
   body: string,
   headers?: Headers,
 ): ProviderRequestError {
-  const detail = body.trim();
-  return new ProviderRequestError(`${provider} request failed: ${status}${detail ? ` ${detail}` : ''}`, {
+  const trimmed = body.trim();
+  const detail = trimmed.length > ERROR_BODY_MAX_CHARS ? `${trimmed.slice(0, ERROR_BODY_MAX_CHARS)}…` : trimmed;
+  // Said without the provider's name: `withHostedProviderRequest` puts it in front, once, with the attempt count.
+  return new ProviderRequestError(`HTTP ${status}${detail ? ` ${detail}` : ''}`, {
     provider,
     model,
     requestIndex,
@@ -65,20 +70,24 @@ export function providerHeaders(error: unknown): Headers | undefined {
   return headers instanceof Headers ? headers : undefined;
 }
 
+const NETWORK_CODE = /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH/i;
+const NETWORK_MESSAGE = /fetch failed|network|socket|timed? ?out|connection/i;
+
 function isNetworkError(error: unknown): boolean {
-  if (error instanceof TypeError) return true;
   const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+  if (typeof code === 'string' && NETWORK_CODE.test(code)) return true;
   const message = error instanceof Error ? error.message : String(error);
-  return (
-    (typeof code === 'string' && /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH/i.test(code)) ||
-    /fetch failed|network|socket|timed? ?out|connection/i.test(message)
-  );
+  // A `TypeError` is what `fetch` throws when the network fails, and also what a mistake in the program throws;
+  // only the first is worth another attempt.
+  return NETWORK_MESSAGE.test(message);
 }
 
 function isRetryable(error: unknown, timedOut: boolean): boolean {
-  if (timedOut || isNetworkError(error)) return true;
+  if (timedOut) return true;
+  // A response says more than the wording of its error does: a 400 that mentions a "connection" is still a 400.
   const status = providerStatus(error);
-  return status !== undefined && RETRYABLE_STATUSES.has(status);
+  if (status !== undefined) return RETRYABLE_STATUSES.has(status);
+  return isNetworkError(error);
 }
 
 function errorMessage(error: unknown): string {
@@ -87,6 +96,7 @@ function errorMessage(error: unknown): string {
 
 interface AttemptSignal {
   signal: AbortSignal;
+  timeoutMs: number;
   timedOut: () => boolean;
   cleanup: () => void;
 }
@@ -103,6 +113,7 @@ function createAttemptSignal(externalSignal: AbortSignal | undefined, timeoutMs:
   else externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
   return {
     signal: controller.signal,
+    timeoutMs,
     timedOut: () => timedOut,
     cleanup: () => {
       clearTimeout(timeoutId);
@@ -193,7 +204,7 @@ export async function withHostedProviderRequest<T>(
 
       const timedOut = attemptSignal?.timedOut() === true;
       const retryable = isRetryable(error, timedOut);
-      const failureDetail = timedOut ? `timed out after ${HOSTED_PROVIDER_REQUEST_TIMEOUT_MS}ms` : errorMessage(error);
+      const failureDetail = timedOut ? `timed out after ${attemptSignal?.timeoutMs}ms` : errorMessage(error);
       if (!retryable || attempt >= HOSTED_PROVIDER_MAX_RETRIES) {
         if (error instanceof ProviderRequestError) {
           throw new ProviderRequestError(
@@ -234,8 +245,9 @@ export async function withHostedProviderRequest<T>(
           { cause: error },
         );
       }
-      const requestedWaitMs =
-        options.retryDelayMs?.(error, attempt) ?? Math.min(1_000 * 2 ** attempt, MAX_RATE_LIMIT_WAIT_MS);
+      // Spread over the upper half of the backoff: personas that failed together must not retry together.
+      const backoffMs = Math.min(1_000 * 2 ** attempt, MAX_RATE_LIMIT_WAIT_MS) * (0.5 + Math.random() / 2);
+      const requestedWaitMs = options.retryDelayMs?.(error, attempt) ?? backoffMs;
       const waitMs = Math.min(Math.max(0, requestedWaitMs), MAX_RATE_LIMIT_WAIT_MS, deadlineRemainingMs);
       if (waitMs > 0) {
         options.logger?.warn(

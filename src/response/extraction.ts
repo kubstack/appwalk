@@ -1,10 +1,11 @@
 import type { EvidenceEntry } from '../evidence/log.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
+import { canonicalFixtureUrl } from './fixture-url.js';
 import { jsonClone, type ResponseFixture } from './types.js';
 
-function sameOrigin(url: string, applicationUrl: string): boolean {
+function fromOrigins(url: string, origins: ReadonlySet<string>): boolean {
   try {
-    return new URL(url).origin === new URL(applicationUrl).origin;
+    return origins.has(new URL(url).origin);
   } catch {
     return false;
   }
@@ -19,39 +20,13 @@ function isAuthenticationEndpoint(url: string): boolean {
   }
 }
 
-function isDynamicPathSegment(segment: string): boolean {
-  const decoded = decodeURIComponent(segment);
-  return /^\d+$/.test(decoded) || /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(decoded) || /^[0-9a-f]{16,}$/i.test(decoded);
-}
-
-/** Returns a replay glob for resource URLs such as `/orders/920`, while keeping collection URLs exact. */
-export function responseFixtureUrlPattern(url: string): string {
-  try {
-    const parsed = new URL(url);
-    const pathParts = parsed.pathname.split('/');
-    let changed = false;
-    parsed.pathname = pathParts
-      .map((part) => {
-        if (!part || !isDynamicPathSegment(part)) return part;
-        changed = true;
-        return '*';
-      })
-      .join('/');
-    for (const [key, value] of parsed.searchParams.entries()) {
-      if (!isDynamicPathSegment(value)) continue;
-      parsed.searchParams.set(key, '*');
-      changed = true;
-    }
-    return changed ? parsed.toString() : url;
-  } catch {
-    return url;
-  }
-}
-
-/** Extracts bounded, replayable JSON responses observed during a flow. */
+/**
+ * Extracts bounded, replayable JSON responses observed during a flow. Only the application's responses are taken: those
+ * from `origins`, the application's own and the ones the run allows (a sibling API), never another site's.
+ */
 export function extractResponseFixtures(
   entries: EvidenceEntry[],
-  applicationUrl: string,
+  origins: ReadonlySet<string>,
   maxFixtureBytes?: number,
   redactor: Redactor = defaultRedactor,
 ): ResponseFixture[] {
@@ -59,12 +34,16 @@ export function extractResponseFixtures(
   const occurrences = new Map<string, number>();
   for (const entry of entries) {
     for (const response of entry.network) {
+      // The occurrence is the position among everything the app received for this request, captured or not,
+      // so replay can tell which request a response belongs to when an earlier one was left out.
+      const countKey = `${response.method} ${canonicalFixtureUrl(response.url)}`;
+      const occurrence = (occurrences.get(countKey) ?? 0) + 1;
+      occurrences.set(countKey, occurrence);
       if (response.status === undefined || response.status < 200 || response.status >= 400) continue;
-      if (response.body === undefined || !sameOrigin(response.url, applicationUrl)) continue;
+      if (response.body === undefined || !fromOrigins(response.url, origins)) continue;
       // Authentication responses can contain bearer tokens or session material. They are
       // never needed to replay an already authenticated flow and must not enter generated code.
       if (isAuthenticationEndpoint(response.url) || redactor.hasSensitiveData(response.body)) continue;
-      const fixtureKey = `${response.method} ${response.url}`;
       let serialized: string;
       try {
         serialized = JSON.stringify(response.body);
@@ -72,14 +51,10 @@ export function extractResponseFixtures(
         continue;
       }
       if (maxFixtureBytes !== undefined && serialized.length > maxFixtureBytes) continue;
-      const occurrence = (occurrences.get(fixtureKey) ?? 0) + 1;
-      occurrences.set(fixtureKey, occurrence);
-      const urlPattern = responseFixtureUrlPattern(response.url);
       fixtures.push({
         method: response.method,
         url: response.url,
         occurrence,
-        urlPattern: urlPattern === response.url ? undefined : urlPattern,
         status: response.status,
         body: jsonClone(redactor.redact(response.body)),
       });

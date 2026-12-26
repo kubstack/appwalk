@@ -1,11 +1,13 @@
 import OpenAI from 'openai';
 import type { LlmProvider, ProviderCallOptions, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
 import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
+import { chooseToolCall, unansweredCallOutputs } from './function-calls.js';
 import {
   estimateRequestTokens,
   rateLimitHeadersSummary,
   rateLimitRetryDelayMs,
   sharedRateLimitCoordinator,
+  type RateLimitCoordinator,
 } from './rate-limit.js';
 import { Logger } from '../logging/logger.js';
 import {
@@ -30,6 +32,8 @@ export class OpenAIProvider implements LlmProvider {
   private readonly model: string;
   private tools: OpenAI.Responses.FunctionTool[] = [];
   private lastResponseId: string | null = null;
+  /** Calls the model made that were not run; the server holds them in the conversation and wants an answer to each. */
+  private unansweredCallIds: string[] = [];
   // The Responses API resends only the newest turn — server-side history reconstructed from
   // previous_response_id isn't in the wire body estimateRequestTokens() sees, so this
   // conversation's own last-observed size is the only way to guess what the server will really
@@ -39,7 +43,13 @@ export class OpenAIProvider implements LlmProvider {
   private requestIndex = 0;
   private readonly logger: Logger;
 
-  constructor(apiKey: string, model: string, logger = new Logger('quiet')) {
+  constructor(
+    apiKey: string,
+    model: string,
+    logger = new Logger('quiet'),
+    /** Shared by every provider of the process, since they all draw on one account's quota; a test passes its own. */
+    private readonly rateLimits: RateLimitCoordinator = sharedRateLimitCoordinator,
+  ) {
     // Same reasoning as AnthropicProvider: the SDK's own retry loop is blind to the reset
     // time in rate-limit headers, so we disable it and retry ourselves in send() instead.
     this.client = new OpenAI({ apiKey, maxRetries: 0, timeout: HOSTED_PROVIDER_REQUEST_TIMEOUT_MS });
@@ -56,6 +66,7 @@ export class OpenAIProvider implements LlmProvider {
     signal?: AbortSignal;
   }): Promise<ProviderTurn> {
     this.lastResponseId = null;
+    this.unansweredCallIds = [];
     this.lastObservedInputTokens = undefined;
     this.tools = toOpenAiTools(params.tools);
     const userContent: OpenAI.Responses.ResponseInputContent[] = [{ type: 'input_text', text: params.initialInput }];
@@ -78,6 +89,7 @@ export class OpenAIProvider implements LlmProvider {
 
   async continue(toolResult: ToolResult, options?: ProviderCallOptions): Promise<ProviderTurn> {
     const input: OpenAI.Responses.ResponseInput = [
+      ...unansweredCallOutputs(this.unansweredCallIds),
       {
         type: 'function_call_output',
         call_id: toolResult.toolCallId,
@@ -112,7 +124,8 @@ export class OpenAIProvider implements LlmProvider {
       model: this.model,
       input,
       tools: this.tools,
-      parallel_tool_calls: false,
+      // Only a request that has tools has calls to serialize.
+      ...(this.tools.length > 0 ? { parallel_tool_calls: false } : {}),
       max_output_tokens: maxOutputTokens,
     };
     if (this.lastResponseId) body.previous_response_id = this.lastResponseId;
@@ -126,7 +139,7 @@ export class OpenAIProvider implements LlmProvider {
         signal,
         logger: this.logger,
         beforeAttempt: (attemptSignal) =>
-          sharedRateLimitCoordinator.acquire(
+          this.rateLimits.acquire(
             `openai:${this.model}`,
             Math.max(
               estimateRequestTokens(body, maxOutputTokens),
@@ -144,7 +157,7 @@ export class OpenAIProvider implements LlmProvider {
     const data = result.data;
     const usage = data.usage;
     if (usage?.input_tokens !== undefined) this.lastObservedInputTokens = usage.input_tokens;
-    sharedRateLimitCoordinator.observe(`openai:${this.model}`, result.response.headers);
+    this.rateLimits.observe(`openai:${this.model}`, result.response.headers);
     this.logger.debug('provider.response_received', 'OpenAI response received', {
       provider: 'openai',
       model: this.model,
@@ -178,16 +191,13 @@ export class OpenAIProvider implements LlmProvider {
         },
       );
     }
-    const callItem = functionCalls[0];
-    if (callItem) {
-      return {
-        type: 'tool_call',
-        toolCall: {
-          id: callItem.call_id ?? '',
-          name: callItem.name ?? '',
-          input: callItem.arguments ? (JSON.parse(callItem.arguments) as Record<string, unknown>) : {},
-        },
-      };
+    const chosen = chooseToolCall(functionCalls);
+    this.unansweredCallIds = chosen?.unanswered ?? [];
+    if (chosen) {
+      if (chosen.malformed) {
+        this.logger.warn(`OpenAI wrote the arguments of ${chosen.toolCall.name} as text that is not JSON; using none.`);
+      }
+      return { type: 'tool_call', toolCall: chosen.toolCall };
     }
 
     const text = output

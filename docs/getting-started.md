@@ -30,7 +30,9 @@ Set only the credential required by the provider you use. Hosted providers use d
 | `grok`      | `XAI_API_KEY`        | Hosted API               |
 | `ollama`    | None                 | `http://localhost:11434` |
 
-The selected hosted provider key must be present before the browser run starts. Ollama does not require a key, but the local service and selected model must be available.
+The key can also be written in a `.env` file in the folder you run Appwalk from (see `.env.example`). Only these four variables are read from that file; anything else in it, such as a provider base URL, is ignored, so a `.env` that came with someone else's project cannot send your key elsewhere. A variable already set in your shell takes precedence over the file.
+
+The selected hosted provider key must be present before the browser run starts. Ollama does not require a key, but the local service and selected model must be available. If Ollama listens somewhere else, set `OLLAMA_HOST` in the shell, the same variable Ollama itself reads (`192.168.1.5:11434` or a full URL). A turn that Ollama does not answer within five minutes ends the request.
 
 Then provide both provider and model on the command line or in an explicitly passed config file. There is no implicit provider or model selection.
 
@@ -63,7 +65,7 @@ npx @kubstack/appwalk run https://your-app.example \
   --provider "$PROVIDER" --model "$MODEL" --persona mia
 ```
 
-Use `--storage-state` for SSO, MFA, CAPTCHA, or login flows that cannot be completed by a simple credential form.
+Use `--storage-state` for SSO, MFA, CAPTCHA, or login flows that cannot be completed by a simple credential form. If you pass both a storage state and credentials, the storage state is used, the credentials are ignored (Appwalk says so), and the generated suite contains no login helper or credentials file.
 
 ## 4. Read the result
 
@@ -91,7 +93,7 @@ Then run one generated spec with:
 npx playwright test ./appwalk-output/<execution-id>/discovered.spec.ts
 ```
 
-The generated suite always includes a sibling `consent.ts` helper that dismisses a known consent-management-platform banner (Didomi, OneTrust, Cookiebot, and a few others) right after navigating, the same way Appwalk itself does during exploration and replay — it carries no secrets, so unlike the files below it is ordinary generated source, not something to git-ignore. It may also include a sibling `auth.ts` helper and a local `.secrets.json` file for credential login, a local `.storage-state.json` copy for `--storage-state`, and captured response fixtures. These files make the suite runnable immediately, are ignored by Git, and must not be committed. In CI, use fresh credentials or an explicit storage state instead. Treat the generated files as source code: review them and place them in the appropriate test project.
+The generated suite always includes a sibling `consent.ts` helper that dismisses a known consent-management-platform banner (Didomi, OneTrust, Cookiebot, and a few others) right after navigating, the same way Appwalk itself does during exploration and replay — it carries no secrets, so unlike the files below it is ordinary generated source, not something to git-ignore. It may also include a sibling `auth.ts` helper and a local `.secrets.json` file for credential login, a local `.storage-state.<account>.json` copy for each account that uses `--storage-state`, captured response fixtures, and an `uploads/` folder with copies of any files the tests upload (taken from `./agent-inputs/uploads` or `--uploads-dir`). These files make the suite runnable immediately and must not be committed: Appwalk does not write a `.gitignore`, so add `.secrets.json` and `.storage-state*.json` to yours (or the whole output folder). In CI, use fresh credentials or an explicit storage state instead; without `.secrets.json`, the generated login helper reads `APPWALK_<ACCOUNT>_USERNAME` and `APPWALK_<ACCOUNT>_PASSWORD` from the environment (the default account is `APPWALK_DEFAULT_USERNAME` and `APPWALK_DEFAULT_PASSWORD`), and so does any test step that refers to the login account. Treat the generated files as source code: review them and place them in the appropriate test project.
 
 ## 6. Use a focused exploration
 

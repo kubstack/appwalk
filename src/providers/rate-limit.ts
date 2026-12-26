@@ -97,20 +97,44 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
  */
 const RATE_LIMIT_RETRY_SAFETY_MARGIN_MS = 3_000;
 
-export function rateLimitRetryDelayMs(headers: Headers, fallbackMs = 5_000): number {
-  const tokenResetAt = headerResetAt(
-    headers,
-    'x-ratelimit-reset-project-tokens',
-    'x-ratelimit-reset-tokens',
-    'anthropic-ratelimit-tokens-reset',
-    'anthropic-ratelimit-input-tokens-reset',
-  );
-  const requestResetAt = headerResetAt(headers, 'x-ratelimit-reset-requests', 'anthropic-ratelimit-requests-reset');
-  const resets = [tokenResetAt, requestResetAt].filter((value): value is number => value !== undefined);
-  if (resets.length === 0) return Math.min(fallbackMs, MAX_RATE_LIMIT_WAIT_MS);
+/** The wait the provider names outright: `retry-after-ms`, or `retry-after` as seconds or as an HTTP date. */
+function retryAfterMs(headers: Headers): number | undefined {
+  const milliseconds = headerNumber(headers, 'retry-after-ms');
+  if (milliseconds !== undefined) return Math.max(0, milliseconds);
+  const value = headers.get('retry-after')?.trim();
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
+}
+
+/** How long to wait for the latest of some reset times, with the safety margin, or the fallback when there are none. */
+function delayUntilResets(resets: Array<number | undefined>, fallbackMs: number): number {
+  const known = resets.filter((value): value is number => value !== undefined);
+  if (known.length === 0) return Math.min(fallbackMs, MAX_RATE_LIMIT_WAIT_MS);
   return Math.min(
-    Math.max(Math.max(...resets) - Date.now() + RATE_LIMIT_RETRY_SAFETY_MARGIN_MS, RATE_LIMIT_RETRY_SAFETY_MARGIN_MS),
+    Math.max(Math.max(...known) - Date.now() + RATE_LIMIT_RETRY_SAFETY_MARGIN_MS, RATE_LIMIT_RETRY_SAFETY_MARGIN_MS),
     MAX_RATE_LIMIT_WAIT_MS,
+  );
+}
+
+export function rateLimitRetryDelayMs(headers: Headers, fallbackMs = 5_000): number {
+  const named = retryAfterMs(headers);
+  if (named !== undefined) return Math.min(named, MAX_RATE_LIMIT_WAIT_MS);
+  return delayUntilResets(
+    [
+      headerResetAt(
+        headers,
+        'x-ratelimit-reset-project-tokens',
+        'x-ratelimit-reset-tokens',
+        'anthropic-ratelimit-tokens-reset',
+        'anthropic-ratelimit-input-tokens-reset',
+      ),
+      headerResetAt(headers, 'anthropic-ratelimit-output-tokens-reset'),
+      headerResetAt(headers, 'x-ratelimit-reset-requests', 'anthropic-ratelimit-requests-reset'),
+    ],
+    fallbackMs,
   );
 }
 
@@ -167,7 +191,9 @@ export class RateLimitCoordinator {
         // provider/model, so "the last observed size" would reflect whichever concurrent
         // sibling's response happened to land most recently, not this request's own conversation.
         const available = state.remainingTokens - state.reservedTokens;
-        if (available < estimatedTokens) {
+        // A request bigger than the whole window can never fit; what it can do is have a window to itself.
+        const needed = Math.min(estimatedTokens, state.limitTokens ?? estimatedTokens);
+        if (available < needed) {
           waitMs = state.resetAt - now + 100;
           reason = 'token';
         }
@@ -236,12 +262,7 @@ export class RateLimitCoordinator {
   retryDelayMs(key: string, fallbackMs = 5_000): number {
     const state = this.states.get(key);
     if (!state) return fallbackMs;
-    const resets = [state.resetAt, state.requestsResetAt].filter((value): value is number => value !== undefined);
-    if (resets.length === 0) return Math.min(fallbackMs, MAX_RATE_LIMIT_WAIT_MS);
-    return Math.min(
-      Math.max(Math.max(...resets) - Date.now() + RATE_LIMIT_RETRY_SAFETY_MARGIN_MS, RATE_LIMIT_RETRY_SAFETY_MARGIN_MS),
-      MAX_RATE_LIMIT_WAIT_MS,
-    );
+    return delayUntilResets([state.resetAt, state.requestsResetAt], fallbackMs);
   }
 
   observe(key: string, headers: Headers): void {
@@ -298,8 +319,21 @@ export class RateLimitCoordinator {
 
 export const sharedRateLimitCoordinator = new RateLimitCoordinator();
 
+/** What a screenshot costs the provider, whatever its size in base64: about one image tile set, not a text. */
+const IMAGE_TOKENS = 1_500;
+
+function isImagePayload(value: string): boolean {
+  return value.startsWith('data:image/') || (value.length > 2_000 && /^[A-Za-z0-9+/=]+$/.test(value));
+}
+
 export function estimateRequestTokens(value: unknown, maxOutputTokens: number): number {
-  return Math.ceil(JSON.stringify(value).length / 4) + maxOutputTokens;
+  let images = 0;
+  const text = JSON.stringify(value, (_key, part: unknown) => {
+    if (typeof part !== 'string' || !isImagePayload(part)) return part;
+    images += 1;
+    return '';
+  });
+  return Math.ceil(text.length / 4) + images * IMAGE_TOKENS + maxOutputTokens;
 }
 
 export function rateLimitHeadersSummary(headers: Headers): string {

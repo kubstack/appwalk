@@ -9,6 +9,7 @@ const clickOptions = {
 const locatorProp = {
   locator: {
     type: 'string',
+    minLength: 1,
     maxLength: 2_000,
     description:
       'A Playwright locator string — prefer the stable locator hint from the page observation; see the locator syntax rules in the system prompt. In an interactive-elements line like link "View products" | locator: [data-testid="navbar-products-link"], use only the value after "locator:" — not the human-readable link "View products" part before it, which is not valid locator syntax.',
@@ -18,7 +19,8 @@ const locatorProp = {
 export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'navigate',
-    description: 'Navigate the browser to a URL.',
+    description:
+      "Navigate the browser to a URL. Only the application's own origin (and any origin the user allowed) is reachable this way; a link or a redirect on the page is not restricted.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -165,7 +167,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'scroll',
     description:
-      'Scroll a specific element into view (pass locator), or scroll to the bottom of the page to reveal more content on infinite-scroll pages (omit locator).',
+      'Scroll a specific element into view (pass locator), or scroll one screen further down to reveal more content, such as on infinite-scroll pages (omit locator). Without a locator it scrolls the page, or the largest inner container that scrolls when the page itself does not.',
     inputSchema: { type: 'object', properties: locatorProp },
   },
   {
@@ -184,7 +186,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'uploadFile',
     description:
-      "Upload one or more approved agent-run input files from the project's agent-inputs/uploads directory. Use relative paths such as agent-inputs/uploads/uma/valid.png; absolute, arbitrary, and outside-root paths are rejected.",
+      'Upload one or more files from the upload input directory to a file input. Use the paths exactly as listed in your instructions (relative to that directory, e.g. images/avatar.png); absolute paths, traversal, and any file outside the directory are rejected.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -293,12 +295,17 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'apiRequest',
     description:
-      "Sends a real, direct GET or HEAD HTTP request using the current session's cookies — reaches the API layer directly, not just what a rendered page happens to link to. Use it to check whether a URL or resource is actually protected server-side, independent of whether the UI exposes a link to it (e.g. a suspected admin endpoint, or a resource ID you only guessed at). Read-only: only GET and HEAD are supported, so this can't be used to mutate anything or bypass the safety policy that governs destructive requests.",
+      "Sends a real, direct GET or HEAD HTTP request using the current session's cookies — reaches the API layer directly, not just what a rendered page happens to link to. Use it to check whether a URL or resource is actually protected server-side, independent of whether the UI exposes a link to it (e.g. a suspected admin endpoint, or a resource ID you only guessed at). Read-only: only GET and HEAD are supported, so this can't be used to mutate anything. Redirects are followed, and every address they lead to is checked against the same safety policy and allowed origins as the first one.",
     inputSchema: {
       type: 'object',
       properties: {
         method: { type: 'string', enum: ['GET', 'HEAD'] },
-        url: { type: 'string', minLength: 1, maxLength: 8_000, description: 'Absolute URL to request.' },
+        url: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 8_000,
+          description: "Absolute URL to request, on the application's origin or one the user allowed.",
+        },
         headers: {
           type: 'object',
           description: 'Optional extra request headers, e.g. { "Accept": "application/json" }.',
@@ -311,7 +318,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'verifyExpectation',
     description:
-      'Check one expectation against a concrete signal caused by the current flow. When the system prompt supplied a numbered list of expectations for this scope, the index refers to that list. When it did not, there is nothing to reference — use index 1 and choose the check yourself, based on what would actually demonstrate that the flow you just ran did what it was meant to do. Only use this after the current flow has performed the behavior being checked; a read-only page or matching heading from an existing record does not prove that a create, submit, update, complete, or confirm operation happened. Translate the requirement into one observable condition: a locator is visible/hidden, contains exact text, has an exact input value, is checked/unchecked, is enabled/disabled, has an exact count, or the URL contains/equals a value. For a URL check, use urlEquals only for a stable, canonical URL with no run-specific content; if the URL carries a timestamp, session token, search parameters, or any other value that will differ on a later run, use urlContains with a short substring built only from the stable part (e.g. the path), never the full URL — this assertion is replayed as regression coverage long after this run ends, and a value that is only true right now will make every later run fail even though nothing is actually broken. The same caution applies to the locator itself: an id tied to one specific record from live, frequently-changing data will not resolve the same way on a later run, even one moments later — prefer a positional/structural locator for that content instead. When the expectation is that something did NOT go through (rejected, blocked, prevented, removed), assert the absence of the success signal (hidden/unchecked, or count 0) or the presence of an explicit error/validation signal — asserting that the success signal is visible instead would confirm the opposite of what the expectation claims, even though the check itself "passes". Use unknown only when the current flow reached the relevant behavior but no reliable signal can be identified; do not claim a result in plain text.',
+      'Check one expectation against a concrete signal caused by the current flow. When the system prompt supplied a numbered list of expectations for this scope, the index refers to that list. When it did not, there is nothing to reference — use index 1 and choose the check yourself, based on what would actually demonstrate that the flow you just ran did what it was meant to do. Only use this after the current flow has performed the behavior being checked; a read-only page or matching heading from an existing record does not prove that a create, submit, update, complete, or confirm operation happened. Translate the requirement into one observable condition: a locator is visible/hidden, contains exact text, has an exact input value, is checked/unchecked, is enabled/disabled, has an exact count, or the URL contains/equals a value. The check runs the same Playwright assertion the generated test will make, so apart from count its locator must match exactly one element; one that matches several is reported unknown. For a URL check, use urlEquals only for a stable, canonical URL with no run-specific content; if the URL carries a timestamp, session token, search parameters, or any other value that will differ on a later run, use urlContains with a short substring built only from the stable part (e.g. the path), never the full URL — this assertion is replayed as regression coverage long after this run ends, and a value that is only true right now will make every later run fail even though nothing is actually broken. The same caution applies to the locator itself: an id tied to one specific record from live, frequently-changing data, or to a record the current flow just created, will not resolve the same way on a later run, even one moments later — prefer a positional/structural locator for that content instead. When the expectation is that something did NOT go through (rejected, blocked, prevented, removed), assert the absence of the success signal (hidden/unchecked, or count 0) or the presence of an explicit error/validation signal — asserting that the success signal is visible instead would confirm the opposite of what the expectation claims, even though the check itself "passes". An absence check (hidden, or count 0) only counts if that exact locator was seen present earlier in this flow, by an action on it or by a check that found it; otherwise its result is unknown, because a locator that never matched anything is trivially hidden. So before the action that should remove or block something, check that the element is visible, and use the identical locator afterwards. Use unknown only when the current flow reached the relevant behavior but no reliable signal can be identified; do not claim a result in plain text.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_RATE_LIMIT_WAIT_MS, RateLimitCoordinator, rateLimitRetryDelayMs } from '../../src/providers/rate-limit.js';
+import {
+  MAX_RATE_LIMIT_WAIT_MS,
+  RateLimitCoordinator,
+  estimateRequestTokens,
+  rateLimitRetryDelayMs,
+} from '../../src/providers/rate-limit.js';
 
 const SAFETY_MARGIN_MS = 3_000;
 
@@ -154,4 +159,43 @@ test('calling one release() twice does not wipe out a still-outstanding sibling 
   // must still have to wait rather than being wrongly admitted because A's release was applied twice.
   await expectBlocked(coordinator, 'provider:model', 20);
   releaseB();
+});
+
+test('a screenshot is estimated as an image, not as the characters of its base64', () => {
+  const screenshot = 'A'.repeat(200_000);
+  const request = {
+    messages: [
+      { type: 'text', text: 'x'.repeat(400) },
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+      { type: 'input_image', image_url: `data:image/jpeg;base64,${screenshot}` },
+      { inlineData: { mimeType: 'image/jpeg', data: screenshot } },
+    ],
+  };
+  const estimate = estimateRequestTokens(request, 1_024);
+  assert.ok(estimate < 3 * 2_000 + 1_024 + 500, `three screenshots and a short text estimated at ${estimate} tokens`);
+  assert.ok(estimate > 3 * 1_000, `but not at nothing: ${estimate}`);
+  assert.ok(
+    estimateRequestTokens({ text: 'word '.repeat(20_000) }, 0) > 20_000,
+    'long ordinary text still counts by length',
+  );
+});
+
+test('a request larger than the whole window waits for a full window, not for ever', async () => {
+  const coordinator = new RateLimitCoordinator();
+  coordinator.observe(
+    'openai:big-request-model',
+    new Headers({
+      'x-ratelimit-limit-tokens': '10000',
+      'x-ratelimit-remaining-tokens': '10000',
+      'x-ratelimit-reset-tokens': '30s',
+    }),
+  );
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('still waiting')), 300);
+  try {
+    const release = await coordinator.acquire('openai:big-request-model', 50_000, undefined, controller.signal);
+    release();
+  } finally {
+    clearTimeout(timer);
+  }
 });

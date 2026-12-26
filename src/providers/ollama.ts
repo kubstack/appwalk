@@ -1,7 +1,17 @@
-import type { LlmProvider, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
+import type { LlmProvider, ProviderCallOptions, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
+import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
 import { Logger } from '../logging/logger.js';
 
 const DEFAULT_BASE_URL = 'http://localhost:11434';
+/** A local model on modest hardware can take minutes for one turn; a hung server must still end the run. */
+export const OLLAMA_REQUEST_TIMEOUT_MS = 300_000;
+
+/** Where Ollama listens: `OLLAMA_HOST` as the Ollama tools themselves read it (a scheme is optional), else the default. */
+export function ollamaBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const host = env.OLLAMA_HOST?.trim();
+  if (!host) return DEFAULT_BASE_URL;
+  return /^[a-z][a-z\d+.-]*:\/\//i.test(host) ? host.replace(/\/+$/, '') : `http://${host}`;
+}
 
 interface OllamaToolCall {
   function: { name: string; arguments: Record<string, unknown> };
@@ -19,6 +29,8 @@ interface OllamaChatResponse {
   message: OllamaMessage;
   prompt_eval_count?: number;
   eval_count?: number;
+  /** `length` when the model stopped at the output limit rather than because it was done. */
+  done_reason?: string;
 }
 
 function toOllamaTools(tools: ToolDefinition[]) {
@@ -41,7 +53,7 @@ export class OllamaProvider implements LlmProvider {
   private requestIndex = 0;
   private readonly logger: Logger;
 
-  constructor(model: string, baseUrl: string = DEFAULT_BASE_URL, logger = new Logger('quiet')) {
+  constructor(model: string, baseUrl: string = ollamaBaseUrl(), logger = new Logger('quiet')) {
     this.model = model;
     this.baseUrl = baseUrl;
     this.logger = logger;
@@ -53,6 +65,7 @@ export class OllamaProvider implements LlmProvider {
     initialInput: string;
     screenshot?: string;
     maxOutputTokens?: number;
+    signal?: AbortSignal;
   }): Promise<ProviderTurn> {
     this.tools = params.tools;
     this.messages = [
@@ -63,10 +76,10 @@ export class OllamaProvider implements LlmProvider {
         images: params.screenshot ? [params.screenshot] : undefined,
       },
     ];
-    return this.send();
+    return this.send(params.maxOutputTokens, params.signal);
   }
 
-  async continue(toolResult: ToolResult): Promise<ProviderTurn> {
+  async continue(toolResult: ToolResult, options?: ProviderCallOptions): Promise<ProviderTurn> {
     // Ollama matches tool results by name, not by an id — there is no tool_call_id concept.
     // Screenshot support depends entirely on the loaded model being vision-capable —
     // a text-only model makes --screenshots ineffective.
@@ -76,10 +89,10 @@ export class OllamaProvider implements LlmProvider {
       tool_name: toolResult.toolName,
       images: toolResult.screenshot ? [toolResult.screenshot] : undefined,
     });
-    return this.send();
+    return this.send(undefined, options?.signal);
   }
 
-  private async send(): Promise<ProviderTurn> {
+  private async send(maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS, signal?: AbortSignal): Promise<ProviderTurn> {
     const requestIndex = ++this.requestIndex;
     this.logger.debug('provider.request_started', 'Ollama request started', {
       provider: 'ollama',
@@ -88,22 +101,39 @@ export class OllamaProvider implements LlmProvider {
     });
     const startedAt = Date.now();
 
-    const response = await fetch(`${this.baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: this.model,
-        messages: this.messages,
-        tools: toOllamaTools(this.tools),
-        stream: false,
-        // Thinking models default to verbose chain-of-thought before answering, which is slow
-        // for a single tool-call decision. Trade-off: may reduce tool-calling accuracy.
-        think: false,
-      }),
-    });
+    const timeout = AbortSignal.timeout(OLLAMA_REQUEST_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/api/chat`, {
+        method: 'POST',
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: this.model,
+          messages: this.messages,
+          tools: toOllamaTools(this.tools),
+          stream: false,
+          // Thinking models default to verbose chain-of-thought before answering, which is slow
+          // for a single tool-call decision. Trade-off: may reduce tool-calling accuracy.
+          think: false,
+          options: { num_predict: maxOutputTokens },
+        }),
+      });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (timeout.aborted) {
+        throw new Error(`Ollama did not answer within ${OLLAMA_REQUEST_TIMEOUT_MS / 1000}s (${this.baseUrl}).`, {
+          cause: error,
+        });
+      }
+      throw new Error(
+        `Cannot reach Ollama at ${this.baseUrl}. Is it running? Set OLLAMA_HOST if it listens elsewhere.`,
+        { cause: error },
+      );
+    }
 
     if (!response.ok) {
-      throw new Error(`Ollama request failed: ${response.status} ${await response.text()}`);
+      throw new Error(`Ollama request failed: ${response.status} ${(await response.text()).slice(0, 300)}`);
     }
 
     const data = (await response.json()) as OllamaChatResponse;
@@ -147,6 +177,10 @@ export class OllamaProvider implements LlmProvider {
     }
 
     this.messages.push(data.message);
-    return { type: 'text', text: data.message.content ?? '' };
+    return {
+      type: 'text',
+      text: data.message.content ?? '',
+      incompleteReason: data.done_reason === 'length' ? 'length' : undefined,
+    };
   }
 }

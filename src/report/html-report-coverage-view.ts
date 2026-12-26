@@ -1,6 +1,7 @@
 import type { ExecutionReport, ReportRun, ReportSafety } from './contract.js';
 import type { ReportCoverageEndpoint, ReportCoverageGroup } from './coverage.js';
 import { escapeHtml, metaRow } from './html-report-format.js';
+import { SAFE_METHODS_TEXT } from '../safety/methods.js';
 
 /** Combines every run's own safety tally into one report-level view — a reader comparing
  * personas doesn't care which run hit the block first, only that mutation requests were blocked
@@ -10,10 +11,22 @@ function aggregateSafety(runs: ReportRun[]): ReportSafety {
   const samples: ReportSafety['samples'] = [];
   const seen = new Set<string>();
   let blockedRequests = 0;
+  let safetyRelatedRuntimeErrors = 0;
   let explorationBlocked = 0;
   let replayBlocked = 0;
+  let redirectedPastRules = 0;
+  const redirectSamples: ReportSafety['redirectSamples'] = [];
+  const seenRedirects = new Set<string>();
   for (const run of runs) {
+    redirectedPastRules += run.safety.redirectedPastRules;
+    for (const sample of run.safety.redirectSamples) {
+      const key = `${sample.phase}:${sample.method}:${sample.url}`;
+      if (seenRedirects.has(key) || redirectSamples.length >= 10) continue;
+      seenRedirects.add(key);
+      redirectSamples.push(sample);
+    }
     blockedRequests += run.safety.blockedRequests;
+    safetyRelatedRuntimeErrors += run.safety.safetyRelatedRuntimeErrors;
     explorationBlocked += run.safety.explorationBlocked;
     replayBlocked += run.safety.replayBlocked;
     for (const [method, count] of Object.entries(run.safety.byMethod)) {
@@ -26,11 +39,35 @@ function aggregateSafety(runs: ReportRun[]): ReportSafety {
       samples.push(sample);
     }
   }
-  return { blockedRequests, explorationBlocked, replayBlocked, byMethod, samples, safetyRelatedRuntimeErrors: 0 };
+  return {
+    blockedRequests,
+    explorationBlocked,
+    replayBlocked,
+    byMethod,
+    samples,
+    safetyRelatedRuntimeErrors,
+    redirectedPastRules,
+    redirectSamples,
+  };
+}
+
+/** A block rule that a redirect got past is not a limit on coverage but a rule that did not hold, so it is shown even
+ * when nothing was blocked. */
+function renderRedirectNote(safety: ReportSafety): string {
+  if (safety.redirectedPastRules === 0) return '';
+  const samples = safety.redirectSamples
+    .slice(0, 5)
+    .map((sample) => `<div class="runtime-issue mono">${escapeHtml(sample.method)} ${escapeHtml(sample.url)}</div>`)
+    .join('');
+  return `<div class="note warning">
+    <span class="eyebrow">${safety.redirectedPastRules} request${safety.redirectedPastRules === 1 ? '' : 's'} reached a blocked URL through a redirect</span>
+    <span>A block rule is applied to the first URL of a redirect chain only, so a redirect to a blocked URL was not stopped. Check what these requests did on the target.</span>
+    ${samples}
+  </div>`;
 }
 
 function renderSafetyNote(safety: ReportSafety): string {
-  if (safety.blockedRequests === 0) return '';
+  if (safety.blockedRequests === 0) return renderRedirectNote(safety);
   const methodChips = Object.entries(safety.byMethod)
     .map(([method, count]) => `<div class="runtime-issue mono">${escapeHtml(method)} ×${count}</div>`)
     .join('');
@@ -40,7 +77,7 @@ function renderSafetyNote(safety: ReportSafety): string {
     .join('');
   const warning = `<div class="note warning">
     <span class="eyebrow">Safety policy blocked ${safety.blockedRequests} request${safety.blockedRequests === 1 ? '' : 's'}</span>
-    <span>Appwalk blocks POST/PUT/PATCH/DELETE by default, so mutation-heavy paths (checkout, forms, deletes) stay under-covered until you allow them. Pass <span class="mono">--allow-destructive</span> against a disposable environment to cover these too.</span>
+    <span>By default only ${SAFE_METHODS_TEXT} requests reach the application, so paths that change data (checkout, forms, deletes) stay under-covered. Against a disposable environment, pass <span class="mono">--allow-destructive</span> (<span class="mono">safety.allowDestructive</span>) to cover them, or let single addresses through with a URL allow rule.</span>
   </div>`;
   const detail = `<div class="note muted safety-detail">
     <span class="eyebrow">Blocked by method</span>
@@ -48,13 +85,15 @@ function renderSafetyNote(safety: ReportSafety): string {
     <span class="eyebrow safety-examples-label">Examples</span>
     ${samples}
   </div>`;
-  return `${warning}${detail}`;
+  return `${warning}${detail}${renderRedirectNote(safety)}`;
 }
 
 function renderCoverageEndpoint(endpoint: ReportCoverageEndpoint): string {
+  // A request that failed without any response has no status to show, only the failure.
+  const noResponse = endpoint.errorVisits > endpoint.statuses.filter((status) => status >= 400).length;
   const statusText =
     endpoint.errorVisits > 0
-      ? `<span class="text-critical">${endpoint.statuses.join(', ')}</span>`
+      ? `<span class="text-critical">${escapeHtml([...endpoint.statuses, ...(noResponse ? ['no response'] : [])].join(', '))}</span>`
       : endpoint.statuses.length > 0
         ? escapeHtml(endpoint.statuses.join(', '))
         : '—';
@@ -73,7 +112,7 @@ function renderCoverageGroup(group: ReportCoverageGroup): string {
       ? ` · <span class="text-critical">${group.errorVisits} error response${group.errorVisits === 1 ? '' : 's'}</span>`
       : '';
   return `<div class="cov-group">
-    <div class="cov-group-head"><h3>${escapeHtml(group.prefix)}</h3>${metaRow([`${group.visits} request${group.visits === 1 ? '' : 's'}${errorNote}`])}</div>
+    <div class="cov-group-head"><h3>${escapeHtml(group.prefix)}${group.origin ? ' <span class="eyebrow">other origin</span>' : ''}</h3>${metaRow([`${group.visits} request${group.visits === 1 ? '' : 's'}${errorNote}`])}</div>
     <div class="cov-table-wrap"><table class="cov-table">
       <thead><tr><th>Method</th><th>Path</th><th>Visits</th><th>Personas</th><th>Status</th></tr></thead>
       <tbody>${group.endpoints.map(renderCoverageEndpoint).join('')}</tbody>

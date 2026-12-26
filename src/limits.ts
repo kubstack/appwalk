@@ -1,4 +1,4 @@
-/** Maximum number of repetitions a single burst may execute. */
+/** The fewest and the most repetitions a single burst may execute. */
 export const BURST_MIN_COUNT = 1;
 export const BURST_MAX_COUNT = 20;
 

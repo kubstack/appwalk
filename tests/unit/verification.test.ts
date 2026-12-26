@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { verifyFlow, type VerificationContext } from '../../src/agent/verification.js';
+import type { ExpectationObservation } from '../../src/types.js';
+import {
+  performedAnyAction,
+  performedCoreAction,
+  verifyFlow,
+  type VerificationContext,
+} from '../../src/agent/verification.js';
 
+/** Unless a test says otherwise, the flow stays on one page, so that page's records are the whole flow's. */
 function context(overrides: Partial<VerificationContext> = {}): VerificationContext {
   return {
     flowStartUrl: 'https://example.test/form',
@@ -9,6 +16,7 @@ function context(overrides: Partial<VerificationContext> = {}): VerificationCont
     finalUrl: 'https://example.test/form',
     finalSnapshot: '- heading: Form',
     network: [],
+    finalPage: { network: overrides.network ?? [], runtimeErrors: overrides.runtimeErrors ?? [] },
     ...overrides,
   };
 }
@@ -54,65 +62,94 @@ test('completion does not treat an unrelated state-changing request as success',
   );
 });
 
-// Della's real scenario: a "backed out before confirming" flow that still fired legitimate
-// setup-level state changes (adding/removing cart items) on the way to the decision point. A
-// preservation check based only on "no successful state change happened" wrongly stays false here —
-// the flow needs credit for never reaching its own completion signal instead.
-test('preservation credits a flow that made setup changes but never reached its own completion signal', () => {
+// Preservation needs the agent's own met check: nothing in the network or on the page can say which action was the
+// decisive one that was backed out of.
+const STILL_THERE = {
+  expectationIndex: 1,
+  status: 'met' as const,
+  assertion: 'visible' as const,
+  locator: 'role=button[name="Place order"]',
+  detail: 'Locator role=button[name="Place order"] is visible.',
+};
+const SETUP_WRITES = [
+  { method: 'POST', url: 'https://example.test/api/cart', status: 200 },
+  { method: 'DELETE', url: 'https://example.test/api/cart/1', status: 200 },
+];
+const BACKED_OUT = {
+  flowStartUrl: 'https://example.test/catalog',
+  flowStartSnapshot: '- heading: Catalog',
+  finalUrl: 'https://example.test/cart',
+  finalSnapshot: '- heading: Cart',
+};
+
+test('preservation credits a flow that made setup changes and checked the decisive action did not happen', () => {
   assert.equal(
-    verifyFlow(
-      'preservation',
-      context({
-        flowStartUrl: 'https://example.test/catalog',
-        flowStartSnapshot: '- heading: Catalog',
-        finalUrl: 'https://example.test/cart',
-        finalSnapshot: '- heading: Cart',
-        network: [
-          { method: 'POST', url: 'https://example.test/api/cart', status: 200 },
-          { method: 'DELETE', url: 'https://example.test/api/cart/1', status: 200 },
-        ],
-      }),
-    ),
+    verifyFlow('preservation', context({ ...BACKED_OUT, network: SETUP_WRITES, expectations: [STILL_THERE] })),
     true,
   );
 });
 
-test('preservation does not credit a flow that reached its own completion signal, even after setup changes', () => {
+test('preservation is not credited to a flow that checked nothing, whatever its network and page say', () => {
+  assert.equal(verifyFlow('preservation', context({})), false, 'nothing happened at all');
+  assert.equal(verifyFlow('preservation', context({ ...BACKED_OUT, network: SETUP_WRITES })), false);
   assert.equal(
     verifyFlow(
       'preservation',
       context({
-        flowStartUrl: 'https://example.test/catalog',
-        flowStartSnapshot: '- heading: Catalog',
+        ...BACKED_OUT,
+        finalUrl: 'https://example.test/o/7',
+        finalSnapshot: '- heading: Done.',
+        network: [{ method: 'POST', url: 'https://example.test/api/orders', status: 201 }],
+      }),
+    ),
+    false,
+    'an order the application confirms in words Appwalk does not know',
+  );
+  assert.equal(
+    verifyFlow(
+      'preservation',
+      context({
+        finalSnapshot: '- heading: Profile\n- text: Saved as B',
+        network: [
+          { method: 'PUT', url: 'https://example.test/api/profile', status: 200 },
+          { method: 'PUT', url: 'https://example.test/api/profile', status: 200 },
+        ],
+      }),
+    ),
+    false,
+    'a second save that silently overwrote the first',
+  );
+});
+
+test('preservation does not credit a flow that reached its own completion signal, even with a passing check', () => {
+  assert.equal(
+    verifyFlow(
+      'preservation',
+      context({
+        ...BACKED_OUT,
         finalUrl: 'https://example.test/orders/42',
         finalSnapshot: '- heading: Thank you for your order',
-        network: [
-          { method: 'POST', url: 'https://example.test/api/cart', status: 200 },
-          { method: 'POST', url: 'https://example.test/api/orders', status: 201 },
-        ],
+        network: [...SETUP_WRITES, { method: 'POST', url: 'https://example.test/api/orders', status: 201 }],
+        expectations: [STILL_THERE],
       }),
     ),
     false,
   );
 });
 
-// Cloudflare's same-origin RUM beacon is a "successful POST" by HTTP status alone but fires on
-// every page transition regardless of what the flow itself did — it must not by itself make a
-// backed-out flow look like it changed something.
-test('preservation ignores a same-origin infrastructure beacon as evidence of a state change', () => {
-  assert.equal(
-    verifyFlow(
-      'preservation',
-      context({
-        flowStartUrl: 'https://example.test/catalog',
-        flowStartSnapshot: '- heading: Catalog',
-        finalUrl: 'https://example.test/cart',
-        finalSnapshot: '- heading: Cart',
-        network: [{ method: 'POST', url: 'https://example.test/cdn-cgi/rum?', status: 204 }],
-      }),
-    ),
-    true,
-  );
+test('preservation does not take a check that confirms a success signal as proof that nothing was committed', () => {
+  const confirmed = { ...STILL_THERE, locator: 'role=heading[name="Order Confirmed!"]' };
+  assert.equal(verifyFlow('preservation', context({ ...BACKED_OUT, expectations: [confirmed] })), false);
+});
+
+test('preservation accepts a check that a conflict warning is shown', () => {
+  const warning = {
+    ...STILL_THERE,
+    assertion: 'containsText' as const,
+    locator: 'role=alert',
+    value: 'This record was changed in another tab',
+  };
+  assert.equal(verifyFlow('preservation', context({ expectations: [warning] })), true);
 });
 
 // Riley's real scenario: an explicit single click well before the burst, then the burst repeats
@@ -172,18 +209,31 @@ test('stability still catches a real duplicate effect produced by the burst itse
   );
 });
 
-test('stability falls back to the whole flow network when burstNetwork is not supplied', () => {
+// `burstNetwork` is the network of the flow's burst step(s); undefined means no burst ran at all. With
+// nothing stressed there is nothing to call stable, so the mode is not satisfied — otherwise a flow in which
+// nothing happened would count as verified whenever stability is one of a persona's modes.
+test('stability is not satisfied when no burst ran, whatever the rest of the flow did', () => {
+  const quiet = context({});
+  const duplicates = context({
+    network: [
+      { method: 'POST', url: 'https://example.test/api/auth/logout', status: 200 },
+      { method: 'POST', url: 'https://example.test/api/auth/logout', status: 200 },
+    ],
+  });
+
+  assert.equal(verifyFlow('stability', quiet), false);
+  assert.equal(verifyFlow('stability', duplicates), false);
+});
+
+test('a persona that lists stability next to completion is not verified by a flow in which nothing happened', () => {
+  assert.equal(verifyFlow(['stability', 'completion'], context({})), false);
+  // The other mode still decides on its own merits.
   assert.equal(
     verifyFlow(
-      'stability',
-      context({
-        network: [
-          { method: 'POST', url: 'https://example.test/api/auth/logout', status: 200 },
-          { method: 'POST', url: 'https://example.test/api/auth/logout', status: 200 },
-        ],
-      }),
+      ['stability', 'completion'],
+      context({ finalUrl: 'https://example.test/order-complete', finalSnapshot: '- heading "Thank you"' }),
     ),
-    false,
+    true,
   );
 });
 
@@ -418,4 +468,306 @@ test('consistency requires a value or state assertion', () => {
     ),
     true,
   );
+});
+
+test("a persona's core action counts only when a step actually performed it", () => {
+  const performed = { toolCall: { name: 'burst' } };
+  const failed = { toolCall: { name: 'burst' }, error: 'burst: count 20 exceeds the remaining action budget of 3.' };
+  const other = { toolCall: { name: 'click' } };
+
+  assert.equal(performedCoreAction(['burst'], [other, performed]), true);
+  assert.equal(performedCoreAction(['burst'], [failed]), false, 'a failed attempt is not the action');
+  assert.equal(performedCoreAction(['burst'], [other]), false);
+  assert.equal(performedCoreAction(['burst'], []), false);
+  assert.equal(performedCoreAction(['burst', 'simulateLatency'], [{ toolCall: { name: 'simulateLatency' } }]), true);
+  assert.equal(performedCoreAction(['burst'], [{ error: 'agent said nothing' }]), false, 'a step with no tool call');
+  // A persona without a defining action has no requirement.
+  assert.equal(performedCoreAction(undefined, []), true);
+});
+
+test('a flow counts as having done something only when some action in it succeeded', () => {
+  assert.equal(performedAnyAction([{ toolCall: { name: 'click' } }]), true);
+  assert.equal(performedAnyAction([{ toolCall: { name: 'click' }, error: 'locator.click: Timeout' }]), false);
+  assert.equal(performedAnyAction([{ toolCall: { name: 'flowComplete' } }]), false, 'ending the flow is not an action');
+  assert.equal(performedAnyAction([{ finalText: 'gave up' } as { toolCall?: { name: string } }]), false);
+  assert.equal(performedAnyAction([]), false);
+  assert.equal(
+    performedAnyAction([{ toolCall: { name: 'click' }, error: 'failed' }, { toolCall: { name: 'fill' } }]),
+    true,
+    'one success is enough even after a failure',
+  );
+});
+
+test('rejection counts a new error alert, but not a success toast announced as an alert', () => {
+  const withAlert = (text: string) =>
+    context({ flowStartSnapshot: '- heading: Product', finalSnapshot: `- heading: Product\n- alert: ${text}` });
+
+  for (const text of ['Invalid quantity', 'Something went wrong', 'Item was not added to cart']) {
+    assert.equal(verifyFlow('rejection', withAlert(text)), true, text);
+  }
+  for (const text of ['Item added to cart', 'Settings saved', 'Your changes have been saved']) {
+    assert.equal(verifyFlow('rejection', withAlert(text)), false, text);
+  }
+});
+
+test('rejection still counts a new invalid field next to a success-looking alert', () => {
+  assert.equal(
+    verifyFlow(
+      'rejection',
+      context({
+        flowStartSnapshot: '- textbox "Quantity"',
+        finalSnapshot: '- textbox "Quantity" [invalid]\n- alert: Settings saved',
+      }),
+    ),
+    true,
+  );
+});
+
+test('rejection is withdrawn when the agent itself confirmed that the input was accepted', () => {
+  // A field can keep its invalid marker from an earlier attempt while the next submit goes through; the agent's own
+  // passing check of the success message says which of the two the flow ended on.
+  const acceptedAfterEarlierError = context({
+    flowStartSnapshot: '- textbox "Name"\n- textbox "Postal code"',
+    finalSnapshot:
+      '- textbox "Name": <b>x</b>\n- textbox "Postal code" [invalid]: "11000"\n- status: Profile saved for <b>x</b>.',
+    expectations: [met('containsText', 'text="Profile saved for <b>x</b>."', '<b>x</b>')],
+  });
+  assert.equal(verifyFlow('rejection', acceptedAfterEarlierError), false);
+});
+
+const met = (
+  assertion: ExpectationObservation['assertion'],
+  locator: string,
+  value?: string,
+): ExpectationObservation => ({
+  expectationIndex: 1,
+  status: 'met',
+  assertion,
+  locator,
+  value,
+  detail: '',
+});
+
+test('a met check that merely passed is not evidence of rejection or removal', () => {
+  const heading = context({ expectations: [met('visible', 'role=heading[name="Cart"]')] });
+  assert.equal(verifyFlow('removal', heading), false);
+  assert.equal(verifyFlow('rejection', heading), false);
+  const text = context({ expectations: [met('containsText', 'h1', 'Checkout')] });
+  assert.equal(verifyFlow('removal', text), false);
+  assert.equal(verifyFlow('rejection', text), false);
+});
+
+test('rejection counts a met check that confirms an error message', () => {
+  for (const [locator, value] of [
+    ['role=alert', undefined],
+    ['#quantity-error', 'Quantity must be positive'],
+    ['.field-hint', 'This value is not allowed'],
+    ['#email', 'Invalid email'],
+  ]) {
+    const expectations = [met(value ? 'containsText' : 'visible', locator!, value)];
+    assert.equal(verifyFlow('rejection', context({ expectations })), true, `${locator} ${value ?? ''}`);
+  }
+});
+
+test('removal counts a met check that confirms a removal or empty-state message', () => {
+  for (const [locator, value] of [
+    ['.toast', 'Item removed from cart'],
+    ['#cart', 'Your cart is empty'],
+    ['#list', 'No items'],
+  ]) {
+    const expectations = [met('containsText', locator!, value)];
+    assert.equal(verifyFlow('removal', context({ expectations })), true, `${locator} ${value}`);
+  }
+  assert.equal(
+    verifyFlow('removal', context({ expectations: [met('containsText', '#cart', 'Invalid coupon')] })),
+    false,
+    'an error message is not a removal',
+  );
+});
+
+test('absence checks still count for rejection and removal', () => {
+  for (const mode of ['rejection', 'removal'] as const) {
+    assert.equal(verifyFlow(mode, context({ expectations: [met('hidden', '#row-1')] })), true, mode);
+  }
+});
+
+test('preservation still credits a met check that merely confirms something is still there', () => {
+  assert.equal(verifyFlow('preservation', context({ expectations: [met('visible', '#cart-item-1')] })), true);
+});
+
+// Only requests the application itself made say anything about how it behaved.
+const PROTECTED_PAGE = {
+  flowStartUrl: 'https://app.test/profile',
+  flowStartSnapshot: '- heading: Login',
+  finalUrl: 'https://app.test/admin',
+  finalSnapshot: '- heading: Secret admin data',
+};
+const failed = (url: string, status = 404) => [{ method: 'GET', url, status }];
+
+test('a failed third-party or browser-generated request does not count as the application rejecting the flow', () => {
+  for (const url of [
+    'https://analytics.example/collect',
+    'https://cdn.other/pixel.gif',
+    'https://app.test/favicon.ico',
+    'https://app.test/cdn-cgi/rum',
+  ]) {
+    assert.equal(verifyFlow('rejection', context({ ...PROTECTED_PAGE, network: failed(url) })), false, url);
+  }
+});
+
+test('a failed request to the application itself still counts, on the start or the final origin', () => {
+  assert.equal(
+    verifyFlow('rejection', context({ ...PROTECTED_PAGE, network: failed('https://app.test/api/admin', 403) })),
+    true,
+  );
+  assert.equal(
+    verifyFlow(
+      'rejection',
+      context({
+        ...PROTECTED_PAGE,
+        finalUrl: 'https://login.test/signin',
+        network: failed('https://login.test/api/session', 401),
+      }),
+    ),
+    true,
+    'a redirect to another origin moves the flow there',
+  );
+});
+
+// A flow can try several pages; the refusals of the ones it moved on from say nothing about the page it ended on.
+test('a refusal of an earlier page in the flow is not a rejection of the page the flow ended on', () => {
+  const refusedEarlier = [
+    { method: 'GET', url: 'https://app.test/orders', status: 401 },
+    { method: 'GET', url: 'https://app.test/account', status: 401 },
+  ];
+  const finalPageLoad = [{ method: 'GET', url: 'https://app.test/admin', status: 200 }];
+  const network = [...refusedEarlier, ...finalPageLoad];
+  assert.equal(
+    verifyFlow(
+      'rejection',
+      context({ ...PROTECTED_PAGE, network, finalPage: { network: finalPageLoad, runtimeErrors: [] } }),
+    ),
+    false,
+  );
+  const refusedFinal = [{ method: 'GET', url: 'https://app.test/admin', status: 403 }];
+  assert.equal(
+    verifyFlow(
+      'rejection',
+      context({
+        ...PROTECTED_PAGE,
+        network: [...refusedEarlier, ...refusedFinal],
+        finalPage: { network: refusedFinal, runtimeErrors: [] },
+      }),
+    ),
+    true,
+  );
+});
+
+test('a transport failure on an earlier page is not a rejection of the page the flow ended on', () => {
+  const runtimeErrors = [
+    { kind: 'request_failed' as const, message: 'net::ERR_CONNECTION_RESET', url: 'https://app.test/api/orders' },
+  ];
+  assert.equal(
+    verifyFlow(
+      'rejection',
+      context({ ...PROTECTED_PAGE, runtimeErrors, finalPage: { network: [], runtimeErrors: [] } }),
+    ),
+    false,
+  );
+});
+
+test('recovery needs a failure of the application itself, not of a third party', () => {
+  const recovered = {
+    ...PROTECTED_PAGE,
+    finalUrl: 'https://app.test/success',
+    finalSnapshot: '- heading: Thank you',
+  };
+  assert.equal(verifyFlow('recovery', context({ ...recovered, network: failed('https://cdn.other/x.gif') })), false);
+  assert.equal(
+    verifyFlow('recovery', context({ ...recovered, network: failed('https://app.test/api/pay', 500) })),
+    true,
+  );
+  assert.equal(
+    verifyFlow(
+      'recovery',
+      context({
+        ...recovered,
+        runtimeErrors: [{ kind: 'request_failed', message: 'failed', url: 'https://ads.other/x.js' }],
+      }),
+    ),
+    false,
+    'a third-party transport failure is not a failure of the application either',
+  );
+});
+
+// Completion, preservation and stability share one definition of "the application changed state".
+const write = (url: string, status = 200) => ({ method: 'POST', url, status });
+
+test('stability ignores writes of third parties inside the burst, and still catches the application duplicating one', () => {
+  const analytics = [write('https://ga.example/collect'), write('https://ga.example/collect')];
+  assert.equal(verifyFlow('stability', context({ burstNetwork: analytics })), true);
+  const duplicated = [write('https://example.test/api/order'), write('https://example.test/api/order')];
+  assert.equal(verifyFlow('stability', context({ burstNetwork: duplicated })), false);
+  const redirected = [write('https://example.test/api/order', 302), write('https://example.test/api/order', 302)];
+  assert.equal(
+    verifyFlow('stability', context({ burstNetwork: redirected })),
+    false,
+    'a redirect after the write counts',
+  );
+});
+
+test('a write of a third party is not a sign that the flow succeeded', () => {
+  const rejected = {
+    flowStartUrl: 'https://example.test/cart',
+    finalUrl: 'https://example.test/cart?error=1',
+    finalSnapshot: '- heading: Cart\n- paragraph: nope',
+  };
+  assert.equal(
+    verifyFlow(
+      'rejection',
+      context({
+        ...rejected,
+        network: [
+          { method: 'GET', url: 'https://example.test/api/x', status: 403 },
+          write('https://ga.example/collect'),
+        ],
+      }),
+    ),
+    true,
+  );
+});
+
+// A signed-in home page that greets the user already "looks like success"; judged as a whole, it hid every success
+// that a later page of the same flow reported.
+test('completion sees a new confirmation even when the flow started on a page that greets the user', () => {
+  const start = '- heading "Welcome back, Demo Shopper" [level=1]\n- button "Add Oat Milk to cart"';
+  assert.equal(
+    verifyFlow(
+      'completion',
+      context({
+        flowStartSnapshot: start,
+        finalUrl: 'https://example.test/account',
+        finalSnapshot: '- heading "Your account" [level=1]\n- status: Profile saved for Demo Shopper.',
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    verifyFlow('completion', context({ flowStartSnapshot: start, finalSnapshot: `${start}\n- link "Orders"` })),
+    false,
+    'the same greeting at the end is no new success',
+  );
+});
+
+test('a download that produced a file with content completes a flow; none does not', () => {
+  assert.equal(verifyFlow('completion', context({ completedDownloads: 1 })), true);
+  assert.equal(verifyFlow('completion', context({ completedDownloads: 0 })), false);
+});
+
+test('a duplicate created by clicks alone is still an attempt of the duplicator persona', async () => {
+  const { PERSONAS } = await import('../../src/agent/personas.js');
+  const step = (name: string) => ({ toolCall: { name } });
+  // Add to cart, open the cart, place the order: many applications create a record without any typed input.
+  assert.equal(performedCoreAction(PERSONAS.dana!.coreActionTypes, [step('click'), step('click')]), true);
+  assert.equal(performedCoreAction(PERSONAS.dana!.coreActionTypes, [step('navigate'), step('scroll')]), false);
 });

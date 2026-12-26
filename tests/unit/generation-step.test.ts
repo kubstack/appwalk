@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { applyConfig, parseArgs } from '../../src/cli/args.js';
+import { generateTestSuite } from '../../src/cli/generation-step.js';
+import type { ExplorationBatch, ExplorationRun } from '../../src/cli/orchestrate.js';
+import { emptySafety } from '../../src/cli/run-summaries.js';
+import type { ConfirmedFlow } from '../../src/cli/run-types.js';
+import { writeExecutionReport } from '../../src/cli/report.js';
+import type { EvidenceEntry } from '../../src/evidence/log.js';
+import { Redactor } from '../../src/security/redaction.js';
+
+// What the user is left with when a suite cannot be generated in full: the report is written, says what is missing,
+// and counts only the tests that exist.
+
+function entry(toolName: string, input: Record<string, unknown>): EvidenceEntry {
+  return {
+    index: 0,
+    flowIndex: 0,
+    timestamp: new Date(0).toISOString(),
+    toolCall: { name: toolName, input },
+    network: [],
+    console: [],
+  };
+}
+
+const flow = (name: string, toolName: string): ConfirmedFlow => ({
+  name,
+  entries: [entry(toolName, toolName === 'click' ? { locator: '#buy' } : {})],
+  origin: 'discovered',
+});
+
+function withBatch(
+  runsOfFlows: ConfirmedFlow[][],
+  run: (batch: ExplorationBatch, directory: string) => void,
+  extraArgs: string[] = [],
+): void {
+  const directory = mkdtempSync(join(tmpdir(), 'appwalk-generation-step-'));
+  try {
+    const args = applyConfig(
+      parseArgs([
+        'run',
+        'https://example.test',
+        '--provider',
+        'ollama',
+        '--model',
+        'm',
+        '--output',
+        directory,
+        ...extraArgs,
+      ]),
+    );
+    const runs = runsOfFlows.map((confirmedFlows, index): ExplorationRun => ({
+      runId: `run-${index + 1}`,
+      runName: `Run ${index + 1}`,
+      args,
+      evidencePath: join(directory, 'evidence.jsonl'),
+      allEntries: [],
+      confirmedFlows,
+      replayConfirmedIds: [],
+      findings: [],
+      responseVariantAudits: [],
+      safety: emptySafety(),
+      runtimeErrors: [],
+      replayFailures: {},
+    }));
+    run(
+      {
+        executionId: 'execution-1',
+        args,
+        evidencePath: join(directory, 'evidence.jsonl'),
+        runs,
+        allEntries: [],
+        confirmedFlows: runsOfFlows.flat(),
+        evidenceIssues: [],
+        redactor: new Redactor(),
+      },
+      directory,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+const execution = { id: 'execution-1', startedAt: '2026-01-01T00:00:00.000Z' };
+
+test('a flow that cannot be generated leaves a report with the others generated and the problem recorded', () => {
+  withBatch([[flow('First', 'click'), flow('Broken', 'frobnicate')], [flow('Second', 'click')]], (batch, directory) => {
+    const result = generateTestSuite(batch, { ...batch.args, output: directory });
+    const report = writeExecutionReport(batch, 'run', execution, result.generation);
+
+    assert.equal(result.generatedFlows, 2);
+    assert.equal(report.summary.generatedTests, 2);
+    assert.deepEqual(
+      report.runs.map((run) => run.generatedTests),
+      [1, 1],
+      'each run counts only the tests it really has',
+    );
+    assert.equal(report.issues.length, 1);
+    assert.match(report.issues[0]!.message, /Flow "Broken" was not generated: .*unknown tool/);
+    assert.equal(report.issues[0]!.severity, 'warning');
+    assert.equal(report.exitCode, 3);
+    assert.equal(JSON.parse(readFileSync(join(directory, 'report.json'), 'utf8')).summary.generatedTests, 2);
+    assert.ok(report.artifacts.testSuite);
+  });
+});
+
+test('when nothing can be generated the report is still written and fails the execution', () => {
+  withBatch(
+    [[flow('First', 'click')]],
+    (batch, directory) => {
+      const result = generateTestSuite(batch, { ...batch.args, output: directory });
+      const report = writeExecutionReport(batch, 'run', execution, result.generation);
+
+      assert.equal(result.suite, undefined);
+      assert.equal(report.summary.generatedTests, 0);
+      assert.equal(report.runs[0]!.generatedTests, 0);
+      assert.equal(report.artifacts.testSuite, undefined);
+      assert.equal(report.issues[0]?.severity, 'error');
+      assert.match(report.issues[0]!.message, /No tests were generated/);
+      assert.equal(report.exitCode, 2);
+      assert.ok(readFileSync(join(directory, 'report.html'), 'utf8').includes('No tests were generated'));
+    },
+    // A session file that cannot be read: a problem of the settings, shared by every flow.
+    ['--storage-state', '/nonexistent/state.json'],
+  );
+});

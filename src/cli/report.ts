@@ -11,39 +11,8 @@ import {
 import { renderHtmlReport } from '../report/html-report.js';
 import { buildCoverage } from '../report/coverage.js';
 import type { EvidenceEntry } from '../evidence/log.js';
+import { actionLabel } from '../agent/action-labels.js';
 import { runOutcome, type ExplorationBatch, type ExplorationRun } from './orchestrate.js';
-
-function reportActionLabel(name: string): string {
-  const labels: Record<string, string> = {
-    navigate: 'Navigate',
-    click: 'Click',
-    doubleClick: 'Double click',
-    fill: 'Fill',
-    select: 'Select',
-    pressKey: 'Press key',
-    check: 'Check',
-    uncheck: 'Uncheck',
-    hover: 'Hover',
-    dragAndDrop: 'Drag and drop',
-    goBack: 'Go back',
-    goForward: 'Go forward',
-    reload: 'Reload',
-    openInNewTab: 'Open new tab',
-    reopenBrowser: 'Reopen browser',
-    scroll: 'Scroll',
-    setViewportSize: 'Set viewport',
-    waitFor: 'Wait for element',
-    uploadFile: 'Upload file',
-    download: 'Download',
-    handleDialog: 'Handle dialog',
-    verifyExpectation: 'Verify expectation',
-    clearCookie: 'Clear cookie',
-    simulateFailure: 'Simulate failure',
-    simulateLatency: 'Simulate latency',
-    burst: 'Repeat action',
-  };
-  return labels[name] ?? name;
-}
 
 function reportStepValue(entry: EvidenceEntry, redactor: ExplorationBatch['redactor']): string | undefined {
   const input = redactor.redact(entry.toolCall?.input ?? {}) as Record<string, unknown>;
@@ -71,22 +40,33 @@ function reportSteps(
               : undefined;
       return {
         number: index + 1,
-        action: reportActionLabel(entry.toolCall!.name),
+        action: actionLabel(entry.toolCall!.name),
         target,
         value: reportStepValue(entry, redactor),
         error: entry.error,
         errorLabel: entry.error ? errorLabel : undefined,
         safetyBlocked: entry.safetyBlocked,
+        ...(entry.result?.expectation
+          ? {
+              expectation: {
+                index: entry.result.expectation.expectationIndex,
+                status: entry.result.expectation.status,
+                detail: entry.result.expectation.detail,
+              },
+            }
+          : {}),
       };
     });
 }
 
-function flowSimilarityKey(flow: ReportFlow): string {
-  return flow.title
+/** Two flow titles that differ only in numbers, case or punctuation (and in the filler words) share a key. Any
+ * language: the letters of the title are kept, not just a-z. */
+export function flowSimilarityKey(title: string): string {
+  return title
     .toLocaleLowerCase()
     .replace(/\b(?:flow|journey|scenario|order|request|session)\b/g, '')
     .replace(/[0-9]+/g, '#')
-    .replace(/[^a-z#]+/g, ' ')
+    .replace(/[^\p{L}#]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -127,7 +107,7 @@ function reportFlowsForRun(run: ExplorationRun, redactor: ExplorationBatch['reda
   const firstBySimilarity = new Map<string, string>();
   return [...discovered, ...derived].map((flow) => {
     if (flow.origin !== 'discovered') return flow;
-    const key = flowSimilarityKey(flow);
+    const key = flowSimilarityKey(flow.title);
     if (!key) return flow;
     const firstId = firstBySimilarity.get(key);
     if (!firstId) {
@@ -138,20 +118,40 @@ function reportFlowsForRun(run: ExplorationRun, redactor: ExplorationBatch['reda
   });
 }
 
+/** What generating the test suite produced, for the report: how many tests, the helper files, and the problems. */
+export interface ReportGeneration {
+  generatedFlowCount?: number;
+  fixtures?: string;
+  /** Positions, among the runs' confirmed flows in order, of the flows left out of the suite. */
+  skippedFlowIndexes?: number[];
+  issues?: ReportIssue[];
+}
+
 export function writeExecutionReport(
   batch: ExplorationBatch,
   command: 'explore' | 'run',
   execution: { id: string; startedAt: string },
-  generatedTests: number,
-  generatedArtifacts?: { fixtures?: string },
+  generation: ReportGeneration = {},
 ): ExecutionReport {
+  const generatedTests = generation.generatedFlowCount ?? 0;
+  // The flows passed to generation are the runs' confirmed flows one after the other, so a skipped flow's position
+  // says which run it belonged to.
+  const skippedPerRun = batch.runs.map(() => 0);
+  let runStart = 0;
+  batch.runs.forEach((run, runIndex) => {
+    const runEnd = runStart + run.confirmedFlows.length;
+    skippedPerRun[runIndex] = (generation.skippedFlowIndexes ?? []).filter(
+      (index) => index >= runStart && index < runEnd,
+    ).length;
+    runStart = runEnd;
+  });
   const artifacts = {
     reportJson: 'report.json',
     reportHtml: 'report.html',
     discovery: 'discovery.json',
     evidence: 'evidence.jsonl',
     ...(generatedTests > 0 ? { testSuite: 'discovered.spec.ts' } : {}),
-    ...(generatedArtifacts?.fixtures ? { fixtures: generatedArtifacts.fixtures } : {}),
+    ...(generation.fixtures ? { fixtures: generation.fixtures } : {}),
   };
   const report = buildExecutionReport({
     executionId: execution.id,
@@ -165,14 +165,19 @@ export function writeExecutionReport(
     artifacts,
     coverage: buildCoverage(
       batch.runs.map((run) => ({ persona: run.args.personaName ?? run.runName, entries: run.allEntries })),
+      batch.args.url,
     ),
-    issues: batch.evidenceIssues.map((issue): ReportIssue => ({
-      source: 'evidence',
-      severity: 'warning',
-      line: issue.line,
-      message: issue.reason,
-    })),
-    runs: batch.runs.map((run) => {
+    cancelledBy: batch.cancelledBy,
+    issues: [
+      ...batch.evidenceIssues.map((issue): ReportIssue => ({
+        source: 'evidence',
+        severity: 'warning',
+        line: issue.line,
+        message: issue.reason,
+      })),
+      ...(generation.issues ?? []),
+    ],
+    runs: batch.runs.map((run, runIndex) => {
       const outcome = runOutcome(run);
       return {
         id: run.runId,
@@ -184,7 +189,7 @@ export function writeExecutionReport(
         expectations: run.args.expectations,
         flowsFound: run.discovery?.flows.length ?? 0,
         replayConfirmed: run.replayConfirmedIds.length,
-        generatedTests: command === 'run' ? run.confirmedFlows.length : 0,
+        generatedTests: command === 'run' ? run.confirmedFlows.length - skippedPerRun[runIndex]! : 0,
         exhausted: outcome.exhausted,
         stopReason: outcome.stopReason,
         safety: run.safety,

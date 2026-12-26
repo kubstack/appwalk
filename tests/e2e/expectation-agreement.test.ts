@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { chromium, type Page } from 'playwright';
+import { expect } from 'playwright/test';
+import { verifyExpectation, type ExpectationCheck } from '../../src/agent/tools.js';
+import { generateSpec } from '../../src/codegen/spec.js';
+
+// A check the run reports as met becomes an assertion in the generated test, and a check it reports as violated
+// would fail there. Both must read the page the same way, or a test fails on a page the run saw pass, or the run
+// rejects a check the test would accept.
+
+const PAGE = `
+  <main>
+    <h1>Orders</h1>
+    <input type="button" id="feedback" value="Thanks for your feedback">
+    <p id="wrapped">Order
+       confirmed</p>
+    <p class="row">first</p><p class="row">second</p>
+    <input id="email" value="ada@example.test">
+    <input type="checkbox" id="terms" checked>
+    <button id="save" disabled>Save</button>
+    <p id="gone" hidden>Removed</p>
+  </main>`;
+
+const CHECKS: Array<Omit<ExpectationCheck, 'expectationIndex'>> = [
+  { assertion: 'containsText', locator: '#feedback', value: 'Thanks for your feedback' },
+  { assertion: 'containsText', locator: '#wrapped', value: 'Order confirmed' },
+  { assertion: 'containsText', locator: 'main', value: 'Missing text' },
+  { assertion: 'visible', locator: 'text="Orders"' },
+  { assertion: 'visible', locator: '#gone' },
+  { assertion: 'hidden', locator: '#gone' },
+  { assertion: 'value', locator: '#email', value: 'ada@example.test' },
+  { assertion: 'value', locator: '#email', value: 'someone@else.test' },
+  { assertion: 'checked', locator: '#terms' },
+  { assertion: 'unchecked', locator: '#terms' },
+  { assertion: 'disabled', locator: '#save' },
+  { assertion: 'enabled', locator: '#save' },
+  { assertion: 'count', locator: '.row', expectedCount: 2 },
+  { assertion: 'count', locator: '.row', expectedCount: 3 },
+  { assertion: 'urlContains', value: 'orders' },
+  { assertion: 'urlEquals', value: 'https://shop.example/orders' },
+];
+
+async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://shop.example/**', (route) => route.fulfill({ contentType: 'text/html', body: PAGE }));
+    await page.goto('https://shop.example/orders');
+    await run(page);
+  } finally {
+    await browser.close();
+  }
+}
+
+/** The assertion a generated test would make for this check, had the run reported it met. */
+function generatedAssertion(check: Omit<ExpectationCheck, 'expectationIndex'>): string {
+  const spec = generateSpec(
+    [
+      {
+        name: 'Flow',
+        entries: [
+          {
+            index: 0,
+            flowIndex: 0,
+            timestamp: 't',
+            toolCall: { name: 'verifyExpectation', input: { expectationIndex: 1, ...check } },
+            result: {
+              url: 'https://shop.example/orders',
+              snapshot: '',
+              expectation: { expectationIndex: 1, status: 'met', detail: '', ...check },
+            },
+            network: [],
+            console: [],
+          },
+        ],
+      },
+    ],
+    { url: 'https://shop.example/orders' },
+  );
+  const line = spec
+    .split('\n')
+    .find(
+      (candidate) => candidate.trim().startsWith('await expect(') && !candidate.includes("toHaveURL(new RegExp('^"),
+    );
+  assert.ok(line, spec);
+  return line.trim();
+}
+
+async function generatedAssertionPasses(page: Page, statement: string): Promise<boolean> {
+  const run = new Function('page', 'expect', `return (async () => { ${statement} })();`) as (
+    page: Page,
+    expect: unknown,
+  ) => Promise<void>;
+  try {
+    await run(page, expect.configure({ timeout: 300 }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('every kind of check is met in the run exactly when its generated assertion passes', async () => {
+  await withPage(async (page) => {
+    for (const check of CHECKS) {
+      const observed = (await verifyExpectation(page, { expectationIndex: 1, ...check }, 300)).expectation!;
+      const statement = generatedAssertion(check);
+      assert.notEqual(observed.status, 'unknown', `${JSON.stringify(check)}: ${observed.detail}`);
+      assert.equal(
+        observed.status === 'met',
+        await generatedAssertionPasses(page, statement),
+        `${JSON.stringify(check)} was ${observed.status} in the run; generated: ${statement}`,
+      );
+    }
+  });
+});
+
+test('the text of a button-like input and of text broken over lines is read the way Playwright reads it', async () => {
+  await withPage(async (page) => {
+    const button = await verifyExpectation(
+      page,
+      { expectationIndex: 1, assertion: 'containsText', locator: '#feedback', value: 'Thanks for your feedback' },
+      300,
+    );
+    assert.equal(button.expectation!.status, 'met', button.expectation!.detail);
+    const wrapped = await verifyExpectation(
+      page,
+      { expectationIndex: 1, assertion: 'containsText', locator: '#wrapped', value: 'Order confirmed' },
+      300,
+    );
+    assert.equal(wrapped.expectation!.status, 'met', wrapped.expectation!.detail);
+  });
+});
+
+test('a check on a locator that matches several elements is unknown and says how many it matched', async () => {
+  await withPage(async (page) => {
+    const result = await verifyExpectation(page, { expectationIndex: 1, assertion: 'visible', locator: '.row' }, 300);
+    assert.equal(result.expectation!.status, 'unknown');
+    assert.match(result.expectation!.detail, /matched 2 elements/);
+    // A count is about all of them, so it is not limited to one.
+    const count = await verifyExpectation(
+      page,
+      { expectationIndex: 1, assertion: 'count', locator: '.row', expectedCount: 2 },
+      300,
+    );
+    assert.equal(count.expectation!.status, 'met');
+  });
+});
+
+test('a check that cannot apply to the element it names is unknown and says why, instead of violated', async () => {
+  await withPage(async (page) => {
+    await page.setContent('<select id="sort"><option>A</option></select><p id="note">Saved</p>');
+    for (const check of [
+      { assertion: 'checked', locator: '#sort' },
+      { assertion: 'unchecked', locator: '#sort' },
+      { assertion: 'value', locator: '#note', value: 'Saved' },
+    ] as const) {
+      const result = (await verifyExpectation(page, { expectationIndex: 1, ...check }, 300)).expectation!;
+      assert.equal(result.status, 'unknown', `${JSON.stringify(check)}: ${result.detail}`);
+      assert.match(result.detail, /cannot be checked this way: Not (?:a checkbox or radio button|an input element)/);
+    }
+    // A locator that matches nothing is no element to apply the check to: the check is simply not met.
+    const missing = (
+      await verifyExpectation(
+        page,
+        { expectationIndex: 1, assertion: 'containsText', locator: 'main p', value: 'x' },
+        300,
+      )
+    ).expectation!;
+    assert.equal(missing.status, 'violated', missing.detail);
+  });
+});

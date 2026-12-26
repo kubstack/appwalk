@@ -9,14 +9,20 @@ import type { EvidenceEntry, EvidenceLog } from '../evidence/log.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import { applyResponseVariant, installResponseFixtures, responseFixtureMatchesSelector } from '../response/variants.js';
 import type { ExpectationObservation } from '../types.js';
-import type { GuardOptions } from '../safety/guard.js';
+import type { SafetyRequestOptions } from '../safety/guard.js';
+import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { installDestructiveActionGuard } from '../safety/guard.js';
 import { hasObservableReplayDifference, replay, type ReplayResult } from '../verify/replay.js';
 import type { ReportResponseVariantAudit } from '../report/contract.js';
 import type { Redactor } from '../security/redaction.js';
 import type { Logger } from '../logging/logger.js';
 import { attachCrashDetection, attachPopupDetection, attachWebSocketCapture } from './browser-observability.js';
-import { closeTrackedContexts, createBrowserLifecycle } from './browser-lifecycle.js';
+import {
+  BrowserTracker,
+  closeTrackedContexts,
+  createBrowserLifecycle,
+  type FlowBaselineState,
+} from './browser-lifecycle.js';
 import { derivedEvidenceEntries, proposeResponseVariants } from './response-variant-support.js';
 import type { ConfirmedFlow, RuntimeErrorPhaseEntry } from './run-types.js';
 import { formatTestTitle } from '../codegen/spec.js';
@@ -38,7 +44,10 @@ export interface ResponseVariantRunnerInput {
   apiKey: string | undefined;
   redactor: Redactor;
   flowLogger: Logger;
-  guardOptions: GuardOptions;
+  guardOptions: SafetyRequestOptions;
+  uploadInputs: UploadInputPolicy;
+  /** Browser storage right after the run's setup; every flow after the first starts from it. */
+  baselineStorageState: FlowBaselineState;
   getSafetyBlockCount: () => number;
   navigateOrLogin: (
     page: Page,
@@ -49,13 +58,21 @@ export interface ResponseVariantRunnerInput {
   ) => Promise<void>;
   setActiveRecorder: (recorder: EvidenceRecorder) => void;
   trackedContexts: Set<BrowserContext>;
+  /** The run's record of launched browsers, shared with every lifecycle the run creates. */
+  browsers: BrowserTracker;
   evidenceLog: EvidenceLog;
+  /** The form in which a step is written down: credentials as references, secrets blanked. */
+  persist: (entry: EvidenceEntry) => EvidenceEntry;
+  /** The execution's cancellation: planning and the variant replays stop when it fires. */
+  signal?: AbortSignal;
 }
 
 export interface ResponseVariantRunnerResult {
   replayBrowser: Browser;
   confirmedFlows: ConfirmedFlow[];
   runtimeErrorEntries: RuntimeErrorPhaseEntry[];
+  /** The cancellation stopped the planning or the replays before every variant had been tried. */
+  cancelled: boolean;
 }
 
 /** Plans and replays derived response scenarios. The baseline replay is deliberately supplied as
@@ -78,15 +95,21 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
     redactor,
     flowLogger,
     guardOptions,
+    uploadInputs,
+    baselineStorageState,
     getSafetyBlockCount,
     navigateOrLogin,
     setActiveRecorder,
     trackedContexts,
+    browsers,
     evidenceLog,
+    persist,
+    signal,
   } = input;
   let replayBrowser = input.replayBrowser;
   const runtimeErrorEntries: RuntimeErrorPhaseEntry[] = [];
   const confirmedFlows: ConfirmedFlow[] = [];
+  let cancelled = false;
   let variants = [] as Awaited<ReturnType<typeof proposeResponseVariants>>['variants'];
 
   try {
@@ -103,8 +126,10 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         url: step.url,
         snapshot: step.snapshot,
       })),
+      expectedExpectations,
       redactor,
       flowLogger,
+      signal,
     );
     variants = planning.variants;
     responseVariantAudit.plannerCandidates = planning.candidates;
@@ -118,6 +143,11 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
     );
     if (planning.reason) flowLogger.verbose(`Flow ${flowIndex + 1}: response planner note: ${planning.reason}`);
   } catch (error) {
+    // A cancelled planner call is not a planning failure.
+    if (signal?.aborted) {
+      responseVariantAudit.planningStatus = 'incomplete';
+      return { replayBrowser, confirmedFlows, runtimeErrorEntries, cancelled: true };
+    }
     const reason = (error as Error).message;
     responseVariantAudit.planningStatus = 'failed';
     responseVariantAudit.plannerReason = reason;
@@ -127,6 +157,10 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
   }
 
   for (const [variantIndex, variant] of variants.entries()) {
+    if (signal?.aborted) {
+      cancelled = true;
+      break;
+    }
     try {
       const variantFixtures = applyResponseVariant(baseFlow.responseFixtures!, variant);
       if (!variantFixtures) {
@@ -137,8 +171,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         continue;
       }
       const scenarioId = `derived-${runId}-${flowIndex + 1}-${variantIndex + 1}`;
-      const variantStorageState =
-        flowIndex > 0 && flow.startStorageState ? JSON.parse(flow.startStorageState) : args.storageStatePath;
+      const variantStorageState = flowIndex > 0 ? baselineStorageState : args.storageStatePath;
       const variantTabRegistryHandle: TabRegistryHandle = { tabs: new Map() };
       // `preparePage` below reads this via closure and can run (guarded by runtimeServicesReady)
       // before the sole assignment further down; making it `const` there would throw a
@@ -149,6 +182,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
       let variantSourceMatched = false;
       const fixturePages = new WeakSet<Page>();
       const browserLifecycle: BrowserLifecycle = createBrowserLifecycle({
+        browsers,
         browserEngine: args.browserEngine,
         storageStatePath: args.storageStatePath,
         persona,
@@ -193,7 +227,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
       await navigateOrLogin(
         variantPage,
         args,
-        flowIndex > 0 && Boolean(flow.startStorageState),
+        flowIndex > 0,
         flowIndex > 0 && flow.startUrl ? flow.startUrl : args.url,
         flowLogger,
       );
@@ -227,9 +261,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
           await browserLifecycle.preparePage(newPage);
         },
         variantTabRegistryHandle,
-        guardOptions,
-        undefined,
-        browserLifecycle,
+        { safety: guardOptions, browserLifecycle, uploadInputs },
       );
       runtimeErrorEntries.push(
         ...variantRecorder.runtimeErrors.map((error) => ({
@@ -254,7 +286,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         responseVariantAudit.skipped.push({
           name: variant.name,
           reason: variantResult.failedAt
-            ? `Replay failed at step ${variantResult.failedAt.index}: ${variantResult.failedAt.error}`
+            ? `Replay failed at step ${variantResult.failedAt.step}: ${variantResult.failedAt.error}`
             : variantResult.safetyBlocked > 0
               ? `Replay was limited by the safety policy: ${variantResult.safetyBlocked} request${variantResult.safetyBlocked === 1 ? '' : 's'} blocked.`
               : variantResult.variantSourceMatched === false
@@ -300,16 +332,13 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
           value: variant.expectation.value,
         },
       );
-      const safeVariantEntries = variantEntries.map(
-        (entry) => redactor.redact(entry, { preserveToolInputs: true }) as EvidenceEntry,
-      );
+      const safeVariantEntries = variantEntries.map((entry) => persist(entry));
       for (const entry of safeVariantEntries) evidenceLog.append(entry);
       confirmedFlows.push({
         name: `${baseFlow.name} — ${variant.name}`,
         title: `${baseFlow.title ?? formatTestTitle(baseFlow.name)} — ${variant.name}`,
         entries: safeVariantEntries,
         startUrl: baseFlow.startUrl,
-        startStorageState: baseFlow.startStorageState,
         responseFixtures: variantFixtures,
         fixtureBaseId: baseFlow.fixtureBaseId,
         baseResponseFixtures: baseFlow.responseFixtures,
@@ -318,6 +347,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         scenarioId,
         responseVariant: variant,
         devicePreset: baseFlow.devicePreset,
+        account: baseFlow.account,
       });
       responseVariantAudit.confirmed += 1;
       responseVariantAudit.confirmedScenarios.push(variant.name);
@@ -342,5 +372,5 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
   flowLogger.verbose(
     `Flow ${flowIndex + 1}: response scenarios accepted=${responseVariantAudit.proposed}, rejected=${responseVariantAudit.plannerRejected}, confirmed=${responseVariantAudit.confirmed}, skipped=${responseVariantAudit.skipped.length}`,
   );
-  return { replayBrowser, confirmedFlows, runtimeErrorEntries };
+  return { replayBrowser, confirmedFlows, runtimeErrorEntries, cancelled };
 }
