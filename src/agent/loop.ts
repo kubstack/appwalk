@@ -319,6 +319,7 @@ async function exploreFlows(
           network,
           burstNetwork: flowBurstNetwork,
           snapshots: actionHistory.flatMap((step) => (step.result?.snapshot ? [step.result.snapshot] : [])),
+          completedDownloads: actionHistory.filter((step) => !step.error && step.result?.download).length,
           runtimeErrors: options.recorder?.runtimeErrors.slice(flowRuntimeErrorStart) ?? [],
           expectations: actionHistory.flatMap((step) => (step.result?.expectation ? [step.result.expectation] : [])),
         });

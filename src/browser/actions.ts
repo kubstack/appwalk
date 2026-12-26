@@ -474,7 +474,11 @@ export async function download(page: Page, locator: string, options: DownloadOpt
   if (size === 0)
     throw new Error(`Download - ${filename} is empty (0 bytes): the control produced a file with no content`);
   const sizeNote = size === undefined ? ' (could not verify the saved file)' : ` (${size} bytes)`;
-  return { ...result, snapshot: `${result.snapshot}\n\nDownload - ${filename}${sizeNote}` };
+  return {
+    ...result,
+    snapshot: `${result.snapshot}\n\nDownload - ${filename}${sizeNote}`,
+    ...(size === undefined ? {} : { download: { bytes: size } }),
+  };
 }
 
 /** Cleans every one-shot handler left by an earlier tool action. */

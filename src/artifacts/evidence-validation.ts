@@ -55,10 +55,17 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
 function validateStepResult(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
   const object = recordAt(value, path, issues);
   if (!object) return;
-  knownKeys(object, new Set(['url', 'snapshot', 'expectation']), path, issues);
+  knownKeys(object, new Set(['url', 'snapshot', 'expectation', 'download']), path, issues);
   requiredString(object, 'url', path, issues);
   requiredString(object, 'snapshot', path, issues);
   if (has(object, 'expectation')) validateExpectation(object.expectation, `${path}.expectation`, issues);
+  if (has(object, 'download')) {
+    const download = recordAt(object.download, `${path}.download`, issues);
+    if (download) {
+      knownKeys(download, new Set(['bytes']), `${path}.download`, issues);
+      requiredInteger(download, 'bytes', `${path}.download`, issues, 1);
+    }
+  }
 }
 
 function validateNetworkEntry(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {

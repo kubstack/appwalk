@@ -174,6 +174,11 @@ test('executes expanded pointer, drag, download, and state assertion actions', a
 
     const downloadResult = await executeToolCall(page, { id: '3', name: 'download', input: { locator: '#download' } });
     assert.match(downloadResult.snapshot, /Download - export\.txt \(6 bytes\)/);
+    assert.deepEqual(
+      downloadResult.download,
+      { bytes: 6 },
+      'the finished download is recorded as data, not only as text',
+    );
 
     await executeToolCall(page, { id: '3b', name: 'select', input: { locator: '#tags', value: ['one', 'three'] } });
     assert.deepEqual(

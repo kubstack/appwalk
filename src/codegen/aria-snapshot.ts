@@ -21,3 +21,42 @@ export function firstHeadingName(snapshot: string): string | undefined {
     return undefined;
   }
 }
+
+// One line of the tree: an optional YAML single-quoted wrapper around `role "name" [attributes]`, then an optional
+// `: text` value. The value is plain, or YAML-quoted when it needs to be.
+const TREE_LINE = /^-\s*('?)([a-z][\w-]*)(?: "((?:[^"\\]|\\.)*)")?((?: \[[^\]]*\])*)\1(?::\s*(.*))?$/;
+
+function yamlScalar(value: string): string | undefined {
+  try {
+    if (value.startsWith('"')) return JSON.parse(value) as string;
+    if (value.startsWith("'")) return value.endsWith("'") ? value.slice(1, -1).replaceAll("''", "'") : undefined;
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The text a reader sees for one line of the accessibility tree: its value (`- status: Saved`) or else its accessible
+ * name (`- heading "Order confirmed" [level=1]`). Undefined when the line carries neither or cannot be decoded.
+ */
+export function treeLineText(line: string): string | undefined {
+  const match = TREE_LINE.exec(line.trim());
+  if (!match) return undefined;
+  const [, quote, , escapedName, , rawValue] = match;
+  const value = rawValue?.trim() ? yamlScalar(rawValue.trim()) : undefined;
+  if (value) return value;
+  if (escapedName === undefined) return undefined;
+  const name = quote === "'" ? escapedName.replaceAll("''", "'") : escapedName;
+  try {
+    return (JSON.parse(`"${name}"`) as string) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The accessibility tree part of an observation, without the element inventory and frames that follow it. */
+export function accessibilityTreeOf(snapshot: string): string {
+  const end = snapshot.indexOf('\n\nInteractive elements:');
+  return end === -1 ? snapshot : snapshot.slice(0, end);
+}

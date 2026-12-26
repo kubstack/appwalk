@@ -1,7 +1,8 @@
 import type { EvidenceEntry } from '../evidence/log.js';
 import { assertValidBurstCount } from '../limits.js';
 import { type ResponseFixture, type ResponseVariant } from '../response/variants.js';
-import { firstHeadingName } from './aria-snapshot.js';
+import { accessibilityTreeOf, firstHeadingName, treeLineText } from './aria-snapshot.js';
+import { successLines } from '../agent/success.js';
 import { resolveCredentialReferences } from './credential-code.js';
 import { escapeJsString, serializeJsValue, toLocatorExpression } from './locator.js';
 import { DEFAULT_ACCOUNT } from '../accounts.js';
@@ -446,9 +447,45 @@ function escapeRegExp(value: string): string {
 }
 
 /** Picks the flow's confirmation assertion from the last successful step — prefers a heading (usually the clearest "this is done" signal), falls back to the final URL. */
+/**
+ * A pattern for a confirmation that matches it again on a later run: numbers in it (an order number, a time, a total)
+ * differ every run, so each one stands for any number.
+ */
+function confirmationPattern(text: string): string {
+  return escapeRegExp(text).replace(/\d+(?:(?:\\\.|,|:)\d+)*/g, '\\d+(?:[.,:]\\d+)*');
+}
+
+/**
+ * The confirmation the flow ended on: a line of the last page that reports a success and that the first page of the
+ * flow did not have. It is the evidence the flow was verified on, so the test checks that, not a heading the page may
+ * show before the action as well as after it.
+ */
+function newConfirmationText(entries: EvidenceEntry[]): string | undefined {
+  const withResult = entries.filter((entry) => entry.result);
+  const last = withResult.at(-1)?.result;
+  if (!last) return undefined;
+  const earlier =
+    withResult.length > 1
+      ? new Set(
+          accessibilityTreeOf(withResult[0]!.result!.snapshot)
+            .split('\n')
+            .map((line) => line.trim()),
+        )
+      : undefined;
+  return successLines(accessibilityTreeOf(last.snapshot))
+    .filter((line) => !earlier?.has(line))
+    .map(treeLineText)
+    .find((text): text is string => Boolean(text));
+}
+
 function findConfirmationAssertion(entries: EvidenceEntry[]): string | null {
   const lastWithResult = [...entries].reverse().find((e) => e.result);
   if (!lastWithResult?.result) return null;
+
+  const confirmation = newConfirmationText(entries);
+  if (confirmation) {
+    return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(confirmationPattern(confirmation))}'));`;
+  }
 
   const headingText = firstHeadingName(lastWithResult.result.snapshot);
   if (headingText !== undefined) {

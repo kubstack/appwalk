@@ -61,7 +61,7 @@ function lineReportsSuccess(line: string): boolean {
 }
 
 /** The lines of a snapshot that report a success, trimmed. */
-function successLines(snapshot: string): string[] {
+export function successLines(snapshot: string): string[] {
   const signInForm = SIGN_IN_FORM.test(snapshot);
   return snapshot
     .split('\n')

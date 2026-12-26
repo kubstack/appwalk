@@ -231,6 +231,7 @@ export async function replay(
     network: recorder?.network.slice(replayNetworkStart) ?? [],
     burstNetwork,
     snapshots: steps.map((step) => step.snapshot),
+    completedDownloads: steps.filter((step) => step.download).length,
     runtimeErrors: recorder?.runtimeErrors.slice(replayRuntimeErrorStart) ?? [],
     expectations: [
       ...replayedExpectations,

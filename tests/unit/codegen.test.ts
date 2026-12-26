@@ -1137,3 +1137,77 @@ test('a discovered flow with captured responses and no variant runs against the 
     [],
   );
 });
+
+/** The pattern of the generated confirmation check, as the test runner will build it. */
+function confirmationRegExp(spec: string): RegExp | undefined {
+  const match = spec.match(/toContainText\(new RegExp\('((?:[^'\\]|\\.)*)'\)\)/);
+  return match ? new RegExp(new Function(`return '${match[1]}';`)() as string) : undefined;
+}
+
+// A heading such as "Your account" is on the page before the save as well as after it; a check on it passes when the
+// save fails. The confirmation that made the flow verified is the one to check.
+test('a flow that ended on a new confirmation is checked on that confirmation, with any number in it left open', () => {
+  const tree = (lines: string[]) =>
+    `Accessibility tree:\n${lines.join('\n')}\n\nInteractive elements:\n- button "Save"`;
+  const spec = generateSpec(
+    [
+      {
+        name: 'Save profile',
+        entries: [
+          stepEntry(
+            0,
+            { name: 'click', input: { locator: 'a[href="/account"]' } },
+            {
+              url: 'https://example.test/account',
+              snapshot: tree(['- heading "Your account" [level=1]', '- button "Save"']),
+            },
+          ),
+          stepEntry(
+            1,
+            { name: 'click', input: { locator: 'text="Save"' } },
+            {
+              url: 'https://example.test/account',
+              snapshot: tree([
+                '- heading "Your account" [level=1]',
+                '- status: "Order #1043 saved successfully: total €9.70"',
+              ]),
+            },
+          ),
+        ],
+      },
+    ],
+    { url: 'https://example.test' },
+  );
+  assert.doesNotMatch(spec, /getByRole\('heading', \{ name: 'Your account'/);
+  const pattern = confirmationRegExp(spec);
+  assert.ok(pattern, spec);
+  assert.ok(pattern.test('Order #1043 saved successfully: total €9.70'));
+  assert.ok(pattern.test('Order #77 saved successfully: total €12.05'), 'another order number and total still match');
+  assert.ok(!pattern.test('Order #77 was not saved'), 'other text does not');
+});
+
+test('a success line the flow started on is no confirmation; the heading check stays', () => {
+  const welcome = 'Accessibility tree:\n- heading "Welcome back, Dana" [level=1]\n- link "Orders"';
+  const spec = generateSpec(
+    [
+      {
+        name: 'Browse',
+        entries: [
+          stepEntry(
+            0,
+            { name: 'click', input: { locator: '#a' } },
+            { url: 'https://example.test/', snapshot: welcome },
+          ),
+          stepEntry(
+            1,
+            { name: 'click', input: { locator: '#b' } },
+            { url: 'https://example.test/', snapshot: welcome },
+          ),
+        ],
+      },
+    ],
+    { url: 'https://example.test' },
+  );
+  assert.equal(confirmationRegExp(spec), undefined);
+  assert.match(spec, /getByRole\('heading', \{ name: 'Welcome back, Dana', exact: true \}\)/);
+});

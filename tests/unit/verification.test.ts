@@ -702,3 +702,8 @@ test('completion sees a new confirmation even when the flow started on a page th
     'the same greeting at the end is no new success',
   );
 });
+
+test('a download that produced a file with content completes a flow; none does not', () => {
+  assert.equal(verifyFlow('completion', context({ completedDownloads: 1 })), true);
+  assert.equal(verifyFlow('completion', context({ completedDownloads: 0 })), false);
+});

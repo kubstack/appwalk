@@ -22,6 +22,8 @@ export interface VerificationContext {
   runtimeErrors?: RuntimeErrorEntry[];
   /** Concrete signals checked by verifyExpectation during this flow. */
   expectations?: ExpectationObservation[];
+  /** Downloads in this flow that produced a file with content. */
+  completedDownloads?: number;
 }
 
 // Confirmed against real Playwright ariaSnapshot output (not guessed): role="alert" renders as
@@ -228,8 +230,9 @@ function reachedSuccessSignal(ctx: VerificationContext): boolean {
   return newSuccessUrl || newSuccessSnapshot;
 }
 
+/** A download that produced a file with content is a finished outcome on any site, whatever the page says. */
 function looksLikeCompletion(ctx: VerificationContext): boolean {
-  return hasExplicitMetExpectation(ctx) || reachedSuccessSignal(ctx);
+  return hasExplicitMetExpectation(ctx) || reachedSuccessSignal(ctx) || (ctx.completedDownloads ?? 0) > 0;
 }
 
 /** Consistency uses explicit value/state assertions; visual uses those assertions or a new,

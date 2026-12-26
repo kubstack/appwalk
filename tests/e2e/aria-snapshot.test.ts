@@ -17,6 +17,7 @@ const NAMES = [
   '# starts with a hash',
   'Příliš žluťoučký "kůň" ✓ 😀',
   '5 < 6 & "7"',
+  'Order "A-1" confirmed: it\'s $9.70 (2/3) [ok] \\ done',
 ];
 
 test('the heading name read from a real snapshot is exactly the text the page renders', async () => {
@@ -62,6 +63,13 @@ test('the generated assertion finds the heading it was generated from, quotes an
         ],
         { url: 'https://example.test' },
       );
+      // A heading that reads as a confirmation ("Order confirmed") is checked as that confirmation, from the same line.
+      const confirmation = spec.match(/toContainText\(new RegExp\(('(?:[^'\\]|\\.)*')\)\)/)?.[1];
+      if (confirmation) {
+        const pattern = new RegExp(new Function(`return ${confirmation};`)() as string);
+        assert.match(await page.locator('body').innerText(), pattern, confirmation);
+        continue;
+      }
       const assertion = spec.split('\n').find((line) => line.includes("getByRole('heading'"))!;
       assert.ok(assertion, `no heading assertion generated for ${JSON.stringify(name)}`);
       // The assertion is the same call the generated test makes; run it against the page it was recorded from.

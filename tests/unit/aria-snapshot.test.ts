@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { firstHeadingName } from '../../src/codegen/aria-snapshot.js';
+import { firstHeadingName, treeLineText } from '../../src/codegen/aria-snapshot.js';
 
 test('reads a plain heading', () => {
   assert.equal(firstHeadingName('- heading "Order confirmed" [level=1]'), 'Order confirmed');
@@ -34,4 +34,15 @@ test('reads the first heading, wrapped or not, and ignores lines that are not he
 test('a heading without a name or with an unreadable escape yields no assertion instead of a wrong one', () => {
   assert.equal(firstHeadingName('- heading [level=1]'), undefined);
   assert.equal(firstHeadingName('- heading "bad \\q escape" [level=1]'), undefined);
+});
+
+test('the text of a tree line is its value, else its name, decoded from either quoting', () => {
+  assert.equal(treeLineText('- status: Profile saved.'), 'Profile saved.');
+  assert.equal(treeLineText('  - alert: "Saved: all 3 items"'), 'Saved: all 3 items');
+  assert.equal(treeLineText("- paragraph: 'It''s done'"), "It's done");
+  assert.equal(treeLineText('- heading "Thank you for your order" [level=1]'), 'Thank you for your order');
+  assert.equal(treeLineText(`- 'heading "Done: it''s \\"ok\\"" [level=2]':`), 'Done: it\'s "ok"');
+  assert.equal(treeLineText('- text: Added to your cart.'), 'Added to your cart.');
+  assert.equal(treeLineText('- separator'), undefined);
+  assert.equal(treeLineText('not a tree line'), undefined);
 });
