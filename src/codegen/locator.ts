@@ -47,7 +47,9 @@ function toLocatorExpressionFromRoot(locator: string, root: string): string {
   const roleMatch = locator.match(ROLE_PATTERN);
   if (roleMatch) {
     const [, role, name, nth] = roleMatch;
-    let expr = `${root}.getByRole('${role}', { name: '${escapeJsString(name!)}' })`;
+    // A quoted name in a `role=` selector matches the whole name, case-sensitively; getByRole does that only with
+    // `exact`, and otherwise matches any name that contains it in any case.
+    let expr = `${root}.getByRole('${role}', { name: '${escapeJsString(name!)}', exact: true })`;
     if (nth !== undefined) expr += `.nth(${nth})`;
     return expr;
   }
