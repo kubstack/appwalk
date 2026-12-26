@@ -159,5 +159,14 @@ test('a check that cannot apply to the element it names is unknown and says why,
       assert.equal(result.status, 'unknown', `${JSON.stringify(check)}: ${result.detail}`);
       assert.match(result.detail, /cannot be checked this way: Not (?:a checkbox or radio button|an input element)/);
     }
+    // A locator that matches nothing is no element to apply the check to: the check is simply not met.
+    const missing = (
+      await verifyExpectation(
+        page,
+        { expectationIndex: 1, assertion: 'containsText', locator: 'main p', value: 'x' },
+        300,
+      )
+    ).expectation!;
+    assert.equal(missing.status, 'violated', missing.detail);
   });
 });

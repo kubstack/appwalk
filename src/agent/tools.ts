@@ -120,7 +120,8 @@ function assertionFailure(error: unknown): { actual?: unknown; message?: unknown
 }
 
 /** Why the element cannot answer this kind of assertion (a select asked whether it is checked), when Playwright
- * says so: it then names an `Error:` in the failure instead of what it received. */
+ * says so: it then names an `Error:` in the failure instead of what it received. It names one too when the locator
+ * matched nothing, which is a check not met, so this is only asked about a locator that matches an element. */
 function inapplicableReason(failure: { message?: unknown }): string | undefined {
   return typeof failure.message === 'string' ? /^Error: (.+)$/m.exec(failure.message)?.[1]?.trim() : undefined;
 }
@@ -168,7 +169,8 @@ async function evaluateCheck(
   } catch (error) {
     const failure = assertionFailure(error);
     if (!failure) throw error;
-    const inapplicable = inapplicableReason(failure);
+    // Counted again: the element may have appeared while the assertion waited.
+    const inapplicable = locator && (await locator.count()) > 0 ? inapplicableReason(failure) : undefined;
     if (inapplicable) {
       return {
         status: 'unknown',
