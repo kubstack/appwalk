@@ -49,6 +49,11 @@ function normalizeKey(key: string): string {
   return key.replace(/[^a-z0-9]/gi, '').toLowerCase();
 }
 
+/** Whether a field, parameter or stored item of this name holds a secret, by any of the names the redactor knows. */
+export function isSensitiveName(name: string): boolean {
+  return isSensitiveKey(name) || SENSITIVE_QUERY.test(name);
+}
+
 function isSensitiveKey(key: string): boolean {
   return (
     SENSITIVE_KEY.test(key) ||

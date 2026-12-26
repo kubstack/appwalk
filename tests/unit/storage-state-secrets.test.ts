@@ -16,7 +16,10 @@ const state = {
         { name: 'dark', value: 'true' },
       ],
       indexedDB: [
-        { name: 'db', stores: [{ name: 's', records: [{ key: 'k', value: { refresh: 'refresh-value-xyz123' } }] }] },
+        {
+          name: 'db',
+          stores: [{ name: 's', records: [{ key: 'k', value: { refreshToken: 'refresh-value-xyz123' } }] }],
+        },
       ],
     },
   ],
@@ -39,6 +42,32 @@ test('a redactor that learned a session blanks it and leaves the address of the 
     redactor.text('GET https://app.example/ failed with jwt-like-0123456789 for cookie-session-abcdef'),
     `GET https://app.example/ failed with ${REDACTED_VALUE} for ${REDACTED_VALUE}`,
   );
+});
+
+// An application keeps ordinary data in its storage too: the signed-in user's name, a cart, settings. Learned as
+// secrets, they would be blanked wherever the page shows them, in snapshots, locators and the tests written from them.
+test('stored application data is not a secret; a value stored under a name that marks a secret is', () => {
+  const stored = {
+    origins: [
+      {
+        origin: 'https://app.example',
+        localStorage: [
+          { name: 'user', value: '{"name":"Jakub Mares","plan":"Professional","accessToken":"opaque-0123456789"}' },
+          { name: 'cart', value: '[{"title":"Stainless kettle","qty":2}]' },
+          { name: 'sb-project-auth-token', value: 'opaque-abcdefghij' },
+          { name: 'theme', value: 'high-contrast' },
+        ],
+        indexedDB: [
+          {
+            name: 'db',
+            stores: [{ name: 'products', records: [{ key: 1, value: { title: 'Cast iron skillet' } }] }],
+          },
+        ],
+      },
+    ],
+  };
+  const secrets = storageStateSecrets(stored);
+  assert.deepEqual(secrets.sort(), ['opaque-0123456789', 'opaque-abcdefghij']);
 });
 
 test('a state with nothing in it holds no secrets', () => {
