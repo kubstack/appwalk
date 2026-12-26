@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PERSONAS } from '../../src/agent/personas.js';
+import { buildSystemPrompt } from '../../src/agent/system-prompt.js';
+
+const promptFor = (personaName?: string, expectations: string[] = []) =>
+  buildSystemPrompt(20, false, personaName ? PERSONAS[personaName] : undefined, undefined, expectations);
+
+const FINDING_EVIDENCE = /record it with `verifyExpectation` as an affirmative check of what should not be there/;
+
+test('a persona that expects the application to refuse is told to record what got through as evidence', () => {
+  for (const name of ['iris', 'dana', 'freddie']) {
+    assert.match(promptFor(name), FINDING_EVIDENCE, name);
+  }
+  assert.match(promptFor('iris', ['Orders of other customers are not shown']), FINDING_EVIDENCE);
+});
+
+test('the finding note is left out where a met check means something else', () => {
+  // Exploration and journey personas complete flows, and a met check is their success; for a preservation
+  // challenge a met check confirms that nothing was committed, the opposite of a finding.
+  for (const name of [undefined, 'wade', 'della']) {
+    assert.doesNotMatch(promptFor(name), FINDING_EVIDENCE, name ?? 'default');
+  }
+});
+
+test('a record the flow itself created is not reached by its id', () => {
+  assert.match(promptFor(), /a record the current flow itself just created .* gets a new id on every run/s);
+});
