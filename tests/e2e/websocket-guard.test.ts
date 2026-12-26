@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { installDestructiveActionGuard } from '../../src/safety/guard.js';
+import { installDestructiveActionGuard, type BlockedRequest } from '../../src/safety/guard.js';
 import { Logger } from '../../src/logging/logger.js';
 import { listen } from './scripted-model.js';
 import { webSocketEchoServer } from './websocket-server.js';
@@ -27,7 +27,7 @@ test('a WebSocket address under a block rule is refused, any other one passes an
   const { server, received, connections } = webSocketEchoServer();
   const port = await listen(server);
   const warnings: string[] = [];
-  const blocked: Array<{ method: string; url: string }> = [];
+  const blocked: BlockedRequest[] = [];
   const logger = new Logger('quiet');
   logger.warn = (message: string) => warnings.push(message);
   const browser = await chromium.launch();
@@ -48,7 +48,7 @@ test('a WebSocket address under a block rule is refused, any other one passes an
 
     assert.deepEqual(connections, ['/live', '/live'], 'the blocked address never reached the server');
     assert.deepEqual(received, ['hello /live', 'hello /live']);
-    assert.deepEqual(blocked, [{ method: 'GET', url: `ws://127.0.0.1:${port}/blocked-socket` }]);
+    assert.deepEqual(blocked, [{ method: 'GET', url: `ws://127.0.0.1:${port}/blocked-socket`, reason: 'url' }]);
     assert.equal(warnings.length, 1, warnings.join('\n'));
     assert.match(warnings[0]!, /\/live: its messages are not covered by method blocking/);
   } finally {

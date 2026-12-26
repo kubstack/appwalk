@@ -1,3 +1,4 @@
+import type { BlockedRequest } from '../safety/guard.js';
 import type { FlowEntries } from '../codegen/spec.js';
 import type { ResponseVariant } from '../response/variants.js';
 import type { RuntimeErrorEntry } from '../evidence/recorder.js';
@@ -35,10 +36,8 @@ export interface ConfirmedFlow extends FlowEntries {
   responseVariant?: ResponseVariant;
 }
 
-export interface SafetyEvent {
+export interface SafetyEvent extends BlockedRequest {
   phase: 'exploration' | 'replay';
-  method: string;
-  url: string;
 }
 
 export interface RuntimeErrorPhaseEntry {

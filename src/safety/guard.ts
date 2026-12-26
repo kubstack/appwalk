@@ -8,23 +8,33 @@ export interface SafetyConfig {
   allow?: string[];
 }
 
+/** A request the policy stopped (or would have stopped), and which part of the policy covers it. */
+export interface BlockedRequest {
+  method: string;
+  url: string;
+  /** `url`: a rule of the user's names the address; `method`: the default block of methods that may write. */
+  reason: BlockedDecision['reason'];
+}
+
 export interface SafetyRequestOptions {
   /** Where `navigate` and `apiRequest` may go; absent means anywhere (a caller that supplies no policy). */
   originPolicy?: OriginPolicy;
   allowDestructive: boolean;
   config?: SafetyConfig;
-  onBlocked?: (request: { method: string; url: string }) => void;
+  onBlocked?: (request: BlockedRequest) => void;
   /** A request reached a URL the policy blocks by way of a redirect: the route handler never saw it, so it was not stopped. */
-  onRedirectedPastRule?: (request: { method: string; url: string }) => void;
+  onRedirectedPastRule?: (request: BlockedRequest) => void;
   logger?: Logger;
 }
 
-export interface SafetyDecision {
-  blocked: boolean;
-  reason?: 'url' | 'method';
+interface RuleMatches {
   matchedAllowRule: boolean;
   matchedBlockRule: boolean;
 }
+
+/** A blocked request always says which part of the policy blocked it. */
+export type BlockedDecision = RuleMatches & { blocked: true; reason: 'url' | 'method' };
+export type SafetyDecision = BlockedDecision | (RuleMatches & { blocked: false });
 
 /** `*` is any text inside one path segment, `**` any text at all; every other character, `?` included, stands for itself. */
 function globToRegExp(pattern: string): RegExp {
@@ -81,13 +91,8 @@ export function evaluateSafetyRequest(
   if (options.allowDestructive) {
     return { blocked: false, matchedAllowRule, matchedBlockRule };
   }
-  const blockedByMethod = !isSafeMethod(method);
-  return {
-    blocked: blockedByMethod,
-    ...(blockedByMethod ? { reason: 'method' as const } : {}),
-    matchedAllowRule,
-    matchedBlockRule,
-  };
+  if (isSafeMethod(method)) return { blocked: false, matchedAllowRule, matchedBlockRule };
+  return { blocked: true, reason: 'method', matchedAllowRule, matchedBlockRule };
 }
 
 /** Context-scoped, not page-scoped: a browser context can hold more than one page (a tab opened
@@ -155,9 +160,9 @@ export function reportRedirectedPastRule(
   options: SafetyRequestOptions,
   method: string,
   url: string,
-  decision: SafetyDecision,
+  decision: BlockedDecision,
 ): void {
-  options.onRedirectedPastRule?.({ method, url: safePath(url) });
+  options.onRedirectedPastRule?.({ method, url: safePath(url), reason: decision.reason });
   options.logger?.warn(`A redirect reached a blocked URL and was not stopped: ${method} ${safePath(url)}`);
   options.logger?.debug('safety.redirected_past_rule', 'Redirect reached a blocked URL', {
     method,
@@ -172,9 +177,9 @@ export function reportBlockedRequest(
   options: SafetyRequestOptions,
   method: string,
   url: string,
-  decision: SafetyDecision,
+  decision: BlockedDecision,
 ): void {
-  options.onBlocked?.({ method, url: safePath(url) });
+  options.onBlocked?.({ method, url: safePath(url), reason: decision.reason });
   options.logger?.verbose(`Blocked destructive request: ${method} ${safePath(url)}`);
   options.logger?.debug('safety.request_blocked', 'Destructive request blocked', {
     method,

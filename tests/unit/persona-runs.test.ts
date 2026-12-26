@@ -97,9 +97,9 @@ test('redactorForArgs redacts the secrets of every account, not just the default
 test('summarizeSafety excludes a same-origin infrastructure beacon from the count and samples', () => {
   const safety = summarizeSafety(
     [
-      { phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items' },
-      { phase: 'exploration', method: 'POST', url: 'https://example.test/cdn-cgi/rum' },
-      { phase: 'replay', method: 'DELETE', url: 'https://example.test/api/account' },
+      { phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items', reason: 'method' as const },
+      { phase: 'exploration', method: 'POST', url: 'https://example.test/cdn-cgi/rum', reason: 'method' as const },
+      { phase: 'replay', method: 'DELETE', url: 'https://example.test/api/account', reason: 'method' as const },
     ],
     [],
     APPLICATION_ORIGINS,
@@ -111,12 +111,12 @@ test('summarizeSafety excludes a same-origin infrastructure beacon from the coun
 
 test('requests a redirect carried past a rule are counted apart from the ones that were blocked', () => {
   const safety = summarizeSafety(
-    [{ phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items' }],
+    [{ phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items', reason: 'method' as const }],
     [
-      { phase: 'exploration', method: 'GET', url: 'https://example.test/danger/logout' },
-      { phase: 'exploration', method: 'GET', url: 'https://example.test/danger/logout' },
-      { phase: 'replay', method: 'GET', url: 'https://example.test/danger/logout' },
-      { phase: 'exploration', method: 'GET', url: 'https://example.test/cdn-cgi/rum' },
+      { phase: 'exploration', method: 'GET', url: 'https://example.test/danger/logout', reason: 'url' as const },
+      { phase: 'exploration', method: 'GET', url: 'https://example.test/danger/logout', reason: 'url' as const },
+      { phase: 'replay', method: 'GET', url: 'https://example.test/danger/logout', reason: 'url' as const },
+      { phase: 'exploration', method: 'GET', url: 'https://example.test/cdn-cgi/rum', reason: 'url' as const },
     ],
     APPLICATION_ORIGINS,
   );
@@ -151,9 +151,19 @@ test('runs that sign in as the same account share it; runs without a sign-in sha
 
 test("the blocks a phase counts leave out a host's infrastructure beacon, as the report does", () => {
   const events = [
-    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/cdn-cgi/challenge-platform/h/g/jsd' },
-    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/cart/items' },
-    { phase: 'exploration' as const, method: 'POST', url: 'https://example.test/api/orders' },
+    {
+      phase: 'replay' as const,
+      method: 'POST',
+      url: 'https://example.test/cdn-cgi/challenge-platform/h/g/jsd',
+      reason: 'method' as const,
+    },
+    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/cart/items', reason: 'method' as const },
+    {
+      phase: 'exploration' as const,
+      method: 'POST',
+      url: 'https://example.test/api/orders',
+      reason: 'method' as const,
+    },
   ];
   assert.equal(blockedRequestCount(events, 'replay', APPLICATION_ORIGINS), 1);
   assert.equal(blockedRequestCount(events, 'exploration', APPLICATION_ORIGINS), 1);
@@ -168,13 +178,40 @@ test("the blocks a phase counts leave out a host's infrastructure beacon, as the
 // confirmed and tell the agent each action was limited.
 test('a blocked request to another site is not counted; one to an origin the run allows is', () => {
   const events = [
-    { phase: 'replay' as const, method: 'POST', url: 'https://region1.google-analytics.com/g/collect' },
-    { phase: 'replay' as const, method: 'POST', url: 'https://api.example.test/carts' },
-    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/orders' },
+    {
+      phase: 'replay' as const,
+      method: 'POST',
+      url: 'https://region1.google-analytics.com/g/collect',
+      reason: 'method' as const,
+    },
+    { phase: 'replay' as const, method: 'POST', url: 'https://api.example.test/carts', reason: 'method' as const },
+    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/orders', reason: 'method' as const },
   ];
   const origins = new Set(['https://example.test', 'https://api.example.test']);
   assert.equal(blockedRequestCount(events, 'replay', origins), 2);
   const safety = summarizeSafety(events, [], origins);
   assert.equal(safety.blockedRequests, 2);
   assert.ok(!safety.samples.some((sample) => sample.url.includes('google-analytics')));
+});
+
+// A URL rule is the user's own choice of what a run must not reach, so a request it stopped counts wherever it was
+// going: a WebSocket (whose address is ws:// or wss://) or a payment service on another site.
+test('a request a URL rule blocked counts wherever it went; a method block to another site does not', () => {
+  const events = [
+    { phase: 'replay' as const, method: 'GET', url: 'wss://example.test/live', reason: 'url' as const },
+    { phase: 'replay' as const, method: 'GET', url: 'https://payments.other.test/charge', reason: 'url' as const },
+    { phase: 'replay' as const, method: 'POST', url: 'https://payments.other.test/charge', reason: 'method' as const },
+    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/cdn-cgi/rum', reason: 'url' as const },
+  ];
+  assert.equal(blockedRequestCount(events, 'replay', APPLICATION_ORIGINS), 2);
+  const safety = summarizeSafety(events, [], APPLICATION_ORIGINS);
+  assert.equal(safety.blockedRequests, 2);
+  assert.deepEqual(
+    safety.samples.map((sample) => Object.keys(sample)),
+    [
+      ['phase', 'method', 'url'],
+      ['phase', 'method', 'url'],
+    ],
+    'a sample keeps the shape the report promises',
+  );
 });

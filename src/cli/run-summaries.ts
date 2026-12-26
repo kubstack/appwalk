@@ -39,32 +39,39 @@ export function runOutcome(run: ExplorationRun): {
 }
 
 /** The first `limit` events that differ in phase, method or URL: a repeated one adds a count, not a line. */
-function distinctSamples(events: SafetyEvent[], limit: number): SafetyEvent[] {
-  const samples: SafetyEvent[] = [];
+function distinctSamples(events: SafetyEvent[], limit: number): ReportSafety['samples'] {
+  const samples: ReportSafety['samples'] = [];
   const seen = new Set<string>();
-  for (const event of events) {
-    const key = `${event.phase}:${event.method}:${event.url}`;
+  for (const { phase, method, url } of events) {
+    const key = `${phase}:${method}:${url}`;
     if (seen.has(key) || samples.length >= limit) continue;
     seen.add(key);
-    samples.push(event);
+    samples.push({ phase, method, url });
   }
   return samples;
 }
 
 /**
- * The blocked requests of one phase that count: the one number the agent's note, the replay check, the warnings and
- * the report all use. Only the application's traffic counts, by the rule that decides which requests belong to it
- * (`isFlowRequest`, given its origins: its own and the ones the run allows). The guard stops every other request too,
- * but an analytics service or error tracker on another site, or a beacon a host adds on the application's own origin
- * (see `isInfrastructureUrl`), is no write to the application: counted, it would tell the agent each action was
- * limited and keep every replay on such a site from being confirmed.
+ * Whether a request the policy stopped (or a redirect carried past it) counts against the run: the one rule the
+ * agent's note, the replay check, the warnings and the report all use. A URL rule is the user's own choice of what a
+ * run must not reach, so what it covers counts wherever it was going, a WebSocket or another site included. The
+ * default block of methods stops every write, but one to another site than the application's (`isFlowRequest`, given
+ * its origins: its own and the ones the run allows), such as an analytics service or an error tracker, is no write to
+ * the application: counted, it would tell the agent each action was limited and keep every replay on such a site
+ * from being confirmed. A beacon a host adds on the application's own origin (`isInfrastructureUrl`) never counts.
  */
+function countsAgainstRun(event: SafetyEvent, origins: ReadonlySet<string>): boolean {
+  if (isInfrastructureUrl(event.url)) return false;
+  return event.reason === 'url' || isFlowRequest(event.url, origins);
+}
+
+/** The blocked requests of one phase that count (`countsAgainstRun`). */
 export function blockedRequestCount(
   events: readonly SafetyEvent[],
   phase: SafetyEvent['phase'],
   origins: ReadonlySet<string>,
 ): number {
-  return events.filter((event) => event.phase === phase && isFlowRequest(event.url, origins)).length;
+  return events.filter((event) => event.phase === phase && countsAgainstRun(event, origins)).length;
 }
 
 export function summarizeSafety(
@@ -72,11 +79,10 @@ export function summarizeSafety(
   rawRedirects: SafetyEvent[],
   origins: ReadonlySet<string>,
 ): ReportSafety {
-  const events = rawEvents.filter((event) => isFlowRequest(event.url, origins));
+  const events = rawEvents.filter((event) => countsAgainstRun(event, origins));
   const byMethod: Record<string, number> = {};
   for (const event of events) byMethod[event.method] = (byMethod[event.method] ?? 0) + 1;
-  // A URL rule can name any address, another site's included, so a redirect past one counts wherever it went.
-  const redirects = rawRedirects.filter((event) => !isInfrastructureUrl(event.url));
+  const redirects = rawRedirects.filter((event) => countsAgainstRun(event, origins));
   return {
     blockedRequests: events.length,
     explorationBlocked: blockedRequestCount(events, 'exploration', origins),

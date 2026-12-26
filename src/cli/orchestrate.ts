@@ -13,7 +13,7 @@ import { dismissKnownConsentBanner } from '../browser/consent.js';
 import { EvidenceLog, readEvidenceLog, type EvidenceEntry, type EvidenceReadIssue } from '../evidence/log.js';
 import { EvidenceRecorder, type RuntimeErrorEntry } from '../evidence/recorder.js';
 import { extractResponseFixtures } from '../response/variants.js';
-import type { SafetyConfig } from '../safety/guard.js';
+import type { BlockedRequest, SafetyConfig } from '../safety/guard.js';
 import { installDestructiveActionGuard } from '../safety/guard.js';
 import { createUploadInputPolicy } from '../security/upload-inputs.js';
 import { toPersistedEntry } from './persisted-entry.js';
@@ -178,11 +178,11 @@ async function exploreAndVerify(
     allowDestructive: args.allowDestructive,
     config: safetyConfig,
     logger: runLogger,
-    onBlocked: (request: { method: string; url: string }) => {
+    onBlocked: (request: BlockedRequest) => {
       safetyEvents.push({ phase: safetyPhase, ...request });
       activeRecorder?.markSafetyBlocked(request);
     },
-    onRedirectedPastRule: (request: { method: string; url: string }) => {
+    onRedirectedPastRule: (request: BlockedRequest) => {
       redirectEvents.push({ phase: safetyPhase, ...request });
     },
   };
