@@ -1,4 +1,5 @@
 import { isValidBurstCount } from '../limits.js';
+import { isPointerInterceptionError } from '../browser/actions.js';
 import type { ExpectationObservation } from '../types.js';
 import type { ExpectationResult, FlowResult, LoopStep } from './loop-types.js';
 import type { StepResult } from '../types.js';
@@ -21,10 +22,14 @@ export const MAX_EMPTY_FLOW_ENDINGS = 3;
 export const MAX_INVALID_FLOW_COMPLETES = 3;
 
 export function actionFailureReason(error: string): string {
-  if (/strict mode violation/i.test(error)) return 'the locator matched more than one element';
-  if (/intercepts pointer events/i.test(error)) return 'another element blocked the interaction';
-  if (/timeout/i.test(error)) return 'the target did not become available in time';
-  return (error.split('\n')[0] ?? error).replace(/^locator\.[^:]+:\s*/i, '');
+  // The first line is Playwright's message; the call log under it also lists request and response headers, whose
+  // words (`keep-alive: timeout=5`) say nothing about why the action failed.
+  const message = error.split('\n')[0] ?? error;
+  if (/strict mode violation/i.test(message)) return 'the locator matched more than one element';
+  // A covered target times out; only the call log names the element that covered it.
+  if (isPointerInterceptionError(error)) return 'another element blocked the interaction';
+  if (/timeout/i.test(message)) return 'the target did not become available in time';
+  return message.replace(/^locator\.[^:]+:\s*/i, '');
 }
 
 export function actionDescription(name: string, input: Record<string, unknown>): string {
