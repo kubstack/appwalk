@@ -44,9 +44,12 @@ bodies, WebSocket payloads, and provider inputs pass through one redaction polic
 credentials and provider keys are replaced wherever they appear; sensitive object fields and URL
 parameters are redacted as well.
 
-A configured secret is also replaced in its URL-encoded, form-encoded and JSON-escaped forms. The values of the
-session a run starts with (cookies, localStorage and IndexedDB values of a supplied storage state or of a login)
-are replaced too, from the moment the browser has that session; a value that changes during the run, such as a
+A configured secret is also replaced in its URL-encoded, form-encoded and JSON-escaped forms. The secrets of the
+session a run starts with (of a supplied storage state or of a login) are replaced too, from the moment the browser
+has that session: every cookie value, and what localStorage and IndexedDB keep under a name that marks a secret
+(`token`, `auth`, `session`, `secret` and the like, at any depth of a stored object). The rest of that storage, such
+as the signed-in user's name or a cart, is the application's data and stays readable; a JSON Web Token is replaced
+wherever it appears, whatever it is stored under; a value that changes during the run, such as a
 refreshed token, is not known to the redactor. Session values shorter than 8 characters, and any secret shorter
 than 3, are not replaced, because they would damage ordinary text. URL parameters named `code`, `sig`,
 `signature`, `key`, `auth`, `jwt`, `otp` or `sid` are redacted, as are names that contain `token`, `secret`,
@@ -74,7 +77,7 @@ able to reproduce them:
 A value that is redacted for any other reason, for example text typed into a field that looks like a
 password, can be neither stored nor referenced. A flow that uses one is still replay-verified and still
 generated, as `test.fixme` with a note: it stays in the suite, skipped, and the CLI names it. Replace each
-`[REDACTED]` in that test with the real value and change `test.fixme` to `test`.
+`[REDACTED]` in that test (written `%5BREDACTED%5D` inside an address) with the real value and change `test.fixme` to `test`.
 
 Screenshots are sent to a provider only when `--screenshots` is enabled, and form controls are masked
 in those screenshots. A Playwright trace is a diagnostic artifact and can contain page content,
