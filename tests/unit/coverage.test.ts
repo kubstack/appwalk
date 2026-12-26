@@ -145,3 +145,32 @@ test('a runtime error that is not a failed request, or that has no address, adds
 
   assert.equal(coverage.totalEndpoints, 0);
 });
+
+test('a failure Appwalk staged is a visit of its endpoint, not an error of it', () => {
+  const staged = entry([{ method: 'GET', url: 'https://example.test/api/orders', status: 503, simulated: true }]);
+  staged.runtimeErrors = [
+    {
+      kind: 'request_failed',
+      message: 'net::ERR_INTERNET_DISCONNECTED',
+      method: 'POST',
+      url: 'https://example.test/api/orders',
+      simulated: true,
+    },
+  ];
+  const coverage = coverageOf([{ persona: 'gabe', entries: [staged] }]);
+  const endpoints = coverage.groups.flatMap((group) => group.endpoints);
+  assert.equal(coverage.totalErrorVisits, 0);
+  assert.deepEqual(
+    endpoints.map(({ method, path, visits, errorVisits, statuses }) => ({
+      method,
+      path,
+      visits,
+      errorVisits,
+      statuses,
+    })),
+    [
+      { method: 'GET', path: '/api/orders', visits: 1, errorVisits: 0, statuses: [] },
+      { method: 'POST', path: '/api/orders', visits: 1, errorVisits: 0, statuses: [] },
+    ],
+  );
+});

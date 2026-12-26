@@ -59,6 +59,7 @@ test('network simulation handlers unroute even when settling the route fails', a
   let failureUnroutes = 0;
   let latencyUnroutes = 0;
   const failurePage = {
+    context: () => ({}),
     route: async (_pattern: string, handler: RouteHandler) => {
       failureHandler = handler;
     },
@@ -78,6 +79,7 @@ test('network simulation handlers unroute even when settling the route fails', a
   await simulateFailure(failurePage, '**/api/failure', '500');
   await assert.rejects(
     failureHandler!({
+      request: () => ({}),
       fulfill: async () => {
         throw new Error('fulfill failed');
       },

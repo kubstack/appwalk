@@ -1,5 +1,6 @@
 import type { ExpectationStatus } from '../types.js';
 import { EXIT_CODES } from '../exit-codes.js';
+import { isApplicationError } from '../evidence/application-error.js';
 import type { ReportCoverage } from './coverage.js';
 
 type ExecutionOutcome = 'passed' | 'findings' | 'inconclusive' | 'failed' | 'cancelled';
@@ -176,6 +177,7 @@ export interface ReportRuntimeError {
   occurrences: number;
   safetyRelated?: boolean;
   lifecycle?: boolean;
+  simulated?: boolean;
 }
 
 export interface ReportSafety {
@@ -375,10 +377,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
   const redirectedPastRules = runs.reduce((total, run) => total + run.safety.redirectedPastRules, 0);
   const runtimeErrors = runs.reduce(
     (total, run) =>
-      total +
-      run.runtimeErrors
-        .filter((error) => !error.safetyRelated && !error.lifecycle)
-        .reduce((count, error) => count + error.occurrences, 0),
+      total + run.runtimeErrors.filter(isApplicationError).reduce((count, error) => count + error.occurrences, 0),
     0,
   );
   const coverageIncomplete = runs.some(
@@ -387,7 +386,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       run.stopReason === 'cancelled' ||
       Boolean(run.error) ||
       run.safety.blockedRequests > 0 ||
-      run.runtimeErrors.some((error) => !error.safetyRelated && !error.lifecycle),
+      run.runtimeErrors.some(isApplicationError),
   );
   const flowsFound = runs.reduce((total, run) => total + run.flowsFound, 0);
   const replayConfirmed = runs.reduce((total, run) => total + run.replayConfirmed, 0);

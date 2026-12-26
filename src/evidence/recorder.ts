@@ -1,4 +1,5 @@
 import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
+import { followsSimulatedFailure, isSimulatedRequest } from '../browser/network-simulation.js';
 import { type Logger } from '../logging/logger.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 
@@ -16,6 +17,8 @@ function clipCapturedText(text: string): string {
 
 /** Chromium's console line for a response with an error status (Firefox and WebKit do not log one). */
 const BROWSER_ERROR_STATUS_LINE = /^Failed to load resource: the server responded with a status of \d{3}\b/;
+/** Chromium's console line for a request that got no response at all. */
+const BROWSER_LOAD_FAILURE_LINE = /^Failed to load resource: net::ERR_/;
 
 export interface NetworkEntry {
   method: string;
@@ -25,6 +28,8 @@ export interface NetworkEntry {
   body?: unknown;
   /** True when the body read exceeded the configured timeout and the entry was finalized without a body. */
   bodyReadTimedOut?: boolean;
+  /** True when Appwalk's `simulateFailure` fabricated this response; the application never sent it. */
+  simulated?: boolean;
 }
 
 export interface ConsoleEntry {
@@ -51,6 +56,9 @@ export interface RuntimeErrorEntry {
   safetyRelated?: boolean;
   /** True when the browser cancelled a request as part of normal navigation or page teardown. */
   lifecycle?: boolean;
+  /** True when the failure was staged by Appwalk's own `simulateFailure` or `setOffline`, or is the browser's report
+   * of one. An uncaught error the application raises in response is its own and is not marked. */
+  simulated?: boolean;
 }
 
 export interface EvidenceRecorderOptions {
@@ -154,10 +162,12 @@ export class EvidenceRecorder {
     this.attachedContexts.add(context);
 
     context.on('response', (response) => {
+      const simulated = isSimulatedRequest(context, response.request());
       const entry: NetworkEntry = {
         method: response.request().method(),
         url: this.redactor.url(response.url()),
         status: response.status(),
+        ...(simulated ? { simulated } : {}),
       };
       this.network.push(entry); // pushed synchronously — preserves arrival order
 
@@ -168,6 +178,7 @@ export class EvidenceRecorder {
           method: response.request().method(),
           url: this.redactor.diagnosticUrl(response.url()),
           status: response.status(),
+          ...(simulated ? { simulated } : {}),
         };
         this.runtimeErrors.push(error);
       }
@@ -184,10 +195,13 @@ export class EvidenceRecorder {
       // The browser logs every response with an error status this way, on any site. The response itself, with its
       // status, is in the network capture (and a 5xx is an http_error), so the line is kept in the console log only.
       if (msg.type() === 'error' && !BROWSER_ERROR_STATUS_LINE.test(msg.text())) {
+        // The line a browser logs for a request that got no response, right after Appwalk staged one.
+        const simulated = BROWSER_LOAD_FAILURE_LINE.test(msg.text()) && followsSimulatedFailure(context);
         this.runtimeErrors.push({
           kind: 'console_error',
           message: text,
           safetyRelated: this.isSafetyRelatedBrowserError(msg.text()),
+          ...(simulated ? { simulated } : {}),
         });
       }
       this.logger?.debug('browser.console', 'Page console message', { type: msg.type(), text });
@@ -208,6 +222,7 @@ export class EvidenceRecorder {
       const safetyRelated = this.consumeSafetyBlock({ method: request.method(), url: request.url() });
       const message = request.failure()?.errorText ?? 'Request failed';
       const lifecycle = isLifecycleRequestFailure(message);
+      const simulated = isSimulatedRequest(context, request, message);
       this.runtimeErrors.push({
         kind: 'request_failed',
         message: this.redactor.text(message),
@@ -215,6 +230,7 @@ export class EvidenceRecorder {
         url: this.redactor.diagnosticUrl(request.url()),
         safetyRelated,
         lifecycle,
+        ...(simulated ? { simulated } : {}),
       });
       this.logger?.debug(
         lifecycle ? 'browser.lifecycle_noise' : 'browser.request_failed',

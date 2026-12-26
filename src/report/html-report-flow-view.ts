@@ -59,8 +59,12 @@ export function renderRuntimeIssue(issue: ReportRuntimeError): string {
   // For http_error, `message` is always the fixed template "HTTP <status> response" — the status
   // is already in the request span above, so repeating it here would just say the same thing twice.
   const message = issue.kind === 'http_error' ? '' : escapeHtml(summarizeReason(issue.message));
-  const safety = issue.safetyRelated ? ' <span class="chip muted">safety-related</span>' : '';
-  return `<div class="runtime-issue"><strong>${escapeHtml(label)}${count}</strong>${safety} ${request}${message}</div>`;
+  const origin = issue.safetyRelated
+    ? ' <span class="chip muted">safety-related</span>'
+    : issue.simulated
+      ? ' <span class="chip muted">simulated by Appwalk</span>'
+      : '';
+  return `<div class="runtime-issue"><strong>${escapeHtml(label)}${count}</strong>${origin} ${request}${message}</div>`;
 }
 
 const VARIANT_STATUS_LABEL: Record<ReportResponseVariantAudit['planningStatus'], string> = {

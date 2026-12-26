@@ -253,3 +253,67 @@ test("the browser's own line for an error status stays in the console log and is
     await browser.close();
   }
 });
+
+// A failure Appwalk staged itself (simulateFailure, setOffline) says nothing about the application; one the server
+// produced on its own does. Both are recorded, only the second counts.
+test("failures staged by the simulation tools are marked as simulated, the application's own are not", async () => {
+  const { createServer } = await import('node:http');
+  const { simulateFailure, setOffline } = await import('../../src/browser/network-simulation.js');
+  const server = createServer((req, res) => {
+    if (req.url === '/api/broken') {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end('{}');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<main>shop</main>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as import('node:net').AddressInfo;
+  const origin = `http://127.0.0.1:${port}`;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${origin}/`);
+    const recorder = new EvidenceRecorder(page.context());
+    const fetchQuietly = (path: string) =>
+      page.evaluate(
+        (url) =>
+          fetch(url).then(
+            () => undefined,
+            () => undefined,
+          ),
+        `${origin}${path}`,
+      );
+
+    await simulateFailure(page, '**/api/orders', '503');
+    await fetchQuietly('/api/orders');
+    await simulateFailure(page, '**/api/cart', 'connectionReset');
+    await fetchQuietly('/api/cart');
+    await setOffline(page, true);
+    await fetchQuietly('/api/stock');
+    await setOffline(page, false);
+    await page.waitForTimeout(50);
+    const staged = recorder.drain();
+
+    await page.waitForTimeout(2500);
+    await fetchQuietly('/api/broken');
+    await page.waitForTimeout(50);
+    const genuine = recorder.drain();
+
+    const simulatedNetwork = staged.network.find((entry) => entry.url.endsWith('/api/orders'));
+    assert.equal(simulatedNetwork?.status, 503);
+    assert.equal(simulatedNetwork?.simulated, true);
+    assert.ok(staged.runtimeErrors.length >= 3, JSON.stringify(staged.runtimeErrors));
+    for (const error of staged.runtimeErrors) assert.equal(error.simulated, true, JSON.stringify(error));
+
+    const broken = genuine.runtimeErrors.find((error) => error.kind === 'http_error');
+    assert.equal(broken?.status, 500);
+    assert.notEqual(broken?.simulated, true);
+    assert.notEqual(genuine.network.find((entry) => entry.url.endsWith('/api/broken'))?.simulated, true);
+  } finally {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});

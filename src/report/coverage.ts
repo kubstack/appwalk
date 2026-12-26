@@ -78,16 +78,17 @@ export function buildCoverage(
   for (const run of runs) {
     for (const entry of run.entries) {
       for (const net of entry.network) {
-        const found = hitOf(net.url, net.method, run.persona, { status: net.status });
+        // A response Appwalk fabricated is a visit, but its status is not the endpoint's.
+        const found = hitOf(net.url, net.method, run.persona, net.simulated ? {} : { status: net.status });
         if (found) hits.push(found);
       }
       // A request that failed has no response, so it left no network entry; the failure is the only trace of it. A
       // block by the safety guard is Appwalk's doing and a cancel during navigation is routine, neither says anything
-      // about the endpoint.
+      // about the endpoint. A failure Appwalk staged still visited the endpoint, but the failure is not the endpoint's.
       for (const error of entry.runtimeErrors ?? []) {
         if (error.kind !== 'request_failed' || error.safetyRelated || error.lifecycle) continue;
         if (!error.method || !error.url) continue;
-        const found = hitOf(error.url, error.method, run.persona, { failed: true });
+        const found = hitOf(error.url, error.method, run.persona, error.simulated ? {} : { failed: true });
         if (found) hits.push(found);
       }
     }

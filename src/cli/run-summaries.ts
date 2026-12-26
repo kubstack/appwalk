@@ -1,6 +1,7 @@
 import type { FlowResult } from '../agent/loop-types.js';
 import { PERSONAS, type Persona, type PersonaIntent } from '../agent/personas.js';
 import { performedAnyAction, performedCoreAction } from '../agent/verification.js';
+import { isApplicationError } from '../evidence/application-error.js';
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import type { ReportFlow, ReportRuntimeError, ReportSafety, ReportStopReason } from '../report/contract.js';
 import { isInfrastructureUrl } from '../url.js';
@@ -85,6 +86,7 @@ export function summarizeRuntimeErrors(
       error.status,
       error.safetyRelated,
       error.lifecycle,
+      error.simulated,
     ]);
     const existing = grouped.get(key);
     if (existing) {
@@ -112,8 +114,7 @@ export function classifyReplayFailure(
   if (result.safetyBlocked > 0) return 'safety';
   if (
     runtimeErrors.some(
-      (error) =>
-        !error.lifecycle && !error.safetyRelated && (error.kind === 'http_error' || error.kind === 'request_failed'),
+      (error) => isApplicationError(error) && (error.kind === 'http_error' || error.kind === 'request_failed'),
     )
   )
     return 'request';
@@ -138,8 +139,8 @@ export function hasMinimumChallengeEvidence(
 ): boolean {
   return (
     expectedExpectations.some((expectation) => expectation.status !== 'unknown') ||
-    network.some((entry) => entry.status !== undefined && entry.status >= 400) ||
-    runtimeErrors.some((error) => !error.lifecycle && !error.safetyRelated)
+    network.some((entry) => !entry.simulated && entry.status !== undefined && entry.status >= 400) ||
+    runtimeErrors.some(isApplicationError)
   );
 }
 

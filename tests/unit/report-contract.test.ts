@@ -833,6 +833,13 @@ test('report.html shows what the documentation promises for a flow that needs re
       {
         phase: 'exploration' as const,
         kind: 'request_failed' as const,
+        message: 'STAGEDERR',
+        occurrences: 1,
+        simulated: true,
+      },
+      {
+        phase: 'exploration' as const,
+        kind: 'request_failed' as const,
         message: 'LIFECYCLENOISE',
         occurrences: 1,
         lifecycle: true,
@@ -854,6 +861,7 @@ test('report.html shows what the documentation promises for a flow that needs re
     ['that discovery verified the flow', /discovery verified/],
     ['why the run stopped', /action budget used up/],
     ['an exploration runtime error, labelled safety-related', /safety-related[^]*EXPLORATIONERR/],
+    ['a failure Appwalk staged, labelled as such', /simulated by Appwalk[^]*STAGEDERR/],
   ] as const) {
     assert.match(html, expected, what);
   }
@@ -1003,4 +1011,39 @@ test('an inconclusive outcome says what made it inconclusive', () => {
     label([everything]),
     /inconclusive — nothing replay-confirmed; coverage incomplete: the action budget ran out in 1 run, 2 requests blocked by the safety policy, 1 runtime error/,
   );
+});
+
+test('runtime errors Appwalk staged are listed but neither counted nor left as incomplete coverage', () => {
+  const run = reportInput().runs[0]!;
+  const report = buildExecutionReport(
+    reportInput({
+      runs: [
+        {
+          ...run,
+          exhausted: false,
+          stopReason: 'completed' as const,
+          safety: {
+            ...run.safety,
+            blockedRequests: 0,
+            explorationBlocked: 0,
+            replayBlocked: 0,
+            byMethod: {},
+            samples: [],
+          },
+          runtimeErrors: [
+            {
+              phase: 'exploration' as const,
+              kind: 'request_failed' as const,
+              message: 'net::ERR_TIMED_OUT',
+              occurrences: 2,
+              simulated: true,
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.equal(report.summary.runtimeErrors, 0);
+  assert.equal(report.summary.coverageIncomplete, false);
+  assert.equal(report.runs[0]!.runtimeErrors.length, 1);
 });

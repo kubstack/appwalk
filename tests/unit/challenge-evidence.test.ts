@@ -62,3 +62,13 @@ test('navigation noise and errors caused by the safety guard are not evidence', 
   ];
   assert.equal(hasMinimumChallengeEvidence([], [], noise), false);
 });
+
+test('a failure Appwalk staged is no evidence about the application', () => {
+  const network: NetworkEntry[] = [
+    { method: 'GET', url: 'https://example.test/api/orders', status: 503, simulated: true },
+  ];
+  const runtimeErrors: RuntimeErrorEntry[] = [
+    { kind: 'request_failed', message: 'net::ERR_TIMED_OUT', url: 'https://example.test/api/orders', simulated: true },
+  ];
+  assert.equal(hasMinimumChallengeEvidence([], network, runtimeErrors), false);
+});

@@ -1,8 +1,41 @@
-import type { APIResponse, Page, Route } from 'playwright';
+import type { APIResponse, BrowserContext, Page, Request, Route } from 'playwright';
 import { toStepResult } from './snapshot.js';
 import type { StepResult } from '../types.js';
 import { assertOriginAllowed } from '../safety/origin-policy.js';
 import { evaluateSafetyRequest, reportBlockedRequest, safePath, type SafetyRequestOptions } from '../safety/guard.js';
+
+// What the simulation tools did, so that the evidence recorder can tell a failure Appwalk staged from one the
+// application produced. A request object is the same instance in a route handler and in the context's events.
+const simulatedRequests = new WeakSet<Request>();
+const lastSimulationAt = new WeakMap<BrowserContext, number>();
+// When a context was last offline through `setOffline`: Infinity while it still is.
+const offlineUntil = new WeakMap<BrowserContext, number>();
+
+// How long after a staged failure a browser report of it is still taken as its echo, as for safety blocks: the
+// browser can report a failed request, or log a line about it, a moment after the condition ended.
+const SIMULATION_ECHO_MS = 2000;
+
+function markSimulated(context: BrowserContext, request?: Request): void {
+  if (request) simulatedRequests.add(request);
+  lastSimulationAt.set(context, Date.now());
+}
+
+/** Whether a request's response or failure was staged by `simulateFailure`, or failed for want of a network while
+ * `setOffline` held the context offline. */
+export function isSimulatedRequest(context: BrowserContext, request: Request, failure?: string): boolean {
+  if (simulatedRequests.has(request)) return true;
+  const until = offlineUntil.get(context);
+  if (until === undefined || !failure || !/INTERNET_DISCONNECTED/i.test(failure)) return false;
+  if (Date.now() - until > SIMULATION_ECHO_MS) return false;
+  markSimulated(context, request);
+  return true;
+}
+
+/** Whether a staged failure happened just now, so that a browser line about a failed load is its echo. */
+export function followsSimulatedFailure(context: BrowserContext): boolean {
+  const at = lastSimulationAt.get(context);
+  return at !== undefined && Date.now() - at <= SIMULATION_ECHO_MS;
+}
 
 type TransientRouteArm = {
   urlPattern: string;
@@ -115,6 +148,7 @@ export async function simulateFailure(
     }
     arm.consumed = true;
     try {
+      markSimulated(page.context(), route.request());
       switch (mode) {
         case '500':
         case '503':
@@ -185,7 +219,10 @@ export async function simulateLatency(page: Page, urlPattern: string, delayMs: n
  * only the one armed request that matches its URL pattern, this drops network for every request on
  * every page in the context — new ones included — the same way a real dropped connection does. */
 export async function setOffline(page: Page, offline: boolean): Promise<StepResult> {
-  await page.context().setOffline(offline);
+  const context = page.context();
+  if (offline) offlineUntil.set(context, Infinity);
+  await context.setOffline(offline);
+  if (!offline && offlineUntil.get(context) === Infinity) offlineUntil.set(context, Date.now());
   return toStepResult(page);
 }
 

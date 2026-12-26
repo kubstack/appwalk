@@ -71,11 +71,12 @@ function validateStepResult(value: unknown, path: string, issues: ArtifactValida
 function validateNetworkEntry(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
   const object = recordAt(value, path, issues);
   if (!object) return;
-  knownKeys(object, new Set(['method', 'url', 'status', 'body', 'bodyReadTimedOut']), path, issues);
+  knownKeys(object, new Set(['method', 'url', 'status', 'body', 'bodyReadTimedOut', 'simulated']), path, issues);
   requiredString(object, 'method', path, issues);
   requiredString(object, 'url', path, issues);
   optionalStatus(object, 'status', path, issues);
   optionalBoolean(object, 'bodyReadTimedOut', path, issues);
+  optionalBoolean(object, 'simulated', path, issues);
   if (has(object, 'body')) validateJsonValue(object.body, `${path}.body`, issues);
 }
 
@@ -84,7 +85,7 @@ function validateRuntimeError(value: unknown, path: string, issues: ArtifactVali
   if (!object) return;
   knownKeys(
     object,
-    new Set(['kind', 'message', 'method', 'url', 'status', 'safetyRelated', 'lifecycle']),
+    new Set(['kind', 'message', 'method', 'url', 'status', 'safetyRelated', 'lifecycle', 'simulated']),
     path,
     issues,
   );
@@ -95,6 +96,7 @@ function validateRuntimeError(value: unknown, path: string, issues: ArtifactVali
   optionalStatus(object, 'status', path, issues);
   optionalBoolean(object, 'safetyRelated', path, issues);
   optionalBoolean(object, 'lifecycle', path, issues);
+  optionalBoolean(object, 'simulated', path, issues);
 }
 
 export function validateEvidenceEntry(value: unknown, line: number): ArtifactValidationIssue[] {
