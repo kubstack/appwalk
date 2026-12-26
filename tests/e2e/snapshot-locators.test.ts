@@ -85,3 +85,28 @@ test('a locator built from an attribute another element shares is not offered; t
     await browser.close();
   }
 });
+
+// A page can put a stylesheet or a script inside a control or a landmark. Its source is not text anyone reads, and
+// Playwright leaves it out when it matches text, so the name and a text locator leave it out as well.
+test('a control is named by the text it shows, not by a stylesheet or script inside it', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <main>
+        <button><style>.badge { color: red; }</style>Save draft</button>
+        <label><script>window.x = 1;</script>Nickname <input></label>
+      </main>
+    `);
+    const interactive = (await captureSnapshot(page)).split('Interactive elements:')[1]!.split('\n');
+    const button = interactive.find((line) => line.startsWith('- button'));
+    assert.match(button!, /^- button "Save draft" \| locator: text="Save draft"/);
+    assert.equal(await page.locator('text="Save draft"').count(), 1);
+    assert.ok(
+      interactive.some((line) => line.startsWith('- textbox "Nickname"')),
+      interactive.join('\n'),
+    );
+  } finally {
+    await browser.close();
+  }
+});

@@ -125,7 +125,9 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         const role = explicitRole ?? implicitRole(htmlElement);
         const label = htmlElement.getAttribute('aria-label')?.trim();
         const associatedLabel =
-          'labels' in htmlElement ? (htmlElement as HTMLInputElement).labels?.[0]?.textContent?.trim() : undefined;
+          'labels' in htmlElement && (htmlElement as HTMLInputElement).labels?.[0]
+            ? shownText((htmlElement as HTMLInputElement).labels![0]!).trim()
+            : undefined;
         const placeholder = htmlElement.getAttribute('placeholder')?.trim();
         // A button made of an `<input>` is named by its `value` (an image button by its `alt`), not by text content.
         const inputType = tag === 'input' ? (htmlElement.getAttribute('type') || 'text').toLowerCase() : undefined;
@@ -142,7 +144,7 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
                 .map((option) => option.text.trim())
                 .filter(Boolean)
                 .join(' ')
-            : htmlElement.textContent?.replace(/\s+/g, ' ').trim();
+            : shownText(htmlElement).replace(/\s+/g, ' ').trim();
         const ownText = clipText(text);
         const name = clipText(label || associatedLabel || placeholder || buttonInputName || text);
         const testId = htmlElement.getAttribute('data-testid')?.trim();
@@ -277,6 +279,14 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
           default:
             return undefined;
         }
+      }
+
+      /** An element's text as Playwright matches it: without the source of a stylesheet or script inside it. */
+      function shownText(node: Node): string {
+        if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? '';
+        if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return '';
+        if (['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(node.nodeName)) return '';
+        return Array.from(node.childNodes).map(shownText).join('');
       }
 
       function clipText(value: string | undefined): string | undefined {
