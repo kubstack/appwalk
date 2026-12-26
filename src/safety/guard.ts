@@ -44,21 +44,26 @@ function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${segments.join('.*')}$`);
 }
 
-// What a rule is compared with: the address without its fragment, and without its query unless the rule itself
-// mentions one (a question mark). A rule such as `https://app.test/**` + `/logout` then covers `/logout?next=/`,
-// and a rule with `?id=*` in it can still pick out a query.
-function addressForRule(url: string, pattern: string): string {
+// What a rule is compared with: the address without its fragment, both without its query and with it. A rule such as
+// `https://app.test/**` + `/logout` then covers `/logout?next=/`, and one that names text of the query (`?id=*`,
+// `**action=delete**`) can still pick it out.
+function addressesForRule(url: string): string[] {
   try {
     const parsed = new URL(url);
-    return `${parsed.origin}${parsed.pathname}${pattern.includes('?') ? parsed.search : ''}`;
+    const path = `${parsed.origin}${parsed.pathname}`;
+    return parsed.search ? [path, `${path}${parsed.search}`] : [path];
   } catch {
-    return url;
+    return [url];
   }
 }
 
 function matchesAny(url: string, patterns: string[] | undefined): boolean {
   if (!patterns || patterns.length === 0) return false;
-  return patterns.some((pattern) => globToRegExp(pattern).test(addressForRule(url, pattern)));
+  const addresses = addressesForRule(url);
+  return patterns.some((pattern) => {
+    const rule = globToRegExp(pattern);
+    return addresses.some((address) => rule.test(address));
+  });
 }
 
 // Registering the same context twice would stack a second, redundant route handler (harmless —

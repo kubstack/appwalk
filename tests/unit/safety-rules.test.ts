@@ -23,6 +23,13 @@ test('a rule with a question mark means that character, and is compared with the
   assert.equal(blocks('https://app.test/delete?id=*', 'https://app.test/deletid=5'), false);
 });
 
+// A rule written for a whole address with its query, as rules were before a bare path could match, still holds.
+test('a rule that names text of the query without a question mark is compared with the query too', () => {
+  assert.equal(blocks('**action=delete**', 'https://app.test/api/items?action=delete'), true);
+  assert.equal(blocks('https://app.test/**logout**', 'https://app.test/auth?op=logout'), true);
+  assert.equal(blocks('**action=delete**', 'https://app.test/api/items?action=view#action=delete'), false);
+});
+
 test('an allow rule follows the same matching, so it lets the address through whatever its query', () => {
   const options = { allowDestructive: false, config: { allow: ['https://app.test/api/search'] } };
   assert.equal(evaluateSafetyRequest('POST', 'https://app.test/api/search?q=shoes', options).blocked, false);
