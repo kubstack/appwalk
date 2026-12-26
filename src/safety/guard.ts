@@ -57,6 +57,8 @@ function matchesAny(url: string, patterns: string[] | undefined): boolean {
 // from a same-context one without it). Keyed by context so multiple independent runs/contexts in
 // one process never collide.
 const guardedContexts = new WeakSet<BrowserContext>();
+/** The WebSocket addresses already warned about, per run (one options object serves all of a run's contexts). */
+const reportedSocketsByRun = new WeakMap<SafetyRequestOptions, Set<string>>();
 
 /**
  * Evaluates one request against the same URL and method policy used by the browser route guard.
@@ -113,8 +115,13 @@ export async function installDestructiveActionGuard(
 
   // `route` does not see WebSocket connections, so they are routed separately. A connection is a GET to its URL, so
   // the URL rules apply to it. What is sent over it is not a request with a method and cannot be told apart as
-  // reading or writing; once the connection is allowed its messages pass, and that is said once per address.
-  const reportedSockets = new Set<string>();
+  // reading or writing; once the connection is allowed its messages pass, and that is said once per address for
+  // the whole run, which opens a fresh context for every flow but shares one set of options.
+  let reportedSockets = reportedSocketsByRun.get(options);
+  if (!reportedSockets) {
+    reportedSockets = new Set<string>();
+    reportedSocketsByRun.set(options, reportedSockets);
+  }
   await context.routeWebSocket(/.*/, (socket) => {
     const url = socket.url();
     const decision = evaluateSafetyRequest('GET', url, options);

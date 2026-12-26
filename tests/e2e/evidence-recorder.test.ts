@@ -222,3 +222,34 @@ test('classifies navigation cancellation as lifecycle noise', () => {
   assert.equal(recorder.runtimeErrors[0]?.kind, 'request_failed');
   assert.equal(recorder.runtimeErrors[0]?.lifecycle, true);
 });
+
+// Every response with an error status is also logged by the browser as a console error; counted, a correct 400 to a
+// bad upload or a missing image would read as a defect of the page, twice.
+test("the browser's own line for an error status stays in the console log and is not a runtime error", async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://example.test/', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<p>app</p>' }),
+    );
+    await page.route('https://example.test/api/upload', (route) => route.fulfill({ status: 415, body: '{}' }));
+    await page.goto('https://example.test/');
+    const recorder = new EvidenceRecorder(page.context());
+    await page.evaluate(async () => {
+      await fetch('https://example.test/api/upload', { method: 'POST' });
+      console.error('Upload widget crashed');
+    });
+    await page.waitForTimeout(100);
+    const drained = recorder.drain();
+    assert.ok(
+      drained.console.some((entry) => /status of 415/.test(entry.text)),
+      'still in the console log',
+    );
+    assert.deepEqual(
+      drained.runtimeErrors.map((error) => error.message),
+      ['Upload widget crashed'],
+    );
+  } finally {
+    await browser.close();
+  }
+});

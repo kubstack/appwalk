@@ -1046,3 +1046,31 @@ test('a storage summary does not hang on an IndexedDB database that is waiting o
     await browser.close();
   }
 });
+
+// A control that only a mouse can use looks the same in the page as one a keyboard can; pressing a key on it is how
+// the difference shows, so the result has to say it.
+test('pressKey says when its element cannot take keyboard focus, and stays quiet when it can', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <button id="real">Save</button>
+      <div id="fake" onclick="this.textContent='clicked'">Contact support</div>
+      <a id="nohref" onclick="this.textContent='opened'">Cart</a>
+      <div id="custom" role="button" tabindex="0">Menu</div>
+    `);
+    for (const locator of ['#real', '#custom']) {
+      const result = await executeToolCall(page, { id: '1', name: 'pressKey', input: { locator, key: 'Enter' } });
+      assert.doesNotMatch(result.snapshot, /cannot take keyboard focus/, locator);
+    }
+    for (const locator of ['#fake', '#nohref']) {
+      const result = await executeToolCall(page, { id: '1', name: 'pressKey', input: { locator, key: 'Enter' } });
+      assert.match(
+        result.snapshot,
+        new RegExp(`Keyboard: ${locator} cannot take keyboard focus, so Enter did not reach it`),
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+});

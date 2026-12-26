@@ -212,10 +212,25 @@ export async function select(page: Page, locator: string, value: string | string
   return toStepResult(page);
 }
 
+/**
+ * Presses a key on an element. Playwright focuses the element first, but an element a keyboard cannot focus (a `div`
+ * with a click handler, a link without `href`) ignores that, and the key goes to whatever had focus. The result says
+ * so: it is what a keyboard-only user meets on such a control, on any site.
+ */
 export async function pressKey(page: Page, locator: string, key: string): Promise<StepResult> {
-  await resolveLocator(page, locator).press(key);
+  const target = resolveLocator(page, locator);
+  const focusable = await target.evaluate((element) => {
+    (element as HTMLElement).focus();
+    return element.matches(':focus, :focus-within');
+  });
+  await target.press(key);
   await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  const result = await toStepResult(page);
+  if (focusable) return result;
+  return {
+    ...result,
+    snapshot: `${result.snapshot}\n\nKeyboard: ${locator} cannot take keyboard focus, so ${key} did not reach it. A keyboard-only user cannot operate it.`,
+  };
 }
 
 export async function check(page: Page, locator: string): Promise<StepResult> {

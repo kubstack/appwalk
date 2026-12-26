@@ -14,6 +14,9 @@ function clipCapturedText(text: string): string {
   return `${text.slice(0, MAX_CAPTURED_TEXT_CHARS)}… [truncated, ${text.length} characters in all]`;
 }
 
+/** Chromium's console line for a response with an error status (Firefox and WebKit do not log one). */
+const BROWSER_ERROR_STATUS_LINE = /^Failed to load resource: the server responded with a status of \d{3}\b/;
+
 export interface NetworkEntry {
   method: string;
   url: string;
@@ -178,7 +181,9 @@ export class EvidenceRecorder {
     context.on('console', (msg: ConsoleMessage) => {
       const text = clipCapturedText(this.redactor.text(msg.text()));
       this.consoleLog.push({ type: msg.type(), text });
-      if (msg.type() === 'error') {
+      // The browser logs every response with an error status this way, on any site. The response itself, with its
+      // status, is in the network capture (and a 5xx is an http_error), so the line is kept in the console log only.
+      if (msg.type() === 'error' && !BROWSER_ERROR_STATUS_LINE.test(msg.text())) {
         this.runtimeErrors.push({
           kind: 'console_error',
           message: text,

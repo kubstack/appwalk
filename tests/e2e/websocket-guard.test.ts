@@ -106,3 +106,36 @@ test('with destructive requests allowed a block rule still refuses its address, 
     server.close();
   }
 });
+
+// A run opens a fresh context for every flow; the warning is about the address, so the run gives it once.
+test('a WebSocket address is warned about once per run, however many flow contexts reach it', async () => {
+  const { server } = webSocketEchoServer();
+  const port = await listen(server);
+  const warnings: string[] = [];
+  const logger = new Logger('quiet');
+  logger.warn = (message: string) => warnings.push(message);
+  const runOptions = { allowDestructive: false, logger };
+  const browser = await chromium.launch();
+  try {
+    for (let flow = 0; flow < 3; flow += 1) {
+      const context = await browser.newContext();
+      await installDestructiveActionGuard(context, runOptions);
+      const page = await context.newPage();
+      await page.goto(`http://127.0.0.1:${port}/`);
+      assert.equal(await openSocket(page, port, '/live'), 'answered: ack:hello /live');
+      await context.close();
+    }
+    assert.equal(warnings.length, 1, warnings.join('\n'));
+
+    const otherRun = await browser.newContext();
+    await installDestructiveActionGuard(otherRun, { allowDestructive: false, logger });
+    const page = await otherRun.newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await openSocket(page, port, '/live');
+    assert.equal(warnings.length, 2, 'another run says it again');
+  } finally {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
