@@ -42,3 +42,15 @@ test('a run that signs in as a named account shows how that account signs in', (
   assert.match(panel, /account\s+buyer: credentials \(b@example.test\)/);
   assert.equal(panel.match(/account\s/g)?.length, 2, 'the default account is not repeated');
 });
+
+test('the safety line names the other origins a run may reach, so a wider reach is never silent', () => {
+  const args = resolve('--allow-origin', 'https://api.example.test');
+  assert.match(
+    renderConfiguration(args, new Redactor(), false),
+    /safety\s+only GET, HEAD, OPTIONS pass; other allowed origins: https:\/\/api\.example\.test/,
+  );
+  assert.deepEqual((configurationDetails(args).safety as { allowOrigins: string[] }).allowOrigins, [
+    'https://api.example.test',
+  ]);
+  assert.doesNotMatch(renderConfiguration(resolve(), new Redactor(), false), /allowed origins/);
+});

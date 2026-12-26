@@ -76,7 +76,14 @@ export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnab
       label: 'response fixture limit',
       value: args.responseFixtureMaxBytes !== undefined ? `${args.responseFixtureMaxBytes} bytes` : 'default',
     },
-    { label: 'safety', value: `${safety}${args.safetyConfigPath ? `; URL rules: ${args.safetyConfigPath}` : ''}` },
+    {
+      label: 'safety',
+      value: [
+        safety,
+        ...(args.allowOrigins.length > 0 ? [`other allowed origins: ${args.allowOrigins.join(', ')}`] : []),
+        ...(args.safetyConfigPath ? [`URL rules: ${args.safetyConfigPath}`] : []),
+      ].join('; '),
+    },
     { label: 'runs', value: String(runs.length) },
     ...(args.scope ? [{ label: 'scope', value: shown(args.scope) }] : []),
     ...(args.scope && args.expectations.length > 0
@@ -136,7 +143,7 @@ export function configurationDetails(args: CliArgs): Record<string, unknown> {
       passwordProvided: Boolean(args.password),
     },
     accounts: Object.keys(args.accounts),
-    safety: { allowDestructive: args.allowDestructive },
+    safety: { allowDestructive: args.allowDestructive, allowOrigins: args.allowOrigins },
     runs: resolvedRuns(args),
   };
 }
