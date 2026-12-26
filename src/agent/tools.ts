@@ -134,9 +134,15 @@ async function evaluateCheck(
 ): Promise<CheckOutcome | undefined> {
   const { assertion, locator: locatorInput, expectedCount } = check;
   const locator = locatorInput ? resolveLocator(page, locatorInput) : undefined;
+  // Counts what the locator matches now, and remembers it as seen when that is anything. The element may first
+  // appear while an assertion waits for it, so it is counted again once the assertion has decided.
+  const countNow = async (): Promise<number> => {
+    const count = locator ? await locator.count() : 0;
+    if (locatorInput && count > 0) markLocatorSeen(page, locatorInput);
+    return count;
+  };
   // Counting also rejects a locator that is not valid syntax, before any assertion waits on it.
-  const matched = locator ? await locator.count() : 0;
-  if (locatorInput && matched > 0) markLocatorSeen(page, locatorInput);
+  const matched = await countNow();
   if (assertion === 'unknown') return undefined;
 
   const matcher = EXPECTATION_MATCHERS[assertion];
@@ -165,12 +171,12 @@ async function evaluateCheck(
   try {
     // A Playwright timeout of 0 means no limit; the shortest real one still reads the page once.
     await run.call(assertionTarget, ...matcherArguments(check, matcher), { timeout: Math.max(1, timeoutMs) });
+    await countNow();
     return { status: 'met', detail: outcomeDetail(check, true, undefined) };
   } catch (error) {
     const failure = assertionFailure(error);
     if (!failure) throw error;
-    // Counted again: the element may have appeared while the assertion waited.
-    const inapplicable = locator && (await locator.count()) > 0 ? inapplicableReason(failure) : undefined;
+    const inapplicable = (await countNow()) > 0 ? inapplicableReason(failure) : undefined;
     if (inapplicable) {
       return {
         status: 'unknown',

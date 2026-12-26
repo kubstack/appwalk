@@ -54,6 +54,20 @@ test('an absence check on an element that is present when checked counts it as s
   });
 });
 
+test('an element that appears while a check waits for it counts as seen once the check is met', async () => {
+  await withPage(async (page) => {
+    await page.setContent(
+      `<button id="add" onclick="setTimeout(() => { const s = document.createElement('p'); s.id = 'toast'; s.textContent = 'Added'; document.body.append(s); setTimeout(() => s.remove(), 1000); }, 1500)">Add</button>`,
+    );
+    await executeToolCall(page, { id: 'a', name: 'click', input: { locator: '#add' } });
+    assert.equal(await page.locator('#toast').count(), 0, 'the toast is not there yet when the check starts');
+    assert.equal(statusOf(await check(page, { assertion: 'visible', locator: '#toast' })), 'met');
+    // The agent's next turn takes a while; by then the toast is gone.
+    await page.locator('#toast').waitFor({ state: 'detached' });
+    assert.equal(statusOf(await check(page, { assertion: 'hidden', locator: '#toast' })), 'met');
+  });
+});
+
 test('what one browser context saw does not carry over to another', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
