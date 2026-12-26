@@ -1,5 +1,5 @@
 import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
-import { followsSimulatedFailure, isSimulatedRequest } from '../browser/network-simulation.js';
+import { isSimulatedLoadFailure, isSimulatedRequest } from '../browser/network-simulation.js';
 import { type Logger } from '../logging/logger.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 
@@ -195,8 +195,9 @@ export class EvidenceRecorder {
       // The browser logs every response with an error status this way, on any site. The response itself, with its
       // status, is in the network capture (and a 5xx is an http_error), so the line is kept in the console log only.
       if (msg.type() === 'error' && !BROWSER_ERROR_STATUS_LINE.test(msg.text())) {
-        // The line a browser logs for a request that got no response, right after Appwalk staged one.
-        const simulated = BROWSER_LOAD_FAILURE_LINE.test(msg.text()) && followsSimulatedFailure(context);
+        // The line a browser logs for a request that got no response names that request's address.
+        const simulated =
+          BROWSER_LOAD_FAILURE_LINE.test(msg.text()) && isSimulatedLoadFailure(context, msg.location().url, msg.text());
         this.runtimeErrors.push({
           kind: 'console_error',
           message: text,

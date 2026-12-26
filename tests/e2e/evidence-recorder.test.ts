@@ -260,6 +260,10 @@ test("failures staged by the simulation tools are marked as simulated, the appli
   const { createServer } = await import('node:http');
   const { simulateFailure, setOffline } = await import('../../src/browser/network-simulation.js');
   const server = createServer((req, res) => {
+    if (req.url === '/api/flaky') {
+      req.socket.destroy();
+      return;
+    }
     if (req.url === '/api/broken') {
       res.writeHead(500, { 'content-type': 'application/json' });
       res.end('{}');
@@ -295,6 +299,16 @@ test("failures staged by the simulation tools are marked as simulated, the appli
     await setOffline(page, false);
     await page.waitForTimeout(50);
     const staged = recorder.drain();
+
+    // A genuine failure right after a staged one is still the application's, line in the console included.
+    await fetchQuietly('/api/flaky');
+    await page.waitForTimeout(50);
+    const right = recorder.drain();
+    assert.ok(
+      right.runtimeErrors.some((error) => error.kind === 'console_error'),
+      JSON.stringify(right.runtimeErrors),
+    );
+    for (const error of right.runtimeErrors) assert.notEqual(error.simulated, true, JSON.stringify(error));
 
     await page.waitForTimeout(2500);
     await fetchQuietly('/api/broken');

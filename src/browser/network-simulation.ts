@@ -7,34 +7,46 @@ import { evaluateSafetyRequest, reportBlockedRequest, safePath, type SafetyReque
 // What the simulation tools did, so that the evidence recorder can tell a failure Appwalk staged from one the
 // application produced. A request object is the same instance in a route handler and in the context's events.
 const simulatedRequests = new WeakSet<Request>();
-const lastSimulationAt = new WeakMap<BrowserContext, number>();
+// When each address last had a request whose failure Appwalk staged, per context.
+const simulatedUrls = new WeakMap<BrowserContext, Map<string, number>>();
 // When a context was last offline through `setOffline`: Infinity while it still is.
 const offlineUntil = new WeakMap<BrowserContext, number>();
 
-// How long after a staged failure a browser report of it is still taken as its echo, as for safety blocks: the
-// browser can report a failed request, or log a line about it, a moment after the condition ended.
+// How long after a staged failure the browser's report of it is still taken as its echo: the browser can report a
+// failed request, or log a line about it, a moment after the condition ended.
 const SIMULATION_ECHO_MS = 2000;
 
-function markSimulated(context: BrowserContext, request?: Request): void {
-  if (request) simulatedRequests.add(request);
-  lastSimulationAt.set(context, Date.now());
+function markSimulated(context: BrowserContext, request: Request): void {
+  simulatedRequests.add(request);
+  let urls = simulatedUrls.get(context);
+  if (!urls) {
+    urls = new Map();
+    simulatedUrls.set(context, urls);
+  }
+  urls.set(request.url(), Date.now());
+}
+
+function wasOfflineJustNow(context: BrowserContext, failure: string): boolean {
+  const until = offlineUntil.get(context);
+  return until !== undefined && /INTERNET_DISCONNECTED/i.test(failure) && Date.now() - until <= SIMULATION_ECHO_MS;
 }
 
 /** Whether a request's response or failure was staged by `simulateFailure`, or failed for want of a network while
  * `setOffline` held the context offline. */
 export function isSimulatedRequest(context: BrowserContext, request: Request, failure?: string): boolean {
   if (simulatedRequests.has(request)) return true;
-  const until = offlineUntil.get(context);
-  if (until === undefined || !failure || !/INTERNET_DISCONNECTED/i.test(failure)) return false;
-  if (Date.now() - until > SIMULATION_ECHO_MS) return false;
+  if (!failure || !wasOfflineJustNow(context, failure)) return false;
   markSimulated(context, request);
   return true;
 }
 
-/** Whether a staged failure happened just now, so that a browser line about a failed load is its echo. */
-export function followsSimulatedFailure(context: BrowserContext): boolean {
-  const at = lastSimulationAt.get(context);
-  return at !== undefined && Date.now() - at <= SIMULATION_ECHO_MS;
+/** Whether the browser's line about a failed load (its text, and the address it names) reports a failure Appwalk
+ * staged. The address is what ties it to that request: another request failing at the same moment is the
+ * application's own. */
+export function isSimulatedLoadFailure(context: BrowserContext, url: string, text: string): boolean {
+  const at = simulatedUrls.get(context)?.get(url);
+  if (at !== undefined && Date.now() - at <= SIMULATION_ECHO_MS) return true;
+  return wasOfflineJustNow(context, text);
 }
 
 type TransientRouteArm = {
