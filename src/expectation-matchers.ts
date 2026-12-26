@@ -1,0 +1,42 @@
+import type { ExpectationAssertion } from './types.js';
+
+/** What a matcher is given besides its subject: nothing, the check's value, its count, or its value as a substring of the URL. */
+export type MatcherArgument = 'none' | 'value' | 'count' | 'urlSubstring';
+
+export interface ExpectationMatcher {
+  /** The Playwright assertion target: the check's locator, or the page (for its URL). */
+  subject: 'locator' | 'page';
+  /** Whether the matcher runs under `.not`. */
+  negated: boolean;
+  matcher:
+    | 'toBeVisible'
+    | 'toContainText'
+    | 'toHaveValue'
+    | 'toBeChecked'
+    | 'toBeDisabled'
+    | 'toBeEnabled'
+    | 'toHaveCount'
+    | 'toHaveURL';
+  argument: MatcherArgument;
+  /** Whether Playwright requires the locator to match exactly one element: all locator matchers except a count. */
+  oneElement: boolean;
+}
+
+/**
+ * The Playwright assertion behind each kind of expectation check. A check made during a run is evaluated with this
+ * assertion and a generated test writes the same one, so both read an element's text, value and state by Playwright's
+ * rules and a check that held in the run holds in the test.
+ */
+export const EXPECTATION_MATCHERS: Record<Exclude<ExpectationAssertion, 'unknown'>, ExpectationMatcher> = {
+  visible: { subject: 'locator', negated: false, matcher: 'toBeVisible', argument: 'none', oneElement: true },
+  hidden: { subject: 'locator', negated: true, matcher: 'toBeVisible', argument: 'none', oneElement: true },
+  containsText: { subject: 'locator', negated: false, matcher: 'toContainText', argument: 'value', oneElement: true },
+  value: { subject: 'locator', negated: false, matcher: 'toHaveValue', argument: 'value', oneElement: true },
+  checked: { subject: 'locator', negated: false, matcher: 'toBeChecked', argument: 'none', oneElement: true },
+  unchecked: { subject: 'locator', negated: true, matcher: 'toBeChecked', argument: 'none', oneElement: true },
+  disabled: { subject: 'locator', negated: false, matcher: 'toBeDisabled', argument: 'none', oneElement: true },
+  enabled: { subject: 'locator', negated: false, matcher: 'toBeEnabled', argument: 'none', oneElement: true },
+  count: { subject: 'locator', negated: false, matcher: 'toHaveCount', argument: 'count', oneElement: false },
+  urlContains: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'urlSubstring', oneElement: false },
+  urlEquals: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'value', oneElement: false },
+};

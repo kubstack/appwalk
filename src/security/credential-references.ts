@@ -7,6 +7,8 @@
  * username is", and the generated suite resolves it from the same local credentials file its login uses.
  */
 
+import { escapeRegExp } from '../regexp.js';
+
 const CREDENTIAL_KINDS = ['username', 'password'] as const;
 export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
 
@@ -35,10 +37,6 @@ export function findCredentialReferences(text: string): CredentialKind[] {
   const kinds = new Set<CredentialKind>();
   for (const match of text.matchAll(credentialReferencePattern())) kinds.add(match[1]!.toLowerCase() as CredentialKind);
   return [...kinds];
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**

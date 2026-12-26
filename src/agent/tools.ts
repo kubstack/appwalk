@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { expect } from 'playwright/test';
 import * as actions from '../browser/actions.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { toStepResult } from '../browser/snapshot.js';
@@ -9,6 +10,8 @@ import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { assertOriginAllowed } from '../safety/origin-policy.js';
 import { markLocatorSeen, wasLocatorSeen } from './locator-presence.js';
+import { EXPECTATION_MATCHERS, type ExpectationMatcher } from '../expectation-matchers.js';
+import { escapeRegExp } from '../regexp.js';
 import { validateToolInput } from './validation.js';
 import { TOOL_DEFINITIONS } from './tool-definitions.js';
 
@@ -33,42 +36,6 @@ export interface ToolRuntime {
   uploadInputs?: UploadInputPolicy;
 }
 
-const EXPECTATION_POLL_INTERVAL_MS = 100;
-
-/** Repeatedly evaluates `read` until `isMet` accepts its result or `timeoutMs` elapses, instead of
- * checking once — the raw Locator methods used below (isVisible/textContent/inputValue/...) have
- * no built-in retry, unlike Playwright's own `expect(locator).toBeVisible()` and friends. Without
- * this, a condition that's genuinely about to become true (an async fetch that hasn't rendered
- * yet) reads as violated purely because the check ran a beat too early — appwalk's own timing, not
- * the app's behavior. A transient error mid-poll (the element briefly detached during a re-render)
- * is treated as "not yet met" and retried; only if every attempt errored is the last error
- * rethrown, so a genuine failure still reaches the caller's "unknown" handling instead of being
- * silently reported as a confident false. */
-export async function pollUntil<T>(
-  read: () => Promise<T>,
-  isMet: (value: T) => boolean,
-  timeoutMs: number = ACTION_TIMEOUT_MS,
-): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  let lastValue: T | undefined;
-  let lastError: unknown;
-  let succeededOnce = false;
-  while (true) {
-    try {
-      lastValue = await read();
-      succeededOnce = true;
-      if (isMet(lastValue)) return lastValue;
-    } catch (error) {
-      lastError = error;
-    }
-    if (Date.now() >= deadline) {
-      if (!succeededOnce) throw lastError;
-      return lastValue as T;
-    }
-    await new Promise((resolve) => setTimeout(resolve, EXPECTATION_POLL_INTERVAL_MS));
-  }
-}
-
 /** One expectation to evaluate against the page as it is. */
 export interface ExpectationCheck {
   expectationIndex: number;
@@ -78,11 +45,133 @@ export interface ExpectationCheck {
   expectedCount?: number;
 }
 
+type CheckOutcome = Pick<ExpectationObservation, 'status' | 'detail'>;
+
+/** Why a check cannot be evaluated as given, or undefined when it has what its assertion needs. */
+function incompleteCheck(check: ExpectationCheck, matcher: ExpectationMatcher): string | undefined {
+  const { assertion, locator, value, expectedCount } = check;
+  if (matcher.argument === 'count') {
+    if (expectedCount === undefined || !Number.isSafeInteger(expectedCount) || expectedCount < 0) {
+      return 'The count check needs a non-negative integer expectedCount.';
+    }
+  }
+  if (matcher.subject === 'locator' && !locator) {
+    return matcher.argument === 'value'
+      ? `The ${assertion} check needs both a locator and a value.`
+      : `The ${assertion} check needs a locator.`;
+  }
+  if (matcher.argument === 'value' || matcher.argument === 'urlSubstring') {
+    if (value === undefined) {
+      return matcher.subject === 'locator'
+        ? `The ${assertion} check needs both a locator and a value.`
+        : `The ${assertion} check needs a value.`;
+    }
+    // Every text and URL contains the empty string; an exact value or URL may legitimately be empty.
+    if (value === '' && assertion === 'containsText') {
+      return 'The containsText check was given an empty value, which every text contains, so it proves nothing.';
+    }
+    if (value === '' && assertion === 'urlContains') {
+      return 'The urlContains check was given an empty value, which every URL contains, so it proves nothing.';
+    }
+  }
+  return undefined;
+}
+
+function matcherArguments(check: ExpectationCheck, matcher: ExpectationMatcher): unknown[] {
+  switch (matcher.argument) {
+    case 'none':
+      return [];
+    case 'value':
+      return [check.value];
+    case 'count':
+      return [check.expectedCount];
+    case 'urlSubstring':
+      return [new RegExp(escapeRegExp(check.value!))];
+  }
+}
+
+function outcomeDetail(check: ExpectationCheck, met: boolean, received: unknown): string {
+  const { assertion, locator, expectedCount } = check;
+  switch (assertion) {
+    case 'containsText':
+      return met
+        ? `Locator ${locator} contains the expected text.`
+        : `Locator ${locator} does not contain the expected text.`;
+    case 'value':
+      return met
+        ? `Locator ${locator} has the expected value.`
+        : `Locator ${locator} does not have the expected value.`;
+    case 'urlContains':
+    case 'urlEquals':
+      return met ? `Current URL satisfies ${assertion}.` : `Current URL does not satisfy ${assertion}.`;
+    case 'count':
+      return met
+        ? `Locator count is ${expectedCount}.`
+        : `Locator count is ${String(received)}, expected ${expectedCount}.`;
+    default:
+      return met ? `Locator ${locator} is ${assertion}.` : `Locator ${locator} is not ${assertion}.`;
+  }
+}
+
+/** A Playwright assertion that ran and did not hold, as opposed to an error that kept it from running. */
+function assertionFailure(error: unknown): { actual?: unknown } | undefined {
+  const matcherResult = (error as { matcherResult?: { actual?: unknown } } | null)?.matcherResult;
+  return matcherResult && typeof matcherResult === 'object' ? matcherResult : undefined;
+}
+
+async function evaluateCheck(
+  page: Page,
+  check: ExpectationCheck,
+  timeoutMs: number,
+  requirePriorPresence: boolean,
+): Promise<CheckOutcome | undefined> {
+  const { assertion, locator: locatorInput, expectedCount } = check;
+  const locator = locatorInput ? resolveLocator(page, locatorInput) : undefined;
+  // Counting also rejects a locator that is not valid syntax, before any assertion waits on it.
+  const matched = locator ? await locator.count() : 0;
+  if (locatorInput && matched > 0) markLocatorSeen(page, locatorInput);
+  if (assertion === 'unknown') return undefined;
+
+  const matcher = EXPECTATION_MATCHERS[assertion];
+  const incomplete = incompleteCheck(check, matcher);
+  if (incomplete) return { status: 'unknown', detail: incomplete };
+
+  const isAbsenceCheck = assertion === 'hidden' || (assertion === 'count' && expectedCount === 0);
+  if (requirePriorPresence && isAbsenceCheck && !wasLocatorSeen(page, locatorInput!)) {
+    return {
+      status: 'unknown',
+      detail: `Locator ${locatorInput} matched nothing at any point in this flow, so its absence does not show that anything went away. Check that it is present before the action that should remove it, then check it again afterwards.`,
+    };
+  }
+  if (matcher.oneElement && matched > 1) {
+    return {
+      status: 'unknown',
+      detail: `Locator ${locatorInput} matched ${matched} elements, so the check cannot tell which one it is about, and the generated test would fail on it. Narrow it to one element (an id, a role with its name, or nth=).`,
+    };
+  }
+
+  const subject = matcher.subject === 'page' ? expect(page) : expect(locator!);
+  const assertionTarget = matcher.negated ? subject.not : subject;
+  // The matcher is named by the shared table; page and locator assertions have different method sets, so the call
+  // goes through a plain function type.
+  const run = (assertionTarget as unknown as Record<string, (...args: unknown[]) => Promise<void>>)[matcher.matcher]!;
+  try {
+    // A Playwright timeout of 0 means no limit; the shortest real one still reads the page once.
+    await run.call(assertionTarget, ...matcherArguments(check, matcher), { timeout: Math.max(1, timeoutMs) });
+    return { status: 'met', detail: outcomeDetail(check, true, undefined) };
+  } catch (error) {
+    const failure = assertionFailure(error);
+    if (!failure) throw error;
+    return { status: 'violated', detail: outcomeDetail(check, false, failure.actual) };
+  }
+}
+
 /**
- * Evaluates an expectation against the page and reports it as met, violated, or unknown. Each assertion waits
- * up to `pollTimeoutMs` for the condition to become true, since the page may still be rendering; `0` reads
- * the page exactly once. The `verifyExpectation` tool uses the default; replay calls this directly for its
- * own checks, which are not recorded actions and must neither clean up after them nor wait on them.
+ * Evaluates an expectation against the page and reports it as met, violated, or unknown. It runs the Playwright
+ * assertion a generated test writes for the same check (`EXPECTATION_MATCHERS`), which waits up to `pollTimeoutMs`
+ * for the condition, since the page may still be rendering; `0` reads the page once. The `verifyExpectation` tool
+ * uses the default; replay calls this directly for its own checks, which are not recorded actions and must neither
+ * clean up after them nor wait on them.
  */
 export async function verifyExpectation(
   page: Page,
@@ -91,113 +180,11 @@ export async function verifyExpectation(
   { requirePriorPresence = true }: { requirePriorPresence?: boolean } = {},
 ): Promise<ToolCallResult> {
   const { expectationIndex, assertion, locator: locatorInput, value, expectedCount } = check;
-  const poll = <T>(read: () => Promise<T>, isMet: (value: T) => boolean) => pollUntil(read, isMet, pollTimeoutMs);
   let status: ExpectationObservation['status'] = 'unknown';
   let detail = 'No reliable observable signal was supplied.';
-  const locator = locatorInput ? resolveLocator(page, locatorInput).first() : undefined;
-
   try {
-    if (locatorInput && locator && (await locator.count()) > 0) markLocatorSeen(page, locatorInput);
-    const isAbsenceCheck = assertion === 'hidden' || (assertion === 'count' && expectedCount === 0);
-    if (requirePriorPresence && isAbsenceCheck && locatorInput && !wasLocatorSeen(page, locatorInput)) {
-      detail = `Locator ${locatorInput} matched nothing at any point in this flow, so its absence does not show that anything went away. Check that it is present before the action that should remove it, then check it again afterwards.`;
-    } else if (assertion === 'visible' || assertion === 'hidden') {
-      if (!locatorInput || !locator) {
-        detail = `The ${assertion} check needs a locator.`;
-      } else {
-        const isVisible = await poll(
-          async () => (await locator.count()) > 0 && (await locator.isVisible()),
-          (visible) => visible === (assertion === 'visible'),
-        );
-        const passed = assertion === 'visible' ? isVisible : !isVisible;
-        status = passed ? 'met' : 'violated';
-        detail = passed ? `Locator ${locatorInput} is ${assertion}.` : `Locator ${locatorInput} is not ${assertion}.`;
-      }
-    } else if (assertion === 'containsText') {
-      if (!locatorInput || value === undefined) {
-        detail = 'The containsText check needs both a locator and a value.';
-      } else if (value === '') {
-        detail = 'The containsText check was given an empty value, which every text contains, so it proves nothing.';
-      } else {
-        const text = await poll(
-          () => locator!.textContent(),
-          (t) => t?.includes(value) ?? false,
-        );
-        const passed = text?.includes(value) ?? false;
-        status = passed ? 'met' : 'violated';
-        detail = passed
-          ? `Locator ${locatorInput} contains the expected text.`
-          : `Locator ${locatorInput} does not contain the expected text.`;
-      }
-    } else if (assertion === 'urlContains' || assertion === 'urlEquals') {
-      if (value === undefined) {
-        detail = `The ${assertion} check needs a value.`;
-      } else if (value === '' && assertion === 'urlContains') {
-        detail = 'The urlContains check was given an empty value, which every URL contains, so it proves nothing.';
-      } else {
-        const currentUrl = await poll(
-          async () => page.url(),
-          (url) => (assertion === 'urlContains' ? url.includes(value) : url === value),
-        );
-        const passed = assertion === 'urlContains' ? currentUrl.includes(value) : currentUrl === value;
-        status = passed ? 'met' : 'violated';
-        detail = passed ? `Current URL satisfies ${assertion}.` : `Current URL does not satisfy ${assertion}.`;
-      }
-    } else if (assertion === 'value') {
-      if (!locatorInput || value === undefined) {
-        detail = 'The value check needs both a locator and a value.';
-      } else {
-        const actual = await poll(
-          () => locator!.inputValue(),
-          (a) => a === value,
-        );
-        const passed = actual === value;
-        status = passed ? 'met' : 'violated';
-        detail = passed
-          ? `Locator ${locatorInput} has the expected value.`
-          : `Locator ${locatorInput} does not have the expected value.`;
-      }
-    } else if (assertion === 'checked' || assertion === 'unchecked') {
-      if (!locatorInput) {
-        detail = `The ${assertion} check needs a locator.`;
-      } else {
-        const checked = await poll(
-          () => locator!.isChecked(),
-          (c) => c === (assertion === 'checked'),
-        );
-        const passed = assertion === 'checked' ? checked : !checked;
-        status = passed ? 'met' : 'violated';
-        detail = passed ? `Locator ${locatorInput} is ${assertion}.` : `Locator ${locatorInput} is not ${assertion}.`;
-      }
-    } else if (assertion === 'disabled' || assertion === 'enabled') {
-      if (!locatorInput) {
-        detail = `The ${assertion} check needs a locator.`;
-      } else {
-        const enabled = await poll(
-          () => locator!.isEnabled(),
-          (e) => e === (assertion === 'enabled'),
-        );
-        const passed = assertion === 'enabled' ? enabled : !enabled;
-        status = passed ? 'met' : 'violated';
-        detail = passed ? `Locator ${locatorInput} is ${assertion}.` : `Locator ${locatorInput} is not ${assertion}.`;
-      }
-    } else if (assertion === 'count') {
-      if (expectedCount === undefined || !Number.isSafeInteger(expectedCount) || expectedCount < 0) {
-        detail = 'The count check needs a non-negative integer expectedCount.';
-      } else if (!locatorInput) {
-        detail = 'The count check needs a locator.';
-      } else {
-        const actual = await poll(
-          () => resolveLocator(page, locatorInput).count(),
-          (c) => c === expectedCount,
-        );
-        const passed = actual === expectedCount;
-        status = passed ? 'met' : 'violated';
-        detail = passed
-          ? `Locator count is ${expectedCount}.`
-          : `Locator count is ${actual}, expected ${expectedCount}.`;
-      }
-    }
+    const outcome = await evaluateCheck(page, check, pollTimeoutMs, requirePriorPresence);
+    if (outcome) ({ status, detail } = outcome);
   } catch (error) {
     status = 'unknown';
     detail = `Could not evaluate the signal: ${(error as Error).message}`;

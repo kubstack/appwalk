@@ -23,6 +23,8 @@ import { assertRelativeUploadPath, type UploadInputPolicy } from '../security/up
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
+import { EXPECTATION_MATCHERS } from '../expectation-matchers.js';
+import { escapeRegExp } from '../regexp.js';
 import { SCROLL_ONE_SCREEN_NAME, SCROLL_ONE_SCREEN_SOURCE } from '../browser/page-scroll.js';
 
 export { GENERATED_CREDENTIALS_FILE, generatedStorageStateFile };
@@ -333,46 +335,37 @@ function actionToStatement(
 function expectationToStatement(entry: EvidenceEntry): string | null {
   const observation = validateCodegenExpectation(entry.result?.expectation);
   if (!observation) return null;
-  const locator = observation.locator ? toLocatorExpression(observation.locator) : null;
-  switch (observation.assertion) {
-    case 'visible':
-      return locator ? `await expect(${locator}).toBeVisible();` : null;
-    case 'hidden':
-      return locator ? `await expect(${locator}).not.toBeVisible();` : null;
-    case 'containsText':
-      return locator && observation.value !== undefined
-        ? `await expect(${locator}).toContainText('${escapeJsString(observation.value)}');`
-        : null;
-    case 'urlContains':
-      if (observation.value === undefined) return null;
-      // A reference is resolved to the credential's value at run time, which a regular expression built here
-      // would have to escape; a plain substring check needs no escaping.
-      return findCredentialReferences(observation.value).length > 0
-        ? `await expect.poll(() => page.url()).toContain('${escapeJsString(observation.value)}');`
-        : `await expect(page).toHaveURL(new RegExp('${escapeJsString(escapeRegExp(observation.value))}'));`;
-    case 'urlEquals':
-      return observation.value !== undefined
-        ? `await expect(page).toHaveURL('${escapeJsString(observation.value)}');`
-        : null;
+  if (observation.assertion === 'unknown') return null;
+  const matcher = EXPECTATION_MATCHERS[observation.assertion];
+  const { value, expectedCount } = observation;
+  let subject: string;
+  if (matcher.subject === 'page') subject = 'page';
+  else if (observation.locator) subject = toLocatorExpression(observation.locator);
+  else return null;
+  let argument: string;
+  switch (matcher.argument) {
+    case 'none':
+      argument = '';
+      break;
     case 'value':
-      return locator && observation.value !== undefined
-        ? `await expect(${locator}).toHaveValue('${escapeJsString(observation.value)}');`
-        : null;
-    case 'checked':
-      return locator ? `await expect(${locator}).toBeChecked();` : null;
-    case 'unchecked':
-      return locator ? `await expect(${locator}).not.toBeChecked();` : null;
-    case 'disabled':
-      return locator ? `await expect(${locator}).toBeDisabled();` : null;
-    case 'enabled':
-      return locator ? `await expect(${locator}).toBeEnabled();` : null;
+      if (value === undefined) return null;
+      argument = `'${escapeJsString(value)}'`;
+      break;
     case 'count':
-      return locator && observation.expectedCount !== undefined
-        ? `await expect(${locator}).toHaveCount(${observation.expectedCount});`
-        : null;
-    default:
-      return null;
+      if (expectedCount === undefined) return null;
+      argument = String(expectedCount);
+      break;
+    case 'urlSubstring':
+      if (value === undefined) return null;
+      // A reference is resolved to the credential's value at run time, which a regular expression built here
+      // would have to escape; a plain substring check of the URL needs no escaping and means the same.
+      if (findCredentialReferences(value).length > 0) {
+        return `await expect.poll(() => page.url()).toContain('${escapeJsString(value)}');`;
+      }
+      argument = `new RegExp('${escapeJsString(escapeRegExp(value))}')`;
+      break;
   }
+  return `await expect(${subject})${matcher.negated ? '.not' : ''}.${matcher.matcher}(${argument});`;
 }
 
 function validateCodegenExpectation(value: unknown): ExpectationObservation | null {
@@ -450,10 +443,6 @@ function codegenViewportDimension(value: unknown, name: string): number {
     throw new Error(`Invalid viewport ${name}: expected a positive integer.`);
   }
   return dimension;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Picks the flow's confirmation assertion from the last successful step — prefers a heading (usually the clearest "this is done" signal), falls back to the final URL. */
