@@ -1,6 +1,7 @@
 import type { FlowResult } from '../agent/loop-types.js';
 import { PERSONAS, type Persona, type PersonaIntent } from '../agent/personas.js';
 import { performedAnyAction, performedCoreAction } from '../agent/verification.js';
+import { isFlowRequest } from '../agent/state-change.js';
 import { isApplicationError } from '../evidence/application-error.js';
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import type { ReportFlow, ReportRuntimeError, ReportSafety, ReportStopReason } from '../report/contract.js';
@@ -130,17 +131,24 @@ export function classifyReplayFailure(
  * Without this, a flow that never observed anything at all (e.g. two bare navigates with no
  * `waitFor`/`verifyExpectation`) trivially "passes" on every replay, since replaying the same
  * non-observation reproduces the same non-observation. Navigation noise and errors caused by the safety guard say nothing about the
- * application, so they are not evidence.
+ * application, so they are not evidence; nor does a request to another site (an analytics beacon), by the rule that
+ * decides which requests belong to a flow (`isFlowRequest`, given the flow's origins).
  */
 export function hasMinimumChallengeEvidence(
   expectedExpectations: readonly ExpectationObservation[],
   network: NetworkEntry[],
   runtimeErrors: RuntimeErrorEntry[],
+  origins: ReadonlySet<string>,
 ): boolean {
   return (
     expectedExpectations.some((expectation) => expectation.status !== 'unknown') ||
-    network.some((entry) => !entry.simulated && entry.status !== undefined && entry.status >= 400) ||
-    runtimeErrors.some(isApplicationError)
+    network.some(
+      (entry) =>
+        !entry.simulated && entry.status !== undefined && entry.status >= 400 && isFlowRequest(entry.url, origins),
+    ) ||
+    runtimeErrors.some(
+      (error) => isApplicationError(error) && (error.url === undefined || isFlowRequest(error.url, origins)),
+    )
   );
 }
 

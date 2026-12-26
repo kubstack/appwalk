@@ -5,6 +5,7 @@ import { runAgentLoop, type LoopResult } from '../agent/loop.js';
 import { accountsOf, DEFAULT_ACCOUNT } from '../accounts.js';
 import { createOriginPolicy } from '../safety/origin-policy.js';
 import { PERSONAS } from '../agent/personas.js';
+import { flowOrigins } from '../agent/state-change.js';
 import { PROVIDER_API_KEY_ENV, providerApiKey, type ProviderName, type RunConfig } from '../config.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import { login } from '../browser/login.js';
@@ -428,6 +429,7 @@ async function exploreAndVerify(
                 expectedExpectations,
                 replayRecorder.network,
                 replayRecorder.runtimeErrors,
+                flowOrigins(flow.startUrl, replayResult.finalUrl),
               );
               const confirmedFinding =
                 !replayResult.failedAt &&
@@ -448,7 +450,7 @@ async function exploreAndVerify(
                       : replayResult.verificationPassed
                         ? 'The replay defended the application on the clean session.'
                         : !hasEvidence
-                          ? 'The flow recorded no decided expectation check, failed request, or runtime error — not enough evidence to confirm either way.'
+                          ? 'The flow recorded no decided expectation check, and no failed request or runtime error of the application — not enough evidence to confirm either way.'
                           : undefined,
               };
               findings.push(finding);
