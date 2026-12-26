@@ -22,6 +22,7 @@ import {
 } from '../../src/browser/actions.js';
 import type { TabRegistry } from '../../src/agent/tools.js';
 import { BrowserTracker, createBrowserLifecycle } from '../../src/cli/browser-lifecycle.js';
+import type { BlockedRequest } from '../../src/safety/guard.js';
 
 test('burst enforces its count limit even when called outside tool dispatch', async () => {
   const page = {} as import('playwright').Page;
@@ -304,11 +305,11 @@ test('apiRequest applies URL safety rules while keeping GET allowed elsewhere', 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
   const url = `http://127.0.0.1:${port}/api/read-only`;
-  const blocked: Array<{ method: string; url: string }> = [];
+  const blocked: BlockedRequest[] = [];
   const safety = {
     allowDestructive: false,
     config: { block: [url], allow: [] },
-    onBlocked: (request: { method: string; url: string }) => blocked.push(request),
+    onBlocked: (request: BlockedRequest) => blocked.push(request),
   };
 
   const browser = await chromium.launch({ headless: true });
@@ -318,7 +319,7 @@ test('apiRequest applies URL safety rules while keeping GET allowed elsewhere', 
       executeToolCall(page, { id: '1', name: 'apiRequest', input: { method: 'GET', url } }, undefined, { safety }),
       /apiRequest: blocked by safety policy: GET/,
     );
-    assert.deepEqual(blocked, [{ method: 'GET', url: `http://127.0.0.1:${port}/api/read-only` }]);
+    assert.deepEqual(blocked, [{ method: 'GET', url: `http://127.0.0.1:${port}/api/read-only`, reason: 'url' }]);
 
     const allowedUrl = `${url}/allowed`;
     const allowed = await executeToolCall(
