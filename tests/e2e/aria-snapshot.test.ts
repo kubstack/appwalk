@@ -73,6 +73,13 @@ test('the generated assertion finds the heading it was generated from, quotes an
       const assertion = spec.split('\n').find((line) => line.includes("getByRole('heading'"))!;
       assert.ok(assertion, `no heading assertion generated for ${JSON.stringify(name)}`);
       // The assertion is the same call the generated test makes; run it against the page it was recorded from.
+      // A heading with a number in it is matched by a pattern that accepts another number in the same place.
+      const patternLiteral = assertion.match(/name: new RegExp\(('(?:[^'\\]|\\.)*')\)/)?.[1];
+      if (patternLiteral) {
+        const pattern = new RegExp(new Function(`return ${patternLiteral};`)() as string);
+        assert.equal(await page.getByRole('heading', { name: pattern }).count(), 1, patternLiteral);
+        continue;
+      }
       const nameLiteral = assertion.match(/name: ('(?:[^'\\]|\\.)*')/)![1]!;
       const rendered = new Function(`return ${nameLiteral};`)() as string;
       assert.equal(await page.getByRole('heading', { name: rendered, exact: true }).count(), 1, nameLiteral);

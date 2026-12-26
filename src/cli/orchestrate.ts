@@ -425,7 +425,7 @@ async function exploreAndVerify(
             }
             if (findingCandidate) {
               const hasEvidence = hasMinimumChallengeEvidence(
-                expectedExpectations.length,
+                expectedExpectations,
                 replayRecorder.network,
                 replayRecorder.runtimeErrors,
               );
@@ -448,7 +448,7 @@ async function exploreAndVerify(
                       : replayResult.verificationPassed
                         ? 'The replay defended the application on the clean session.'
                         : !hasEvidence
-                          ? 'The flow recorded no explicit expectation, failed request, or runtime error — not enough evidence to confirm either way.'
+                          ? 'The flow recorded no decided expectation check, failed request, or runtime error — not enough evidence to confirm either way.'
                           : undefined,
               };
               findings.push(finding);

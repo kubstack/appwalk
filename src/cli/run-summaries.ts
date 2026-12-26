@@ -4,6 +4,7 @@ import { performedAnyAction, performedCoreAction } from '../agent/verification.j
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import type { ReportFlow, ReportRuntimeError, ReportSafety, ReportStopReason } from '../report/contract.js';
 import { isInfrastructureUrl } from '../url.js';
+import type { ExpectationObservation } from '../types.js';
 import type { ReplayResult } from '../verify/replay.js';
 import type { SafetyEvent } from './run-types.js';
 import type { ExplorationRun } from './orchestrate.js';
@@ -122,20 +123,21 @@ export function classifyReplayFailure(
 }
 
 /**
- * A challenge-mode "confirmed" finding must be backed by some positive evidence — an explicit
- * expectation check, a failed (4xx/5xx) request, or a recorded runtime error — not just silence.
+ * A challenge-mode "confirmed" finding must be backed by some positive evidence — an expectation
+ * check that held or failed, a failed (4xx/5xx) request, or a recorded runtime error — not just silence.
+ * A check recorded as unknown is silence too: it says no reliable signal was found.
  * Without this, a flow that never observed anything at all (e.g. two bare navigates with no
  * `waitFor`/`verifyExpectation`) trivially "passes" on every replay, since replaying the same
  * non-observation reproduces the same non-observation. Navigation noise and errors caused by the safety guard say nothing about the
  * application, so they are not evidence.
  */
 export function hasMinimumChallengeEvidence(
-  expectedExpectationsCount: number,
+  expectedExpectations: readonly ExpectationObservation[],
   network: NetworkEntry[],
   runtimeErrors: RuntimeErrorEntry[],
 ): boolean {
   return (
-    expectedExpectationsCount > 0 ||
+    expectedExpectations.some((expectation) => expectation.status !== 'unknown') ||
     network.some((entry) => entry.status !== undefined && entry.status >= 400) ||
     runtimeErrors.some((error) => !error.lifecycle && !error.safetyRelated)
   );

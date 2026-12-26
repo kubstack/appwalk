@@ -493,21 +493,28 @@ function findConfirmationAssertion(entries: EvidenceEntry[]): string | null {
     // substring, and this heading text is often the literal search keyword just typed — which is
     // then guaranteed to also appear inside every individual result's own title on that same page,
     // turning a plain substring match into a strict-mode violation (resolves to multiple elements).
+    // A number in the heading is often the record the flow just created ("Order #1008"), which is another number on
+    // the next run; the whole name is still matched, as exact: true does.
+    if (/\d/.test(headingText)) {
+      return `await expect(page.getByRole('heading', { name: new RegExp('^${escapeJsString(confirmationPattern(headingText))}$') })).toBeVisible();`;
+    }
     return `await expect(page.getByRole('heading', { name: '${escapeJsString(headingText)}', exact: true })).toBeVisible();`;
   }
 
   // Match origin+pathname only, not the full URL: many sites encode a search timestamp or other
   // request-specific state into the query string, so an exact-URL assertion recorded at discovery
   // time is guaranteed to fail on every later replay even though the flow still lands on the right page.
+  // Numbers in the path are generalised like those in a confirmation (/orders/1008 is another order next run); the
+  // origin, with its port, is kept as it is.
   const finalUrl = lastWithResult.result.url;
-  let matchTarget = finalUrl;
+  let matchPattern = escapeRegExp(finalUrl);
   try {
     const parsed = new URL(finalUrl);
-    matchTarget = parsed.origin + parsed.pathname;
+    matchPattern = escapeRegExp(parsed.origin) + confirmationPattern(parsed.pathname);
   } catch {
     // Keep the full string if it doesn't parse as a URL.
   }
-  return `await expect(page).toHaveURL(new RegExp('^${escapeJsString(escapeRegExp(matchTarget))}(?:[?#]|$)'));`;
+  return `await expect(page).toHaveURL(new RegExp('^${escapeJsString(matchPattern)}(?:[?#]|$)'));`;
 }
 
 /** The credential kinds the successful steps of these flows refer to. */

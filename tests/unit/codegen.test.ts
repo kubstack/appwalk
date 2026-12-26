@@ -641,6 +641,50 @@ test('the URL confirmation fallback ignores the query string, so a search timest
   assert.ok(!pattern.test('https://example.test/search/departures/'), 'a different page must not match');
 });
 
+// A record created by the flow gets a new number on every run; the fallback assertions must not pin the one seen now.
+function finalPage(url: string, snapshot: string): EvidenceEntry {
+  return {
+    index: 0,
+    flowIndex: 0,
+    timestamp: '2026-01-01T00:00:00.000Z',
+    toolCall: { name: 'click', input: { locator: '#cancel' } },
+    result: { url, snapshot },
+    network: [],
+    console: [],
+  } as unknown as EvidenceEntry;
+}
+
+test('the heading confirmation fallback accepts another number in the same heading', () => {
+  const spec = generateSpec(
+    [
+      {
+        name: 'Cancel order',
+        entries: [finalPage('https://example.test/orders', '- heading "Order #1008" [level=1]')],
+      },
+    ],
+    { url: 'https://example.test' },
+  );
+  const match = spec.match(/getByRole\('heading', \{ name: new RegExp\('([^']+)'\) \}\)/);
+  assert.ok(match, spec);
+  const pattern = new RegExp(JSON.parse(`"${match[1]}"`));
+  assert.ok(pattern.test('Order #1009'));
+  assert.ok(!pattern.test('Order #1009 details'), 'the whole name is matched, as with exact: true');
+  assert.ok(!pattern.test('Invoice #1009'));
+});
+
+test('the URL confirmation fallback accepts another record number in the path, but keeps the origin', () => {
+  const spec = generateSpec(
+    [{ name: 'Cancel order', entries: [finalPage('http://localhost:4173/orders/1008', 'no heading here')] }],
+    { url: 'http://localhost:4173' },
+  );
+  const match = spec.match(/toHaveURL\(new RegExp\('([^']+)'\)\)/);
+  assert.ok(match, spec);
+  const pattern = new RegExp(JSON.parse(`"${match[1]}"`));
+  assert.ok(pattern.test('http://localhost:4173/orders/1009'));
+  assert.ok(!pattern.test('http://localhost:4174/orders/1009'), 'the port is part of the origin');
+  assert.ok(!pattern.test('http://localhost:4173/invoices/1009'));
+});
+
 function uploadFlow(filePaths: string[], error?: string) {
   return {
     name: 'Upload avatar',
