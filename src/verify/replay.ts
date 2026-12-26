@@ -2,7 +2,7 @@ import type { Page } from 'playwright';
 import { executeToolCall, verifyExpectation } from '../agent/tools.js';
 import type { TabRegistryHandle, ToolRuntime } from '../agent/tools.js';
 import type { VerificationMode } from '../agent/verification.js';
-import { verifyFlow } from '../agent/verification.js';
+import { FinalPageMarks, verifyFlow } from '../agent/verification.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { captureSnapshot } from '../browser/snapshot.js';
 import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
@@ -117,6 +117,7 @@ export async function replay(
   const flowStartSnapshot = await captureSnapshot(page);
   const replayNetworkStart = recorder?.network.length ?? 0;
   const replayRuntimeErrorStart = recorder?.runtimeErrors.length ?? 0;
+  const finalPage = new FinalPageMarks(flowStartUrl, replayNetworkStart, replayRuntimeErrorStart);
   tabRegistryHandle.tabs = new Map([['tab-0', page]]);
   const steps: StepResult[] = [];
   // Same scope `stability` mode uses during discovery (see `looksLikeStability` in verification.ts):
@@ -164,10 +165,12 @@ export async function replay(
       input: action.input,
     });
     const networkBeforeStep = recorder?.network.length ?? 0;
+    const runtimeErrorsBeforeStep = recorder?.runtimeErrors.length ?? 0;
     try {
       const result = await executeToolCall(page, action, tabRegistryHandle.tabs, runtime);
       steps.push(result);
       finalUrl = result.url;
+      finalPage.actionFinished(result.url, networkBeforeStep, runtimeErrorsBeforeStep);
       if (result.activePage) {
         page = result.activePage;
         await onActivePageChange?.(page);
@@ -233,6 +236,7 @@ export async function replay(
     snapshots: steps.map((step) => step.snapshot),
     completedDownloads: steps.filter((step) => step.download).length,
     runtimeErrors: recorder?.runtimeErrors.slice(replayRuntimeErrorStart) ?? [],
+    finalPage: finalPage.of(recorder?.network ?? [], recorder?.runtimeErrors ?? []),
     expectations: [
       ...replayedExpectations,
       ...(variantExpectationResult?.expectation ? [variantExpectationResult.expectation] : []),

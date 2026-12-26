@@ -24,6 +24,38 @@ export interface VerificationContext {
   expectations?: ExpectationObservation[];
   /** Downloads in this flow that produced a file with content. */
   completedDownloads?: number;
+  /** The network activity and runtime failures since the flow reached the page it ended on (see `FinalPageMarks`). */
+  finalPage: { network: NetworkEntry[]; runtimeErrors: RuntimeErrorEntry[] };
+}
+
+/**
+ * Tracks where the page a flow ended on begins in the recorder's network and runtime-error records: at the last
+ * action that left the flow on another address than the one before it, counting that action's own requests (the
+ * refused navigation, or the request that redirected it). A flow can try several pages in turn, and what happened on
+ * one it moved on from says nothing about the one it ended on.
+ */
+export class FinalPageMarks {
+  private url: string;
+  private networkStart: number;
+  private runtimeErrorStart: number;
+
+  constructor(flowStartUrl: string, networkStart: number, runtimeErrorStart: number) {
+    this.url = flowStartUrl;
+    this.networkStart = networkStart;
+    this.runtimeErrorStart = runtimeErrorStart;
+  }
+
+  /** Records a finished action: the address it left the flow on, and the record lengths from before it ran. */
+  actionFinished(url: string, networkBefore: number, runtimeErrorsBefore: number): void {
+    if (url === this.url) return;
+    this.url = url;
+    this.networkStart = networkBefore;
+    this.runtimeErrorStart = runtimeErrorsBefore;
+  }
+
+  of(network: readonly NetworkEntry[], runtimeErrors: readonly RuntimeErrorEntry[]): VerificationContext['finalPage'] {
+    return { network: network.slice(this.networkStart), runtimeErrors: runtimeErrors.slice(this.runtimeErrorStart) };
+  }
 }
 
 // Confirmed against real Playwright ariaSnapshot output (not guessed): role="alert" renders as
@@ -126,13 +158,16 @@ function originsOf(ctx: VerificationContext): Set<string> {
   return flowOrigins(ctx.flowStartUrl, ctx.finalUrl);
 }
 
-function hasFailedRequest(ctx: VerificationContext): boolean {
+function hasFailedRequest(
+  ctx: VerificationContext,
+  { network, runtimeErrors }: { network: readonly NetworkEntry[]; runtimeErrors?: readonly RuntimeErrorEntry[] },
+): boolean {
   const origins = originsOf(ctx);
-  const httpFailure = ctx.network.some(
+  const httpFailure = network.some(
     (entry) => entry.status !== undefined && entry.status >= 400 && isFlowRequest(entry.url, origins),
   );
   const transportFailure =
-    ctx.runtimeErrors?.some(
+    runtimeErrors?.some(
       (error) =>
         error.kind === 'request_failed' &&
         !error.lifecycle &&
@@ -198,7 +233,8 @@ function looksLikeRejection(ctx: VerificationContext): boolean {
   if (newAlertOrInvalidMarker) return true;
   return (
     hasObservableChange(ctx) &&
-    hasFailedRequest(ctx) &&
+    // Refused on the page the flow ended on, not on one it tried before and moved on from.
+    hasFailedRequest(ctx, ctx.finalPage) &&
     !hasSuccessfulStateChange(ctx.network, originsOf(ctx)) &&
     !looksLikeSuccessBySnapshot(ctx.finalSnapshot)
   );
@@ -233,7 +269,8 @@ function looksLikeStability(ctx: VerificationContext): boolean {
 }
 
 function looksLikeRecovery(ctx: VerificationContext): boolean {
-  return hasFailedRequest(ctx) && looksLikeCompletion(ctx);
+  // A failure anywhere in the flow, since recovering from it is the point.
+  return hasFailedRequest(ctx, ctx) && looksLikeCompletion(ctx);
 }
 
 /** The flow ended on a success signal it did not start on (a confirmation URL or message). */

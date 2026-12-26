@@ -387,3 +387,43 @@ test('a failed replay step is numbered from 1, the way a person counts the recor
     await browser.close();
   }
 });
+
+test('replay judges a rejection on the page the flow ended on, not on one it tried before', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://example.test/**', (route) => {
+      const refused = route.request().url().endsWith('/orders');
+      return route.fulfill({
+        status: refused ? 401 : 200,
+        contentType: 'text/html',
+        body: refused ? '<h1>Orders</h1><p>Not available.</p>' : '<h1>Recommendations</h1><p>Picked for you</p>',
+      });
+    });
+    const navigate = (id: string, path: string): ToolCall => ({
+      id,
+      name: 'navigate',
+      input: { url: `https://example.test${path}` },
+    });
+
+    await page.goto('https://example.test/');
+    const shown = await replay(
+      page,
+      [navigate('1', '/orders'), navigate('2', '/picks')],
+      'rejection',
+      new EvidenceRecorder(page.context()),
+    );
+    assert.equal(shown.verificationPassed, false);
+
+    await page.goto('https://example.test/');
+    const refused = await replay(
+      page,
+      [navigate('1', '/picks'), navigate('2', '/orders')],
+      'rejection',
+      new EvidenceRecorder(page.context()),
+    );
+    assert.equal(refused.verificationPassed, true);
+  } finally {
+    await browser.close();
+  }
+});

@@ -1010,3 +1010,40 @@ test('the agent is told when its target names the record its own flow just creat
     server.close();
   }
 });
+
+// An outsider tries one protected page after another; the flow is judged on the page it ended on.
+const ACCESS_PAGES = (route: import('playwright').Route) => {
+  const refused = route.request().url().endsWith('/orders');
+  return route.fulfill({
+    status: refused ? 401 : 200,
+    contentType: 'text/html',
+    body: refused ? '<h1>Orders</h1><p>Not available.</p>' : '<h1>Recommendations</h1><p>Picked for you</p>',
+  });
+};
+
+test('a flow that is refused on one page and then shown another is not verified as a rejection', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://example.test/**', ACCESS_PAGES);
+    await page.goto('https://example.test/');
+    const recorder = new EvidenceRecorder(page.context());
+    const provider = new ScriptedProvider([
+      { type: 'tool_call', toolCall: { id: '1', name: 'navigate', input: { url: 'https://example.test/orders' } } },
+      { type: 'tool_call', toolCall: { id: '2', name: 'navigate', input: { url: 'https://example.test/picks' } } },
+      { type: 'tool_call', toolCall: { id: '3', name: 'flowComplete', input: { summary: 'Shown the picks' } } },
+      { type: 'tool_call', toolCall: { id: '4', name: 'navigate', input: { url: 'https://example.test/picks' } } },
+      { type: 'tool_call', toolCall: { id: '5', name: 'navigate', input: { url: 'https://example.test/orders' } } },
+      { type: 'tool_call', toolCall: { id: '6', name: 'flowComplete', input: { summary: 'Refused the orders' } } },
+      { type: 'text', text: 'done' },
+    ]);
+
+    const result = await runAgentLoop(page, provider, { maxSteps: 8, persona: PERSONAS.owen, recorder });
+
+    assert.equal(result.flows.length, 2);
+    assert.equal(result.flows[0]!.verified, false, 'the page it ended on was shown, not refused');
+    assert.equal(result.flows[1]!.verified, true, 'the page it ended on was refused');
+  } finally {
+    await browser.close();
+  }
+});

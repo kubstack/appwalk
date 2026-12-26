@@ -17,7 +17,7 @@ Every built-in persona has one of two intents:
 | `journey`   | Exercise a normal user journey and verify that it completes or remains usable. | A flow must pass discovery and replay verification before it becomes regression coverage.                     |
 | `challenge` | Deliberately exercise a boundary, failure, security, or resilience condition.  | A replayed unmet condition can become a confirmed finding; a failed replay is inconclusive rather than a bug. |
 
-A finding needs evidence that replay can check again: a recorded expectation check that held or failed (one recorded as unknown says nothing), a failed request, or a runtime error. When an application simply lets an attempt through (it shows another account's record, accepts a second identical copy), nothing fails, so personas whose correct outcome is a refusal are told to record what got through as an affirmative `verifyExpectation` check of that content. Without such a check the finding stays inconclusive.
+A finding needs evidence that replay can check again: a recorded expectation check that held or failed (one recorded as unknown says nothing), a failed request, or a runtime error. When an application simply lets an attempt through (it shows another account's record, accepts a second identical copy), nothing fails, so personas whose correct outcome is a refusal are told to record what got through as an affirmative `verifyExpectation` check of that content. Without such a check the finding stays inconclusive. A refusal is judged on the page the flow ended on: a flow that is turned away from one protected page and then shown another has not been refused, so the requests the first page failed do not count.
 
 ## Built-in personas
 

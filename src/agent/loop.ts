@@ -10,7 +10,7 @@ import { executeToolCall, TOOL_DEFINITIONS } from './tools.js';
 import { validateToolInput } from './validation.js';
 import type { TabRegistryHandle, ToolRuntime } from './tools.js';
 import type { VerificationMode } from './verification.js';
-import { performedAnyAction, performedCoreAction, verifyFlow } from './verification.js';
+import { FinalPageMarks, performedAnyAction, performedCoreAction, verifyFlow } from './verification.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
@@ -197,6 +197,7 @@ async function exploreFlows(
   let flowStartUrl = initialSnapshot.url;
   let flowStartSnapshot = initialSnapshot.snapshot;
   let flowCreatedNumbers = new CreatedNumbers(flowStartSnapshot);
+  let flowFinalPage = new FinalPageMarks(flowStartUrl, flowNetworkStart, flowRuntimeErrorStart);
   // Reset at the start of every flow (below) so tab ids stay predictable ("tab-0" is always the flow's
   // starting page) and a flow never sees a tab left open by a previous, independent flow. Kept behind
   // a stable handle (not a plain local) so attachPopupDetection, wired up before this function was
@@ -325,6 +326,7 @@ async function exploreFlows(
           completedDownloads: actionHistory.filter((step) => !step.error && step.result?.download).length,
           runtimeErrors: options.recorder?.runtimeErrors.slice(flowRuntimeErrorStart) ?? [],
           expectations: actionHistory.flatMap((step) => (step.result?.expectation ? [step.result.expectation] : [])),
+          finalPage: flowFinalPage.of(options.recorder?.network ?? [], options.recorder?.runtimeErrors ?? []),
         });
 
       flows.push({
@@ -385,6 +387,7 @@ async function exploreFlows(
         flowStartUrl = restartSnapshot.url;
         flowStartSnapshot = restartSnapshot.snapshot;
         flowCreatedNumbers = new CreatedNumbers(flowStartSnapshot);
+        flowFinalPage = new FinalPageMarks(flowStartUrl, flowNetworkStart, flowRuntimeErrorStart);
         tabRegistryHandle.tabs = new Map([['tab-0', page]]);
         flowActionStartCount = actionCount;
         lastContextResetAt = actionCount;
@@ -443,6 +446,7 @@ async function exploreFlows(
     // checkpoint replaces that result, so it carries the notes over.
     const notes: string[] = [];
     const networkBeforeStep = options.recorder?.network.length ?? 0;
+    const runtimeErrorsBeforeStep = options.recorder?.runtimeErrors.length ?? 0;
     try {
       if (forbiddenTools.includes(toolCall.name)) {
         throw new Error(
@@ -527,6 +531,7 @@ async function exploreFlows(
     }
 
     if (result) {
+      flowFinalPage.actionFinished(result.url, networkBeforeStep, runtimeErrorsBeforeStep);
       const origins = flowOrigins(flowStartUrl, result.url);
       const wrote = (options.recorder?.network.slice(networkBeforeStep) ?? []).some((entry) =>
         isSuccessfulStateChange(entry, origins),

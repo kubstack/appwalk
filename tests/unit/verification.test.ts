@@ -8,6 +8,7 @@ import {
   type VerificationContext,
 } from '../../src/agent/verification.js';
 
+/** Unless a test says otherwise, the flow stays on one page, so that page's records are the whole flow's. */
 function context(overrides: Partial<VerificationContext> = {}): VerificationContext {
   return {
     flowStartUrl: 'https://example.test/form',
@@ -15,6 +16,7 @@ function context(overrides: Partial<VerificationContext> = {}): VerificationCont
     finalUrl: 'https://example.test/form',
     finalSnapshot: '- heading: Form',
     network: [],
+    finalPage: { network: overrides.network ?? [], runtimeErrors: overrides.runtimeErrors ?? [] },
     ...overrides,
   };
 }
@@ -629,6 +631,48 @@ test('a failed request to the application itself still counts, on the start or t
     ),
     true,
     'a redirect to another origin moves the flow there',
+  );
+});
+
+// A flow can try several pages; the refusals of the ones it moved on from say nothing about the page it ended on.
+test('a refusal of an earlier page in the flow is not a rejection of the page the flow ended on', () => {
+  const refusedEarlier = [
+    { method: 'GET', url: 'https://app.test/orders', status: 401 },
+    { method: 'GET', url: 'https://app.test/account', status: 401 },
+  ];
+  const finalPageLoad = [{ method: 'GET', url: 'https://app.test/admin', status: 200 }];
+  const network = [...refusedEarlier, ...finalPageLoad];
+  assert.equal(
+    verifyFlow(
+      'rejection',
+      context({ ...PROTECTED_PAGE, network, finalPage: { network: finalPageLoad, runtimeErrors: [] } }),
+    ),
+    false,
+  );
+  const refusedFinal = [{ method: 'GET', url: 'https://app.test/admin', status: 403 }];
+  assert.equal(
+    verifyFlow(
+      'rejection',
+      context({
+        ...PROTECTED_PAGE,
+        network: [...refusedEarlier, ...refusedFinal],
+        finalPage: { network: refusedFinal, runtimeErrors: [] },
+      }),
+    ),
+    true,
+  );
+});
+
+test('a transport failure on an earlier page is not a rejection of the page the flow ended on', () => {
+  const runtimeErrors = [
+    { kind: 'request_failed' as const, message: 'net::ERR_CONNECTION_RESET', url: 'https://app.test/api/orders' },
+  ];
+  assert.equal(
+    verifyFlow(
+      'rejection',
+      context({ ...PROTECTED_PAGE, runtimeErrors, finalPage: { network: [], runtimeErrors: [] } }),
+    ),
+    false,
   );
 });
 
