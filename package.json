@@ -50,7 +50,7 @@
     "prepublishOnly": "npm run typecheck && npm run lint && npm run format:check && npm run build && npm test"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.137.0",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@google/genai": "^2.32.0",
     "dotenv": "^18.0.10",
     "openai": "^7.65.0",
