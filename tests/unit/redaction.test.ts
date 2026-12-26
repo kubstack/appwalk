@@ -65,7 +65,7 @@ test('evidence recorder applies the configured policy at collection time', async
   const context = new EventEmitter() as unknown as BrowserContext;
   const recorder = new EvidenceRecorder(context, undefined, { redactor: new Redactor(['secret-value']) });
   const response = {
-    request: () => ({ method: () => 'GET' }),
+    request: () => ({ method: () => 'GET', resourceType: () => 'fetch' }),
     url: () => 'https://example.test/api?access_token=secret-value&item=42',
     status: () => 200,
     headers: () => ({ 'content-type': 'application/json' }),

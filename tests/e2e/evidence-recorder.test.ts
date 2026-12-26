@@ -105,7 +105,7 @@ test('does not block cleanup on a JSON response body that never settles', async 
   const context = new EventEmitter() as unknown as BrowserContext;
   const recorder = new EvidenceRecorder(context, undefined, { bodyReadTimeoutMs: 10 });
   const response = {
-    request: () => ({ method: () => 'GET' }),
+    request: () => ({ method: () => 'GET', resourceType: () => 'fetch' }),
     url: () => 'https://example.test/api/stream',
     status: () => 200,
     headers: () => ({ 'content-type': 'application/json' }),
@@ -127,7 +127,7 @@ test('does not mutate evidence when a timed-out JSON body resolves later', async
     resolveBody = resolve;
   });
   const response = {
-    request: () => ({ method: () => 'GET' }),
+    request: () => ({ method: () => 'GET', resourceType: () => 'fetch' }),
     url: () => 'https://example.test/api/slow',
     status: () => 200,
     headers: () => ({ 'content-type': 'application/json' }),

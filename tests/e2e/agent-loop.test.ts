@@ -1047,3 +1047,50 @@ test('a flow that is refused on one page and then shown another is not verified 
     await browser.close();
   }
 });
+
+// The page's own scripts reach an API the page never links to, here on another origin; the agent is told which.
+test("the agent is told which calls the page's scripts made during an action, wherever they went", async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://api.example.test/**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: '{"items":["Olive Oil"]}',
+      }),
+    );
+    await page.route('https://example.test/**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: route.request().url().endsWith('/picks')
+          ? `<h1>Picks</h1><ul id="out"></ul><script>fetch('https://api.example.test/v1/picks').then((r) => r.json()).then((d) => { document.getElementById('out').innerHTML = '<li>' + d.items[0] + '</li>'; });</script>`
+          : '<h1>Home</h1>',
+      }),
+    );
+    await page.goto('https://example.test/');
+    const recorder = new EvidenceRecorder(page.context());
+    const results: string[] = [];
+    const turns: ProviderTurn[] = [
+      { type: 'tool_call', toolCall: { id: '1', name: 'navigate', input: { url: 'https://example.test/picks' } } },
+      { type: 'tool_call', toolCall: { id: '2', name: 'reload', input: {} } },
+      { type: 'text', text: 'done' },
+    ];
+    const provider: LlmProvider = {
+      async start() {
+        return turns.shift()!;
+      },
+      async continue(toolResult) {
+        results.push(toolResult.result);
+        return turns.shift()!;
+      },
+    };
+    await runAgentLoop(page, provider, { maxSteps: 2, recorder });
+    assert.match(results[0]!, /GET https:\/\/api\.example\.test\/v1\/picks → 200/);
+    assert.doesNotMatch(results[0]!, /GET https:\/\/example\.test\/picks →/, 'the navigation is not a script call');
+  } finally {
+    await browser.close();
+  }
+});

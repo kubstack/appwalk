@@ -71,12 +71,18 @@ function validateStepResult(value: unknown, path: string, issues: ArtifactValida
 function validateNetworkEntry(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
   const object = recordAt(value, path, issues);
   if (!object) return;
-  knownKeys(object, new Set(['method', 'url', 'status', 'body', 'bodyReadTimedOut', 'simulated']), path, issues);
+  knownKeys(
+    object,
+    new Set(['method', 'url', 'status', 'body', 'bodyReadTimedOut', 'simulated', 'fromScript']),
+    path,
+    issues,
+  );
   requiredString(object, 'method', path, issues);
   requiredString(object, 'url', path, issues);
   optionalStatus(object, 'status', path, issues);
   optionalBoolean(object, 'bodyReadTimedOut', path, issues);
   optionalBoolean(object, 'simulated', path, issues);
+  optionalBoolean(object, 'fromScript', path, issues);
   if (has(object, 'body')) validateJsonValue(object.body, `${path}.body`, issues);
 }
 

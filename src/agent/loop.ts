@@ -16,6 +16,7 @@ import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { pageContent } from './page-content.js';
 import { CreatedNumbers } from './created-numbers.js';
+import { pageRequestsNote } from './page-requests.js';
 import { flowOrigins, isSuccessfulStateChange } from './state-change.js';
 import { actionLabel } from './action-labels.js';
 import { buildSystemPrompt } from './system-prompt.js';
@@ -532,6 +533,8 @@ async function exploreFlows(
 
     if (result) {
       flowFinalPage.actionFinished(result.url, networkBeforeStep, runtimeErrorsBeforeStep);
+      const calls = pageRequestsNote(options.recorder?.network.slice(networkBeforeStep) ?? []);
+      if (calls) notes.push(calls);
       const origins = flowOrigins(flowStartUrl, result.url);
       const wrote = (options.recorder?.network.slice(networkBeforeStep) ?? []).some((entry) =>
         isSuccessfulStateChange(entry, origins),

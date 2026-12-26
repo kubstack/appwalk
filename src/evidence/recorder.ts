@@ -19,6 +19,8 @@ function clipCapturedText(text: string): string {
 const BROWSER_ERROR_STATUS_LINE = /^Failed to load resource: the server responded with a status of \d{3}\b/;
 /** Chromium's console line for a request that got no response at all. */
 const BROWSER_LOAD_FAILURE_LINE = /^Failed to load resource: net::ERR_/;
+/** The request types a page's own scripts start, in Playwright's naming. */
+const SCRIPT_RESOURCE_TYPES = new Set(['fetch', 'xhr', 'eventsource']);
 
 export interface NetworkEntry {
   method: string;
@@ -30,6 +32,9 @@ export interface NetworkEntry {
   bodyReadTimedOut?: boolean;
   /** True when Appwalk's `simulateFailure` fabricated this response; the application never sent it. */
   simulated?: boolean;
+  /** True when the page's own scripts made the request (fetch, XHR, EventSource), as opposed to a navigation or an
+   * asset the document loads. */
+  fromScript?: boolean;
 }
 
 export interface ConsoleEntry {
@@ -163,11 +168,13 @@ export class EvidenceRecorder {
 
     context.on('response', (response) => {
       const simulated = isSimulatedRequest(context, response.request());
+      const fromScript = SCRIPT_RESOURCE_TYPES.has(response.request().resourceType());
       const entry: NetworkEntry = {
         method: response.request().method(),
         url: this.redactor.url(response.url()),
         status: response.status(),
         ...(simulated ? { simulated } : {}),
+        ...(fromScript ? { fromScript } : {}),
       };
       this.network.push(entry); // pushed synchronously — preserves arrival order
 
