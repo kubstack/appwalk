@@ -4,6 +4,14 @@ import type { DiscoveryManifest, DiscoveryManifestFlow, DiscoveryManifestRun } f
 import { resolveAuthMethod } from '../auth-method.js';
 import { runOutcome } from './run-summaries.js';
 import type { ExplorationBatch } from './orchestrate.js';
+import type { FlowFinding } from './run-types.js';
+
+/** A flow's finding as the manifest records it: on the flow it belongs to, so without the run's flow index. */
+function manifestFinding(finding: FlowFinding | undefined): DiscoveryManifestFlow['finding'] {
+  if (!finding) return undefined;
+  const { status, summary, failure } = finding;
+  return { status, summary, ...(failure === undefined ? {} : { failure }) };
+}
 
 function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
   let nextFlowId = 1;
@@ -30,7 +38,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
         startUrl: flow.startUrl,
         responseFixtures: confirmed?.responseFixtures,
         origin: 'discovered',
-        finding: run.findings.find((finding) => finding.flowIndex === runFlowIndex),
+        finding: manifestFinding(run.findings.find((finding) => finding.flowIndex === runFlowIndex)),
       });
     }
     for (const derived of run.confirmedFlows.filter((flow) => flow.origin === 'derived')) {
