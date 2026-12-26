@@ -900,21 +900,13 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     parts.push("import { fileURLToPath } from 'node:url';");
     parts.push('const generatedSuiteDirectory = dirname(fileURLToPath(import.meta.url));');
   }
-  const baseTitleCounts = new Map<string, number>();
-  for (const flow of flows) {
-    const baseTitle = formatTestTitle(flow.title ?? flow.name);
-    baseTitleCounts.set(baseTitle, (baseTitleCounts.get(baseTitle) ?? 0) + 1);
-  }
-
   const usedTitles = new Set<string>();
   const fixmeTests: string[] = [];
   const units: Array<{ session?: string; code: string }> = [];
   for (const [index, flow] of flows.entries()) {
-    const baseTitle = formatTestTitle(flow.title ?? flow.name);
-    const detailTitle = formatTestTitle(flow.name);
-    let testTitle =
-      baseTitleCounts.get(baseTitle) === 1 || detailTitle === baseTitle ? baseTitle : `${baseTitle} - ${detailTitle}`;
-    const titleRoot = testTitle;
+    // A repeated title is numbered: the flow's summary describes one run and stays in the report.
+    const titleRoot = formatTestTitle(flow.title ?? flow.name);
+    let testTitle = titleRoot;
     let suffix = 2;
     while (usedTitles.has(testTitle)) {
       testTitle = `${titleRoot} (${suffix++})`;

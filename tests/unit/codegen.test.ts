@@ -57,8 +57,10 @@ test('generated login helpers are typed and duplicate flow titles are unique', (
   assert.ok(credentials);
   assert.match(credentials.content, /"username": "tester"/);
   assert.match(credentials.content, /"password": "secret"/);
-  assert.match(spec, /test\('Checkout Order Confirmation - Checkout Order Confirmation for Bluetooth Speaker',/);
-  assert.match(spec, /test\('Checkout Order Confirmation - Checkout Order Confirmation for Webcam',/);
+  // A flow's summary tells what one run did, so it stays in the report; a repeated title is told apart by a number.
+  assert.match(spec, /test\('Checkout Order Confirmation',/);
+  assert.match(spec, /test\('Checkout Order Confirmation \(2\)',/);
+  assert.doesNotMatch(spec, /Bluetooth Speaker|Webcam/);
 });
 
 test('only a variant replays captured responses; the discovered flow it derives from runs against the application', () => {
