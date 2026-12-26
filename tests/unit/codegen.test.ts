@@ -18,6 +18,7 @@ import { escapeJsString, serializeJsValue, toLocatorExpression } from '../../src
 import { skippedTestsNotice, writeGeneratedSuite } from '../../src/cli/generated-suite.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import { UploadInputPolicy } from '../../src/security/upload-inputs.js';
+import { defaultRedactor } from '../../src/security/redaction.js';
 
 test('generated login helpers are typed and duplicate flow titles are unique', () => {
   const spec = generateSpec(
@@ -1106,6 +1107,22 @@ test('a flow that used a value Appwalk had to redact is kept as a skipped test w
   assert.match(bundle.spec, /test\('Browse', async/);
   assert.match(bundle.spec, /Appwalk could not keep a value this flow used/);
   assert.deepEqual(bundle.fixmeTests, ['Sign up']);
+});
+
+// A URL keeps its placeholder percent-encoded (`%5BREDACTED%5D`), as the redactor writes it into an address.
+test('a flow that opened an address whose secret was redacted is kept as a skipped test', () => {
+  const redacted = defaultRedactor.redact(
+    stepEntry(0, { name: 'navigate', input: { url: 'https://example.test/reset?token=abc&page=2' } }),
+    { preserveToolInputs: true },
+  ) as ReturnType<typeof stepEntry>;
+  assert.match(JSON.stringify(redacted), /token=%5BREDACTED%5D&page=2/);
+
+  const bundle = generateSpecBundle([{ name: 'Reset', title: 'Reset', entries: [redacted] }], {
+    url: 'https://example.test',
+  });
+
+  assert.match(bundle.spec, /test\.fixme\('Reset', async/);
+  assert.deepEqual(bundle.fixmeTests, ['Reset']);
 });
 
 test('a suite with references and a skipped flow compiles as TypeScript', () => {

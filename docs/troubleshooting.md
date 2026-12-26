@@ -61,7 +61,7 @@ Every flow after the first starts from a saved copy of the browser's storage tak
 
 ## A generated test is `test.fixme`
 
-The flow used a value Appwalk had to redact and cannot store, for example text typed into a field that looks like a password. The flow was replay-verified and is kept in the suite, skipped, with a comment; the CLI lists it. Replace every `[REDACTED]` in that test with the real value and change `test.fixme` to `test`. The login username and password are not affected: steps that use them are generated as references to `.secrets.json`.
+The flow used a value Appwalk had to redact and cannot store, for example text typed into a field that looks like a password. The flow was replay-verified and is kept in the suite, skipped, with a comment; the CLI lists it. Replace every `[REDACTED]` in that test (written `%5BREDACTED%5D` inside an address) with the real value and change `test.fixme` to `test`. The login username and password are not affected: steps that use them are generated as references to `.secrets.json`.
 
 ## `generate` says the flows refer to the login credentials
 

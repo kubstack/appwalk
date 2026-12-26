@@ -155,5 +155,5 @@ export function writeGeneratedSuite(
 export function skippedTestsNotice(titles: readonly string[]): string | undefined {
   if (titles.length === 0) return undefined;
   const quoted = titles.map((title) => `"${title}"`).join(', ');
-  return `${titles.length} test${titles.length === 1 ? ' was' : 's were'} generated as test.fixme because ${titles.length === 1 ? 'it uses' : 'they use'} a value Appwalk had to redact and cannot store: ${quoted}. Replace each [REDACTED] in the spec with the real value, then change test.fixme to test.`;
+  return `${titles.length} test${titles.length === 1 ? ' was' : 's were'} generated as test.fixme because ${titles.length === 1 ? 'it uses' : 'they use'} a value Appwalk had to redact and cannot store: ${quoted}. Replace each [REDACTED] in the spec (%5BREDACTED%5D inside an address) with the real value, then change test.fixme to test.`;
 }

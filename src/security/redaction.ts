@@ -2,6 +2,13 @@ import { containsJsonWebToken, replaceJsonWebTokens } from './json-web-token.js'
 import { stripTerminalControls } from './terminal-controls.js';
 
 export const REDACTED_VALUE = '[REDACTED]';
+/** The placeholder as an address writes it: a URL percent-encodes its brackets wherever it puts one. */
+export const ENCODED_REDACTED_VALUE = encodeURIComponent(REDACTED_VALUE);
+
+/** Whether text holds a value the redactor blanked, as plain text or inside an address. */
+export function containsRedactedValue(text: string): boolean {
+  return text.includes(REDACTED_VALUE) || text.includes(ENCODED_REDACTED_VALUE);
+}
 /** Distinct from REDACTED_VALUE so a truncated cycle is diagnosable as a shape problem in the
  * input, not mistaken for an ordinary redacted secret. */
 const CIRCULAR_REFERENCE_VALUE = '[REDACTED: circular reference]';

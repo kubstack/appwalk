@@ -18,7 +18,7 @@ import {
   GENERATED_UPLOADS_DIRECTORY,
 } from './generated-file-names.js';
 import { findCredentialReferences, type CredentialKind } from '../security/credential-references.js';
-import { REDACTED_VALUE } from '../security/redaction.js';
+import { ENCODED_REDACTED_VALUE, REDACTED_VALUE, containsRedactedValue } from '../security/redaction.js';
 import { assertRelativeUploadPath, type UploadInputPolicy } from '../security/upload-inputs.js';
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
@@ -539,7 +539,7 @@ function usesRedactedValue(flow: FlowEntries): boolean {
     (entry) =>
       entry.toolCall &&
       !entry.error &&
-      JSON.stringify([entry.toolCall.input, entry.result?.expectation ?? null]).includes(REDACTED_VALUE),
+      containsRedactedValue(JSON.stringify([entry.toolCall.input, entry.result?.expectation ?? null])),
   );
 }
 
@@ -635,7 +635,7 @@ function flowToTest(
   // `test.fixme` keeps the flow in the suite, visibly skipped, instead of dropping it or emitting a test that
   // types the placeholder; the comment says what to do about it.
   const testHeader = usesRedactedValue(flow)
-    ? `// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.\n// Replace every ${REDACTED_VALUE} below with the real value, then change test.fixme to test.\ntest.fixme`
+    ? `// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.\n// Replace every ${REDACTED_VALUE} below (${ENCODED_REDACTED_VALUE} inside an address) with the real value, then change test.fixme to test.\ntest.fixme`
     : 'test';
   const assertion = findConfirmationAssertion(flow.entries);
   // A recorded final expectation can already express the flow completion signal. Avoid emitting
