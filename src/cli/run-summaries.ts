@@ -51,18 +51,31 @@ function distinctSamples(events: SafetyEvent[], limit: number): SafetyEvent[] {
   return samples;
 }
 
+/**
+ * Whether a blocked request counts as blocked application traffic. A same-origin infrastructure beacon (see
+ * `isInfrastructureUrl`) isn't part of the target application: blocking it is real, but counting it would tell the
+ * agent its action was limited, keep a replay from being confirmed and inflate the report, all over a request no
+ * application decision produced.
+ */
+function countsAsBlockedTraffic(event: SafetyEvent): boolean {
+  return !isInfrastructureUrl(event.url);
+}
+
+/** The blocked requests of one phase that count: the one number the agent's note, the replay check, the warnings and
+ * the report all use. */
+export function blockedRequestCount(events: readonly SafetyEvent[], phase: SafetyEvent['phase']): number {
+  return events.filter((event) => event.phase === phase && countsAsBlockedTraffic(event)).length;
+}
+
 export function summarizeSafety(rawEvents: SafetyEvent[], rawRedirects: SafetyEvent[] = []): ReportSafety {
-  // A same-origin infrastructure beacon (see `isInfrastructureUrl`) isn't part of the target
-  // application — blocking it is real, but surfacing it as "blocked application traffic" would
-  // inflate the count and samples with noise no application decision ever produced.
-  const events = rawEvents.filter((event) => !isInfrastructureUrl(event.url));
+  const events = rawEvents.filter(countsAsBlockedTraffic);
   const byMethod: Record<string, number> = {};
   for (const event of events) byMethod[event.method] = (byMethod[event.method] ?? 0) + 1;
-  const redirects = rawRedirects.filter((event) => !isInfrastructureUrl(event.url));
+  const redirects = rawRedirects.filter(countsAsBlockedTraffic);
   return {
     blockedRequests: events.length,
-    explorationBlocked: events.filter((event) => event.phase === 'exploration').length,
-    replayBlocked: events.filter((event) => event.phase === 'replay').length,
+    explorationBlocked: blockedRequestCount(events, 'exploration'),
+    replayBlocked: blockedRequestCount(events, 'replay'),
     byMethod,
     samples: distinctSamples(events, 20),
     safetyRelatedRuntimeErrors: 0,

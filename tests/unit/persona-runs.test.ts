@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  blockedRequestCount,
   createPersonaRuns,
   redactorForArgs,
   signedInAccountOf,
@@ -139,4 +140,15 @@ test('runs that sign in as the same account share it; runs without a sign-in sha
   const anonymous = createPersonaRuns(baseArgs({ runs: [{ name: 'A' }, { name: 'B' }] }));
   assert.deepEqual(anonymous.map(signedInAccountOf), [undefined, undefined]);
   assert.equal(waitingForSharedAccounts(anonymous), undefined);
+});
+
+test("the blocks a phase counts leave out a host's infrastructure beacon, as the report does", () => {
+  const events = [
+    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/cdn-cgi/challenge-platform/h/g/jsd' },
+    { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/cart/items' },
+    { phase: 'exploration' as const, method: 'POST', url: 'https://example.test/api/orders' },
+  ];
+  assert.equal(blockedRequestCount(events, 'replay'), 1);
+  assert.equal(blockedRequestCount(events, 'exploration'), 1);
+  assert.equal(summarizeSafety(events).replayBlocked, blockedRequestCount(events, 'replay'));
 });
