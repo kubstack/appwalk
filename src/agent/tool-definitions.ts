@@ -167,7 +167,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'scroll',
     description:
-      'Scroll a specific element into view (pass locator), or scroll to the bottom of the page to reveal more content on infinite-scroll pages (omit locator).',
+      'Scroll a specific element into view (pass locator), or scroll one screen further down to reveal more content, such as on infinite-scroll pages (omit locator). Without a locator it scrolls the page, or the largest inner container that scrolls when the page itself does not.',
     inputSchema: { type: 'object', properties: locatorProp },
   },
   {

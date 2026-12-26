@@ -23,6 +23,7 @@ import { assertRelativeUploadPath, type UploadInputPolicy } from '../security/up
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
+import { SCROLL_ONE_SCREEN_NAME, SCROLL_ONE_SCREEN_SOURCE } from '../browser/page-scroll.js';
 
 export { GENERATED_CREDENTIALS_FILE, generatedStorageStateFile };
 
@@ -236,7 +237,9 @@ function actionToStatement(
     case 'reopenBrowser':
       return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); await page.context().close(); const newContext = await browser.newContext(${generatedContextOptions(devicePreset)}); ownedContexts.push(newContext); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
     case 'scroll':
-      return input.locator ? `await ${locatorExpr()}.scrollIntoViewIfNeeded();` : `await page.mouse.wheel(0, 10000);`;
+      return input.locator
+        ? `await ${locatorExpr()}.scrollIntoViewIfNeeded();`
+        : `await page.evaluate(${SCROLL_ONE_SCREEN_NAME});`;
     case 'setViewportSize':
       return `await page.setViewportSize({ width: ${codegenViewportDimension(input.width, 'width')}, height: ${codegenViewportDimension(input.height, 'height')} });`;
     case 'waitFor':
@@ -419,6 +422,13 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
  * `browser` is shared across a worker, so an unclosed one would stay alive (page, timers, sockets) until
  * the worker ends. */
 const CLOSE_OWNED_CONTEXTS = 'await Promise.all(ownedContexts.map((context) => context.close()));';
+
+/** Whether a flow scrolls without a target, which its test does with the same in-page function the run used. */
+function usesLocatorlessScroll(entries: EvidenceEntry[]): boolean {
+  return entries.some(
+    (entry) => entry.toolCall?.name === 'scroll' && !entry.error && typeof entry.toolCall.input.locator !== 'string',
+  );
+}
 
 /** Whether a flow's test opens browser contexts of its own (`openInNewTab`, `reopenBrowser`). */
 function opensOwnContexts(entries: EvidenceEntry[]): boolean {
@@ -886,6 +896,11 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   if (authImports.length > 0) parts.push(`import { ${authImports.join(', ')} } from './auth.js';`);
   if (hasFixtures) parts.push("import { installFixtures, loadScenario } from './fixtures.js';");
   if (hasDownload) parts.push("import { stat } from 'node:fs/promises';");
+  if (flows.some((flow) => usesLocatorlessScroll(flow.entries))) {
+    parts.push(
+      `// Scrolls the page by one screen, or the largest inner container that scrolls when the page does not.\n${SCROLL_ONE_SCREEN_SOURCE}`,
+    );
+  }
 
   // Needed for the global storage state (test.use() below, or a device-profile context) and for uploaded
   // files; both live beside the spec and are found through generatedSuiteDirectory.

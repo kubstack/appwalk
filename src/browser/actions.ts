@@ -9,6 +9,7 @@ import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { clearUnusedDialogHandler } from './dialog.js';
 import { clearUnusedRouteHandlers } from './network-simulation.js';
 import { trackInFlight } from './in-flight.js';
+import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
 
 export * from './dialog.js';
 export * from './network-simulation.js';
@@ -370,29 +371,12 @@ export async function reopenBrowser(
   }
 }
 
-/** Scrolls a specific element into view, or to the bottom of the page when no locator is given (infinite-scroll pages). */
+/** Scrolls a specific element into view, or one screen further down when no locator is given (infinite-scroll pages). */
 export async function scroll(page: Page, locator?: string): Promise<StepResult> {
   if (locator) {
     await resolveLocator(page, locator).scrollIntoViewIfNeeded();
   } else {
-    // The wheel acts where the mouse is (the top-left corner, with no mouse movement yet), so a page whose content
-    // scrolls inside a container, as in most application shells, never moved. Scroll the document, and when that
-    // does not move, the largest container that can scroll.
-    await page.evaluate(() => {
-      if (document.scrollingElement && scrollBy(document.scrollingElement)) return;
-      const scrollers = Array.from(document.querySelectorAll('*')).filter((element) => {
-        const overflow = getComputedStyle(element).overflowY;
-        return (overflow === 'auto' || overflow === 'scroll') && element.scrollHeight > element.clientHeight;
-      });
-      scrollers.sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth);
-      for (const scroller of scrollers) if (scrollBy(scroller)) return;
-
-      function scrollBy(element: Element): boolean {
-        const before = element.scrollTop;
-        element.scrollBy(0, element.clientHeight);
-        return element.scrollTop !== before;
-      }
-    });
+    await page.evaluate(`(${SCROLL_ONE_SCREEN_SOURCE})()`);
     await page.waitForTimeout(SETTLE_MS);
   }
   return toStepResult(page);
