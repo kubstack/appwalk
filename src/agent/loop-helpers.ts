@@ -79,6 +79,14 @@ export function pageObservation(page: Pick<StepResult, 'url' | 'snapshot'>): str
   return pageContent(`URL: ${page.url}\n${clipForCheckpoint(page.snapshot, MODEL_SNAPSHOT_MAX_CHARS)}`);
 }
 
+/** The action budget left, as the agent is told it after every action and at every new context. With none left, the
+ * agent is told to end the flow while it still can report what it observed. */
+export function remainingBudgetLine(remainingSteps: number): string {
+  const line = `Remaining loop budget: ${remainingSteps} steps.`;
+  if (remainingSteps > 0) return line;
+  return `${line} That was the last action: call \`flowComplete\` now, and describe what your checks actually showed.`;
+}
+
 export function checkpointInput(
   history: LoopStep[],
   flowStartIndex: number,
@@ -118,7 +126,7 @@ ${recentActions || '(none)'}
 Current page:
 ${pageObservation(currentSnapshot)}
 ${lastActionNotes.length > 0 ? `\nResult of the last action:\n${lastActionNotes.join('\n')}\n` : ''}
-Remaining loop budget: ${remainingSteps} steps.`;
+${remainingBudgetLine(remainingSteps)}`;
 }
 
 export function nextFlowInput(flows: FlowResult[], currentSnapshot: StepResult, remainingSteps: number): string {
@@ -137,5 +145,5 @@ ${completedFlows || '(none)'}
 Current page:
 ${pageObservation(currentSnapshot)}
 
-Remaining loop budget: ${remainingSteps} steps.`;
+${remainingBudgetLine(remainingSteps)}`;
 }

@@ -1094,3 +1094,23 @@ test("the agent is told which calls the page's scripts made during an action, wh
     await browser.close();
   }
 });
+
+test('every action result tells the agent how much of its budget is left, and the last one that it is spent', async () => {
+  await withShop(async (page) => {
+    const results: string[] = [];
+    const turns: ProviderTurn[] = [clickTurn('1'), clickTurn('2'), clickTurn('3'), completeTurn('4')];
+    const provider: LlmProvider = {
+      async start() {
+        return turns.shift()!;
+      },
+      async continue(toolResult) {
+        results.push(toolResult.result);
+        return turns.shift()!;
+      },
+    };
+    await runAgentLoop(page, provider, { maxSteps: 3 });
+    assert.match(results[0]!, /Remaining loop budget: 2 steps\.$/);
+    assert.match(results[1]!, /Remaining loop budget: 1 steps\.$/);
+    assert.match(results[2]!, /Remaining loop budget: 0 steps\. That was the last action: call `flowComplete` now/);
+  });
+});

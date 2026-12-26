@@ -25,6 +25,7 @@ import {
   actionBudgetCost,
   actionDescription,
   actionFailureReason,
+  remainingBudgetLine,
   aggregateExpectationResults,
   checkpointInput,
   pageObservation,
@@ -550,6 +551,8 @@ async function exploreFlows(
       flowCreatedNumbers.observe(result.snapshot, wrote);
     }
     resultText += notes.map((note) => `\n${note}`).join('');
+    // Not a note: a context checkpoint carries the notes over and states the budget itself.
+    resultText += `\n${remainingBudgetLine(options.maxSteps - actionCount - consumedCost)}`;
 
     const step: LoopStep = {
       toolCall: { name: toolCall.name, input: toolCall.input },
