@@ -1,6 +1,7 @@
 import type { ExecutionReport, ReportRun, ReportSafety } from './contract.js';
 import type { ReportCoverageEndpoint, ReportCoverageGroup } from './coverage.js';
 import { escapeHtml, metaRow } from './html-report-format.js';
+import { SAFE_METHODS_TEXT } from '../safety/methods.js';
 
 /** Combines every run's own safety tally into one report-level view — a reader comparing
  * personas doesn't care which run hit the block first, only that mutation requests were blocked
@@ -76,7 +77,7 @@ function renderSafetyNote(safety: ReportSafety): string {
     .join('');
   const warning = `<div class="note warning">
     <span class="eyebrow">Safety policy blocked ${safety.blockedRequests} request${safety.blockedRequests === 1 ? '' : 's'}</span>
-    <span>By default only GET, HEAD and OPTIONS requests reach the application, so paths that change data (checkout, forms, deletes) stay under-covered. Against a disposable environment, pass <span class="mono">--allow-destructive</span> (<span class="mono">safety.allowDestructive</span>) to cover them, or let single addresses through with a URL allow rule.</span>
+    <span>By default only ${SAFE_METHODS_TEXT} requests reach the application, so paths that change data (checkout, forms, deletes) stay under-covered. Against a disposable environment, pass <span class="mono">--allow-destructive</span> (<span class="mono">safety.allowDestructive</span>) to cover them, or let single addresses through with a URL allow rule.</span>
   </div>`;
   const detail = `<div class="note muted safety-detail">
     <span class="eyebrow">Blocked by method</span>

@@ -47,7 +47,7 @@ test('the safety line names the other origins a run may reach, so a wider reach 
   const args = resolve('--allow-origin', 'https://api.example.test');
   assert.match(
     renderConfiguration(args, new Redactor(), false),
-    /safety\s+only GET, HEAD, OPTIONS pass; other allowed origins: https:\/\/api\.example\.test/,
+    /safety\s+only GET, HEAD, OPTIONS and QUERY pass; other allowed origins: https:\/\/api\.example\.test/,
   );
   assert.deepEqual((configurationDetails(args).safety as { allowOrigins: string[] }).allowOrigins, [
     'https://api.example.test',

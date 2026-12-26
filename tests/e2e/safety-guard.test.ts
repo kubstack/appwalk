@@ -102,7 +102,8 @@ test('a context-level guard allows non-destructive requests, and installing it t
 
 test('only the safe methods pass by default: every other method is blocked, whatever its name', () => {
   const options = { allowDestructive: false };
-  for (const method of ['GET', 'HEAD', 'OPTIONS', 'get', ' Head ']) {
+  // QUERY (RFC 10008) is safe by definition: a read that carries its criteria in the body.
+  for (const method of ['GET', 'HEAD', 'OPTIONS', 'QUERY', 'get', ' Head ', 'query']) {
     assert.equal(evaluateSafetyRequest(method, 'https://app.test/x', options).blocked, false, method);
   }
   for (const method of [

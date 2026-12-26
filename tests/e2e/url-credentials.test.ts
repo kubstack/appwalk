@@ -53,6 +53,6 @@ test('a target address with a username and password is refused and never printed
 test('the configuration panel does not print a secret typed into the scope', async () => {
   const { log } = await runExplore((url) => [url, '--scope', 'call it with Authorization: Bearer abc123secret']);
   assert.match(log, /Configuration/);
-  assert.match(log, /safety\s+only GET, HEAD, OPTIONS pass/);
+  assert.match(log, /safety\s+only GET, HEAD, OPTIONS and QUERY pass/);
   assert.doesNotMatch(log, /abc123secret/);
 });

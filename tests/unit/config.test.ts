@@ -293,14 +293,14 @@ test('the method list is gone: its config key and its flag are refused with what
     );
     assert.throws(
       () => applyConfig(parseArgs(['run', '--config', path])),
-      /safety\.blockMethods is no longer supported: only GET, HEAD and OPTIONS pass unless allowDestructive is true/,
+      /safety\.blockMethods is no longer supported: only GET, HEAD, OPTIONS and QUERY pass unless allowDestructive is true/,
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
   assertCliUsageError(
     ['run', 'https://example.test', '--block-methods', 'POST'],
-    /Option "--block-methods" is no longer supported: only GET, HEAD and OPTIONS pass unless --allow-destructive is set/,
+    /Option "--block-methods" is no longer supported: only GET, HEAD, OPTIONS and QUERY pass unless --allow-destructive is set/,
   );
 });
 

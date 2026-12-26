@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { DEFAULT_ACCOUNT, isValidAccountName } from './accounts.js';
+import { SAFE_METHODS_TEXT } from './safety/methods.js';
 import { normalizeOrigin } from './safety/origin-policy.js';
 import { webUrlProblem } from './url.js';
 
@@ -330,8 +331,7 @@ function validateConfig(value: unknown, path: string): AppwalkConfig {
   if (config.safety !== undefined) {
     const safety = validateObject(config.safety, 'safety', path);
     validateKnownKeys(safety, ['allowDestructive', 'config', 'allowOrigins'], `${path}.safety`, {
-      blockMethods:
-        'only GET, HEAD and OPTIONS pass unless allowDestructive is true; allow a single address with a URL allow rule instead.',
+      blockMethods: `only ${SAFE_METHODS_TEXT} pass unless allowDestructive is true; allow a single address with a URL allow rule instead.`,
     });
     if (safety.allowDestructive !== undefined && typeof safety.allowDestructive !== 'boolean') {
       throw new Error(`safety.allowDestructive must be a boolean in ${path}.`);

@@ -14,6 +14,7 @@ import { normalizeOrigin } from '../safety/origin-policy.js';
 import { DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
 import packageJson from '../../package.json' with { type: 'json' };
 import { findOption, usageText, type Command, type OptionSpec } from './options.js';
+import { SAFE_METHODS_TEXT } from '../safety/methods.js';
 
 const DEFAULT_OUTPUT_DIR = './appwalk-output';
 const DEFAULT_MAX_STEPS = 25;
@@ -136,7 +137,7 @@ export function parseArgs(argv: string[]): CliArgs {
     if (!option) {
       if (flag === '--block-methods') {
         return printUsage(
-          'Option "--block-methods" is no longer supported: only GET, HEAD and OPTIONS pass unless --allow-destructive is set; allow a single address with a URL allow rule instead.',
+          `Option "--block-methods" is no longer supported: only ${SAFE_METHODS_TEXT} pass unless --allow-destructive is set; allow a single address with a URL allow rule instead.`,
         );
       }
       return printUsage(`Unknown option "${flag}".`, command);

@@ -2,7 +2,7 @@ import { accountsOf, DEFAULT_ACCOUNT } from '../accounts.js';
 import { resolveAuthMethod, type AuthInputs } from '../auth-method.js';
 import { chip } from '../logging/logger.js';
 import { renderRows, type ArtifactRow } from '../report/terminal-summary.js';
-import { SAFE_METHOD_NAMES } from '../safety/methods.js';
+import { SAFE_METHODS_TEXT } from '../safety/methods.js';
 import type { Redactor } from '../security/redaction.js';
 import type { CliArgs } from './args.js';
 import { createPersonaRuns } from './orchestrate.js';
@@ -54,7 +54,7 @@ export function resolvedRuns(args: CliArgs): ResolvedRunLog[] {
 export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnabled: boolean): string {
   const runs = resolvedRuns(args);
   const shown = (text: string): string => redactor.text(oneLine(text));
-  const safety = args.allowDestructive ? 'destructive requests allowed' : `only ${SAFE_METHOD_NAMES.join(', ')} pass`;
+  const safety = args.allowDestructive ? 'destructive requests allowed' : `only ${SAFE_METHODS_TEXT} pass`;
 
   const rows: ArtifactRow[] = [
     { label: 'source', value: args.configPath ?? 'CLI arguments' },
