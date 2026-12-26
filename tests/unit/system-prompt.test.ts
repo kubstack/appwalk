@@ -26,3 +26,12 @@ test('the finding note is left out where a met check means something else', () =
 test('a record the flow itself created is not reached by its id', () => {
   assert.match(promptFor(), /a record the current flow itself just created .* gets a new id on every run/s);
 });
+
+test('a flow is told to build on what it created, not on state left by someone else', () => {
+  assert.match(promptFor(), /already holds something this flow did not put there/);
+  assert.match(promptFor('tara'), /already holds something this flow did not put there/);
+});
+
+test('a created record is reached at the end of its list, not at a position that shifts', () => {
+  assert.match(promptFor(), /`nth=0` or `nth=-1`/);
+});

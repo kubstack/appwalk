@@ -49,7 +49,7 @@ The baseline has limits. Playwright's storage state does not include `sessionSto
 
 Every run signs in as one account: a login or a stored session, named, with `default` for the configured `auth` and further names under `accounts`. `src/accounts.ts` defines the name and combines the sources, `resolveAuthMethod` decides how an account signs in, and each flow carries its account through the manifest (`runs[].account`) into code generation. The generated suite is laid out per account: one `.secrets.json` holding every login, a `.storage-state.<account>.json` for each account with a stored session, and the tests of such an account inside a `test.describe` that sets it. Nothing secret is written to `discovery.json`, so `generate` is given the accounts again.
 
-Replay does not ask the LLM what to do next. It reads the successful tool calls from evidence and executes that fixed sequence in a clean session. This is the key boundary between exploration and verification.
+Replay does not ask the LLM what to do next. It reads the successful tool calls from evidence and executes that fixed sequence in a clean session. This is the key boundary between exploration and verification. A clean session is a fresh browser, not a fresh application: what exploration and earlier runs changed on the server (an order placed, items left in a cart) is still there. The system prompt therefore asks every flow to depend only on what it created itself and to clear state it finds left over, and generated tests carry the same assumption.
 
 ## Evidence as the source for generation
 
