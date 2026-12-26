@@ -12,7 +12,7 @@ import { createProvider } from './provider-factory.js';
 import { appLogger } from './logger-state.js';
 import { Redactor } from '../security/redaction.js';
 import type { Logger } from '../logging/logger.js';
-import type { StepResult } from '../types.js';
+import type { ExpectationObservation, StepResult } from '../types.js';
 import type { ToolCall } from '../providers/provider.js';
 
 export async function proposeResponseVariants(
@@ -24,6 +24,7 @@ export async function proposeResponseVariants(
   maxVariants: number,
   finalSnapshot: string,
   replayTimeline: Array<{ url: string; snapshot: string }>,
+  flowChecks: readonly ExpectationObservation[],
   redactor: Redactor,
   logger: Logger = appLogger,
   signal?: AbortSignal,
@@ -41,7 +42,7 @@ export async function proposeResponseVariants(
     systemPrompt:
       'You are a conservative response-variant planner for browser test generation. Return only the JSON requested by the user. Never invent application behavior or fields.',
     tools: [],
-    initialInput: responseVariantPrompt(flowName, fixtures, maxVariants, finalSnapshot, replayTimeline),
+    initialInput: responseVariantPrompt(flowName, fixtures, maxVariants, finalSnapshot, replayTimeline, flowChecks),
     maxOutputTokens: RESPONSE_VARIANT_MAX_OUTPUT_TOKENS,
     signal,
   });

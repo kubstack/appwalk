@@ -126,6 +126,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         url: step.url,
         snapshot: step.snapshot,
       })),
+      expectedExpectations,
       redactor,
       flowLogger,
       signal,

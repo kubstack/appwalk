@@ -94,7 +94,7 @@ according to the environment's retention policy.
 
 A cancelled execution stops promptly: exploration, replay and response-scenario planning all end, the browsers are closed, and `report.json` and `report.html` are written with `summary.cancelled: true` and `stopReason: cancelled` on the runs that were cut short (`report.html` and the terminal summary say "cancelled"). What was already completed is reported; no tests are generated, because a flow that was not replay-verified cannot become one. A second signal quits at once, without a report. The `cancelled` value was added to `stopReason` and to `summary` without a schema version change, so a consumer that checks `stopReason` against a fixed list must accept it.
 
-The stamp at the top of `report.html` and the last line of the terminal summary are worded from the exit code, issues included, so they never say more than the process does; the issues themselves are listed in the report.
+The stamp at the top of `report.html` and the last line of the terminal summary are worded from the exit code, issues included, so they never say more than the process does; the issues themselves are listed in the report. For exit code `3` they name the causes that apply: inconclusive findings, nothing replay-confirmed, and what left coverage incomplete (an action budget that ran out, requests blocked by the safety policy, runtime errors).
 
 Exit code is a process/CI signal only. The report does not assign a status to the execution or to a persona. Review status on individual flows, alongside the summary counts and coverage warnings. A generated test suite can exist whatever the exit code is, `2` included when a later step failed after the suite was written; generation and application health are separate signals.
 

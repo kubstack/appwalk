@@ -106,7 +106,7 @@ test('a redirect past a block rule is summed, and shown in the terminal and in r
 
 test('report.html surfaces the inconclusive outcome and persona identity', () => {
   const html = renderHtmlReport(buildExecutionReport(reportInput()));
-  assert.match(html, /inconclusive — coverage incomplete or nothing replay-confirmed/);
+  assert.match(html, /inconclusive — coverage incomplete: /);
   assert.match(html, /<span class="case-name">noah<\/span>/);
   assert.match(html, /<span class="intent journey">journey<\/span>/);
   assert.match(html, /class="mono">explore<\/span>|class="chip muted">explore<\/span>/);
@@ -986,4 +986,21 @@ test('each expectation gets the outcome its checks established, in report.json a
   assert.match(html, /Order number shown <span class="chip critical">violated<\/span>/);
   assert.match(html, /Never checked <span class="chip muted">unchecked<\/span>/);
   assert.match(html, /expectation 2 violated<\/span> check 1/);
+});
+
+// "Inconclusive" has several causes; the outcome names the ones that apply instead of listing them all as maybes.
+test('an inconclusive outcome says what made it inconclusive', () => {
+  const run = reportInput().runs[0]!;
+  const label = (runs: (typeof run)[]) =>
+    renderExecutionSummary(buildExecutionReport(reportInput({ runs })), '/tmp/out');
+
+  const blocked = { ...run, exhausted: false, stopReason: 'completed' as const, runtimeErrors: [] };
+  assert.match(label([blocked]), /inconclusive — coverage incomplete: 2 requests blocked by the safety policy/);
+  assert.doesNotMatch(label([blocked]), /nothing replay-confirmed|action budget/);
+
+  const everything = { ...run, replayConfirmed: 0 };
+  assert.match(
+    label([everything]),
+    /inconclusive — nothing replay-confirmed; coverage incomplete: the action budget ran out in 1 run, 2 requests blocked by the safety policy, 1 runtime error/,
+  );
 });

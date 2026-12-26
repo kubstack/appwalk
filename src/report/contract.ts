@@ -14,6 +14,25 @@ export interface OutcomeDescription {
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
+/** The causes buildExecutionReport found for an inconclusive outcome, named one by one. */
+function inconclusiveCauses(report: ExecutionReport): string {
+  const { summary } = report;
+  const causes: string[] = [];
+  if (summary.inconclusiveFindings > 0) causes.push(`${plural(summary.inconclusiveFindings, 'finding')} inconclusive`);
+  if (summary.replayConfirmed === 0) causes.push('nothing replay-confirmed');
+  const exhaustedRuns = report.runs.filter((run) => run.exhausted).length;
+  const coverage = [
+    exhaustedRuns > 0 ? `the action budget ran out in ${plural(exhaustedRuns, 'run')}` : undefined,
+    summary.safetyBlockedRequests > 0
+      ? `${plural(summary.safetyBlockedRequests, 'request')} blocked by the safety policy`
+      : undefined,
+    summary.runtimeErrors > 0 ? plural(summary.runtimeErrors, 'runtime error') : undefined,
+  ].filter((cause) => cause !== undefined);
+  if (coverage.length > 0) causes.push(`coverage incomplete: ${coverage.join(', ')}`);
+  else if (summary.coverageIncomplete) causes.push('coverage incomplete');
+  return causes.length > 0 ? causes.join('; ') : 'see the issues in the report';
+}
+
 /** What an execution came to, in words, read from the exit code the report already carries so that report.html and the
  * terminal summary cannot say something other than the process exit code does. */
 export function describeOutcome(report: ExecutionReport): OutcomeDescription {
@@ -33,9 +52,8 @@ export function describeOutcome(report: ExecutionReport): OutcomeDescription {
             : 'failed — an error in the evidence or the generated tests, see the issues',
       };
     default: {
-      if (summary.evidenceWarnings === 0) {
-        return { tone: 'warning', label: 'inconclusive — coverage incomplete or nothing replay-confirmed' };
-      }
+      if (summary.evidenceWarnings === 0)
+        return { tone: 'warning', label: `inconclusive — ${inconclusiveCauses(report)}` };
       const found = summary.confirmedFindings > 0 ? `; ${plural(summary.confirmedFindings, 'finding')} confirmed` : '';
       return {
         tone: 'warning',

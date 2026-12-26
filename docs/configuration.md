@@ -122,7 +122,7 @@ flowchart TD
     E -->|No| G[Skipped scenario with reason in report]
 ```
 
-The planner does not invent response bodies, add fields, or use authentication responses. Repeated responses from the same method and URL are tracked by occurrence so the correct response in a sequence can be patched.
+The planner does not invent response bodies, add fields, or use authentication responses. Repeated responses from the same method and URL are tracked by occurrence so the correct response in a sequence can be patched. A scenario replays the whole flow, its own checks included, so the planner is shown those checks and leaves the values they read unchanged.
 
 ## Environment variables
 
