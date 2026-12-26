@@ -98,7 +98,7 @@ npx @kubstack/appwalk run https://your-app.example \
 
 For SSO, MFA, CAPTCHA, or another already-authenticated session, use `--storage-state` instead.
 
-State-changing requests (`POST`, `PUT`, `PATCH`, and `DELETE`) are blocked by default. Use a staging or disposable environment, and add `--allow-destructive` only when those side effects are intentional.
+Every request that may change state is blocked by default: only `GET`, `HEAD`, `OPTIONS` and `QUERY` pass. Use a staging or disposable environment, and add `--allow-destructive` only when those side effects are intentional.
 
 ## Learn more
 
