@@ -521,6 +521,18 @@ test('rejection still counts a new invalid field next to a success-looking alert
   );
 });
 
+test('rejection is withdrawn when the agent itself confirmed that the input was accepted', () => {
+  // A field can keep its invalid marker from an earlier attempt while the next submit goes through; the agent's own
+  // passing check of the success message says which of the two the flow ended on.
+  const acceptedAfterEarlierError = context({
+    flowStartSnapshot: '- textbox "Name"\n- textbox "Postal code"',
+    finalSnapshot:
+      '- textbox "Name": <b>x</b>\n- textbox "Postal code" [invalid]: "11000"\n- status: Profile saved for <b>x</b>.',
+    expectations: [met('containsText', 'text="Profile saved for <b>x</b>."', '<b>x</b>')],
+  });
+  assert.equal(verifyFlow('rejection', acceptedAfterEarlierError), false);
+});
+
 const met = (
   assertion: ExpectationObservation['assertion'],
   locator: string,
@@ -706,4 +718,12 @@ test('completion sees a new confirmation even when the flow started on a page th
 test('a download that produced a file with content completes a flow; none does not', () => {
   assert.equal(verifyFlow('completion', context({ completedDownloads: 1 })), true);
   assert.equal(verifyFlow('completion', context({ completedDownloads: 0 })), false);
+});
+
+test('a duplicate created by clicks alone is still an attempt of the duplicator persona', async () => {
+  const { PERSONAS } = await import('../../src/agent/personas.js');
+  const step = (name: string) => ({ toolCall: { name } });
+  // Add to cart, open the cart, place the order: many applications create a record without any typed input.
+  assert.equal(performedCoreAction(PERSONAS.dana!.coreActionTypes, [step('click'), step('click')]), true);
+  assert.equal(performedCoreAction(PERSONAS.dana!.coreActionTypes, [step('navigate'), step('scroll')]), false);
 });

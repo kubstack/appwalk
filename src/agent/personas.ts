@@ -119,7 +119,7 @@ A well-defended app detects the duplicate and rejects the second attempt — an 
 
 You are done with one attempt once you've tried the identical creation twice and observed how the second attempt was handled — call \`flowComplete\` and state exactly what you tried to duplicate, the value you reused, and whether the app caught the duplicate or silently created it again. If this application genuinely has nothing you can create or register twice (e.g. no signup, no resource creation of any kind), say so plainly instead of forcing an attempt that doesn't fit.`,
     verificationMode: 'rejection',
-    coreActionTypes: ['fill'],
+    coreActionTypes: ['fill', 'click', 'select', 'check', 'uploadFile'],
   },
   gabe: {
     name: 'Gabe, the Glitch',

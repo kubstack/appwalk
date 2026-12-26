@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPersonaRuns, redactorForArgs, summarizeSafety } from '../../src/cli/orchestrate.js';
+import {
+  createPersonaRuns,
+  redactorForArgs,
+  signedInAccountOf,
+  summarizeSafety,
+  waitingForSharedAccounts,
+} from '../../src/cli/orchestrate.js';
 import type { CliArgs } from '../../src/cli/args.js';
 
 function baseArgs(overrides: Partial<CliArgs> = {}): CliArgs {
@@ -113,4 +119,24 @@ test('requests a redirect carried past a rule are counted apart from the ones th
     ['exploration https://example.test/danger/logout', 'replay https://example.test/danger/logout'],
     'a repeated request is one sample',
   );
+});
+
+test('runs that sign in as the same account share it; runs without a sign-in share nothing', () => {
+  const runs = createPersonaRuns(
+    baseArgs({
+      email: 'global@example.test',
+      password: 'global-secret',
+      accounts: { bob: { storageState: './bob-state.json' } },
+      runs: [{ name: 'A' }, { name: 'B', account: 'bob' }, { name: 'C' }],
+    }),
+  );
+  assert.deepEqual(runs.map(signedInAccountOf), ['default', 'bob', 'default']);
+  assert.match(
+    waitingForSharedAccounts(runs) ?? '',
+    /"A" and "C" sign in as account "default", so they run one after the other/,
+  );
+
+  const anonymous = createPersonaRuns(baseArgs({ runs: [{ name: 'A' }, { name: 'B' }] }));
+  assert.deepEqual(anonymous.map(signedInAccountOf), [undefined, undefined]);
+  assert.equal(waitingForSharedAccounts(anonymous), undefined);
 });

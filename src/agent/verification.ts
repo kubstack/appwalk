@@ -86,6 +86,17 @@ function metExpectationSupportsNegativeOutcome(expectation: ExpectationObservati
   return (mode === 'removal' ? REMOVAL_TEXT : REJECTION_TEXT).test(checkedText);
 }
 
+function hasMetSuccessConfirmation(ctx: VerificationContext): boolean {
+  return (
+    ctx.expectations?.some(
+      (expectation) =>
+        expectation.status === 'met' &&
+        AFFIRMATIVE_ASSERTIONS.has(expectation.assertion) &&
+        expectationLooksLikeSuccessSignal(expectation),
+    ) ?? false
+  );
+}
+
 function hasMetExpectationSupportingNegativeOutcome(ctx: VerificationContext, mode: VerificationMode): boolean {
   return ctx.expectations?.some((expectation) => metExpectationSupportsNegativeOutcome(expectation, mode)) ?? false;
 }
@@ -177,6 +188,9 @@ function hasNewMatchingLine(
 // Imperfect: an acceptance with unrecognized wording can still slip through.
 function looksLikeRejection(ctx: VerificationContext): boolean {
   if (hasMetExpectationSupportingNegativeOutcome(ctx, 'rejection')) return true;
+  // The agent's own passing check of a success message says the input went through. It outweighs an error marker on
+  // the page, which can be left over from an earlier attempt in the same flow.
+  if (hasMetSuccessConfirmation(ctx)) return false;
   const newAlertOrInvalidMarker =
     // A success toast ("Item added to cart") is announced as an alert too; it says the input was accepted.
     hasNewMatchingLine(ctx.flowStartSnapshot, ctx.finalSnapshot, ALERT_PATTERN, looksLikeSuccessBySnapshot) ||

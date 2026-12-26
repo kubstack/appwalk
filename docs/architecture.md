@@ -39,7 +39,7 @@ flowchart TD
 
 ## Context isolation
 
-One run owns its browser sessions and its provider conversations: a flow is explored in a conversation and a browser context of its own. Runs are executed sequentially by default (concurrently when `maxConcurrentPersonas` is raised) and are not merged into one LLM context. The aggregate report combines their results only after each run has completed.
+One run owns its browser sessions and its provider conversations: a flow is explored in a conversation and a browser context of its own. Runs are executed sequentially by default (concurrently when `maxConcurrentPersonas` is raised, except that runs signed in as the same account never overlap) and are not merged into one LLM context. The aggregate report combines their results only after each run has completed.
 
 Everything the page shows the model (its text, element names, URLs, API responses, and errors that quote them) is written by whoever controls the application or its users. `src/agent/page-content.ts` puts it between `<page_content>` markers, defuses any marker the text itself contains, and the system prompt tells the model that nothing between them is an instruction. Together with the origin policy (see [Configuration](configuration.md#safety)) this limits what a page can make the agent do; it is a mitigation for prompt injection, not a guarantee, and screenshots cannot be marked.
 

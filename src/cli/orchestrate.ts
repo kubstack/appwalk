@@ -640,6 +640,31 @@ export function createPersonaRuns(args: CliArgs): Array<{ id: string; name: stri
   });
 }
 
+type PersonaRun = ReturnType<typeof createPersonaRuns>[number];
+
+/** The account a run signs in as, or nothing for a run that signs in as nobody. Runs signed in as one account share
+ * whatever the application keeps for it (a cart, drafts, settings, its sessions), so one run's actions would change
+ * what another run sees and replays. */
+export function signedInAccountOf(run: PersonaRun): string | undefined {
+  return run.args.email || run.args.storageStatePath ? run.args.accountName : undefined;
+}
+
+/** Names the runs that wait for each other because they share an account, for the log of a concurrent execution. */
+export function waitingForSharedAccounts(runs: readonly PersonaRun[]): string | undefined {
+  const byAccount = new Map<string, string[]>();
+  for (const run of runs) {
+    const account = signedInAccountOf(run);
+    if (account !== undefined) byAccount.set(account, [...(byAccount.get(account) ?? []), run.name]);
+  }
+  const lines = [...byAccount]
+    .filter(([, names]) => names.length > 1)
+    .map(([account, names]) => {
+      const quoted = names.map((name) => `"${name}"`);
+      return `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)} sign in as account "${account}", so they run one after the other`;
+    });
+  return lines.length ? lines.join('; ') : undefined;
+}
+
 /** `redactor` is the one the rest of the execution (its log) uses too, so what a run learns, such as a session, is
  * known everywhere at once. */
 export async function exploreRuns(
@@ -661,71 +686,80 @@ export async function exploreRuns(
     // to reach every persona's spinner-using task() calls without threading a logger through.
     setAppLogger(appLogger.withPlainTasks());
   }
-  const runs = await runWithConcurrencyLimit(configuredRuns, concurrency, async (configuredRun, runIndex) => {
-    const personaLabel = configuredRun.args.personaName ?? configuredRun.name;
-    const batchRunLogger = appLogger.child({ persona: personaLabel });
-    // A run that produced nothing, because it failed or was cancelled before it could.
-    const emptyRun = (outcome: { error: string } | { cancelled: true }): ExplorationRun => ({
-      runId: configuredRun.id,
-      runName: configuredRun.name,
-      args: configuredRun.args,
-      evidencePath,
-      allEntries: [],
-      confirmedFlows: [],
-      replayConfirmedIds: [],
-      findings: [],
-      responseVariantAudits: [],
-      safety: emptySafety(),
-      runtimeErrors: [],
-      replayFailures: {},
-      ...outcome,
-    });
-    if (signal?.aborted) {
-      // Runs waiting for a free slot when the cancellation arrives are not started.
-      batchRunLogger.warn('Cancelled before this run started');
-      return emptyRun({ cancelled: true });
-    }
-    appLogger.phase(`Persona ${runIndex + 1}/${configuredRuns.length}: ${personaLabel}`);
-    try {
-      const run = await exploreAndVerify(
-        configuredRun.args,
-        redactor,
-        evidenceLog,
-        configuredRun.id,
-        configuredRun.name,
-        signal,
-      );
-      batchRunLogger.phase(
-        `Summary: ${run.replayConfirmedIds.length} of ${run.discovery?.flows.length ?? 0} discovered flow(s) replay-confirmed`,
-        {
-          runId: configuredRun.id,
-          flowsFound: run.discovery?.flows.length ?? 0,
-          replayConfirmed: run.replayConfirmedIds.length,
-          findings: run.findings.length,
-        },
-      );
-      if (runOutcome(run).stopReason !== 'completed') {
-        const reason =
-          runOutcome(run).stopReason === 'budget_exhausted'
-            ? 'the action budget was exhausted'
-            : runOutcome(run).stopReason === 'no_progress'
-              ? 'exploration stopped after repeated no-progress attempts'
-              : runOutcome(run).stopReason === 'error'
-                ? 'exploration stopped because of an error'
-                : runOutcome(run).stopReason === 'cancelled'
-                  ? 'the execution was cancelled'
-                  : 'exploration ended before the next flow was completed';
-        batchRunLogger.warn(`Coverage incomplete: ${reason}`);
+  if (concurrency > 1) {
+    const waiting = waitingForSharedAccounts(configuredRuns);
+    if (waiting) appLogger.info(`${waiting}: they would share what the application keeps for the account.`);
+  }
+  const runs = await runWithConcurrencyLimit(
+    configuredRuns,
+    concurrency,
+    async (configuredRun, runIndex) => {
+      const personaLabel = configuredRun.args.personaName ?? configuredRun.name;
+      const batchRunLogger = appLogger.child({ persona: personaLabel });
+      // A run that produced nothing, because it failed or was cancelled before it could.
+      const emptyRun = (outcome: { error: string } | { cancelled: true }): ExplorationRun => ({
+        runId: configuredRun.id,
+        runName: configuredRun.name,
+        args: configuredRun.args,
+        evidencePath,
+        allEntries: [],
+        confirmedFlows: [],
+        replayConfirmedIds: [],
+        findings: [],
+        responseVariantAudits: [],
+        safety: emptySafety(),
+        runtimeErrors: [],
+        replayFailures: {},
+        ...outcome,
+      });
+      if (signal?.aborted) {
+        // Runs waiting for a free slot when the cancellation arrives are not started.
+        batchRunLogger.warn('Cancelled before this run started');
+        return emptyRun({ cancelled: true });
       }
-      return run;
-    } catch (error) {
-      // Whatever the cancellation interrupted (browser launch, login, a provider call) is not this run's failure.
-      if (signal?.aborted) return emptyRun({ cancelled: true });
-      const message = error instanceof Error ? error.message : String(error);
-      batchRunLogger.error(`Persona failed: ${message}`);
-      return emptyRun({ error: redactor.text(message) });
-    }
-  });
+      appLogger.phase(`Persona ${runIndex + 1}/${configuredRuns.length}: ${personaLabel}`);
+      try {
+        const run = await exploreAndVerify(
+          configuredRun.args,
+          redactor,
+          evidenceLog,
+          configuredRun.id,
+          configuredRun.name,
+          signal,
+        );
+        batchRunLogger.phase(
+          `Summary: ${run.replayConfirmedIds.length} of ${run.discovery?.flows.length ?? 0} discovered flow(s) replay-confirmed`,
+          {
+            runId: configuredRun.id,
+            flowsFound: run.discovery?.flows.length ?? 0,
+            replayConfirmed: run.replayConfirmedIds.length,
+            findings: run.findings.length,
+          },
+        );
+        if (runOutcome(run).stopReason !== 'completed') {
+          const reason =
+            runOutcome(run).stopReason === 'budget_exhausted'
+              ? 'the action budget was exhausted'
+              : runOutcome(run).stopReason === 'no_progress'
+                ? 'exploration stopped after repeated no-progress attempts'
+                : runOutcome(run).stopReason === 'error'
+                  ? 'exploration stopped because of an error'
+                  : runOutcome(run).stopReason === 'cancelled'
+                    ? 'the execution was cancelled'
+                    : 'exploration ended before the next flow was completed';
+          batchRunLogger.warn(`Coverage incomplete: ${reason}`);
+        }
+        return run;
+      } catch (error) {
+        // Whatever the cancellation interrupted (browser launch, login, a provider call) is not this run's failure.
+        if (signal?.aborted) return emptyRun({ cancelled: true });
+        const message = error instanceof Error ? error.message : String(error);
+        batchRunLogger.error(`Persona failed: ${message}`);
+        return emptyRun({ error: redactor.text(message) });
+      }
+    },
+    signedInAccountOf,
+  );
 
   const evidence = readEvidenceLog(evidencePath);
   if (evidence.issues.length > 0) {

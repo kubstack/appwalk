@@ -146,16 +146,11 @@ Running personas concurrently does not raise the account's real provider rate li
 
 ### Shared login credentials
 
-If multiple `runs` entries use the same `auth.email`/`auth.password`, running them concurrently means several personas log in as the same account at once. The first flow of a run is replayed after a real login (`login()` submits a login request), unless a stored session is used instead; the flows after it start from the session that login created. Many applications treat a new login as invalidating that account's other active sessions, so one persona's login can silently kick out another persona's session mid-flow, surfacing as replay failures with an authentication-shaped cause (landed back on a login page, or a 401/403) even though nothing is actually broken. This is a property of the target application's session model, not something Appwalk can detect generically.
+Runs that sign in as the same account (the same `accounts` entry, or the default `auth`) never run at the same time, whatever `maxConcurrentPersonas` says. They would share everything the application keeps for that account (a cart, drafts, settings, its sessions, where a new login often ends the account's other sessions), so one run's actions would change what another explores and replays. They run one after the other while runs with other accounts, or without a sign-in, fill the free slots, and the log names the runs that wait.
 
-Two ways around it. Declare the accounts once under `accounts` and name one in each affected run with `account` (see [Fields](#fields)); a run signs in as that whole account, it doesn't merge with the default one:
-
-- Give each concurrent persona its own login account, if the target application has more than one: one `accounts` entry with its own `email`/`password` per account.
-- Use an account with a `storageState` instead (see [Getting started](getting-started.md) for how to capture one). A preloaded storage state never sends a login request at all (`navigateOrLogin` just does `page.goto()` with the cookies already in place), so there is no new-login event to invalidate anyone's session.
+To run personas side by side, declare the accounts once under `accounts` and name one in each run with `account` (see [Fields](#fields)); a run signs in as that whole account, it doesn't merge with the default one. Each account can be a login (`email`/`password`) or a `storageState` (see [Getting started](getting-started.md) for how to capture one).
 
 The generated tests sign in as the account their flow was explored under. See [Reports and artifacts](reports.md#which-file-to-open) for how a suite with several accounts is laid out, and [Commands](commands.md#generate) for how `generate` is given the accounts again.
-
-If you see replay failures clustering around login pages only when `maxConcurrentPersonas` is above 1, this is the first thing to check.
 
 ## Safety
 
