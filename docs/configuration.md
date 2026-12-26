@@ -114,7 +114,7 @@ The process is conservative:
 
 ```mermaid
 flowchart TD
-    A[Verified base flow] --> B[Capture eligible same-origin JSON]
+    A[Verified base flow] --> B[Capture eligible JSON of the application's origins]
     B --> C[LLM proposes patches to existing fields]
     C --> D[Replay each patched response]
     D --> E{Expectation observed and UI changed?}
@@ -122,7 +122,7 @@ flowchart TD
     E -->|No| G[Skipped scenario with reason in report]
 ```
 
-The planner does not invent response bodies, add fields, or use authentication responses. Repeated responses from the same method and URL are tracked by occurrence so the correct response in a sequence can be patched. A scenario replays the whole flow, its own checks included, so the planner is shown those checks and leaves the values they read unchanged.
+JSON is captured from the application's origin and the ones in `safety.allowOrigins`, so an API on a sibling origin can be varied once it is allowed; JSON from any other site is not. The planner does not invent response bodies, add fields, or use authentication responses. Repeated responses from the same method and URL are tracked by occurrence so the correct response in a sequence can be patched. A scenario replays the whole flow, its own checks included, so the planner is shown those checks and leaves the values they read unchanged.
 
 ## Environment variables
 

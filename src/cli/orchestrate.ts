@@ -484,7 +484,12 @@ async function exploreAndVerify(
               title: flow.title,
               entries: flowEntries,
               startUrl: codegenStartUrl(index, flow.startUrl),
-              responseFixtures: extractResponseFixtures(flowEntries, args.url, args.responseFixtureMaxBytes, redactor),
+              responseFixtures: extractResponseFixtures(
+                flowEntries,
+                guardOptions.originPolicy.allowed,
+                args.responseFixtureMaxBytes,
+                redactor,
+              ),
               origin: 'discovered',
               sourceFlowIndex: index,
               fixtureBaseId: fixtureBaseId(runId, index),

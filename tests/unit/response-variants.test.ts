@@ -9,12 +9,14 @@ import {
 import { validateResponseVariant } from '../../src/artifacts/manifest-validation.js';
 import type { ArtifactValidationIssue } from '../../src/artifacts/validation-primitives.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
+import { createOriginPolicy } from '../../src/safety/origin-policy.js';
 
 const parseResponseVariants = (...args: Parameters<typeof parseResponseVariantsDetailed>) =>
   parseResponseVariantsDetailed(...args).variants;
 
 const applicationUrl = 'https://example.test';
 const apiUrl = `${applicationUrl}/api/orders/42`;
+const applicationOrigins = createOriginPolicy(applicationUrl).allowed;
 
 function evidence(): EvidenceEntry[] {
   return [
@@ -32,7 +34,7 @@ function evidence(): EvidenceEntry[] {
 }
 
 test('keeps repeated responses and assigns occurrences', () => {
-  const fixtures = extractResponseFixtures(evidence(), applicationUrl);
+  const fixtures = extractResponseFixtures(evidence(), applicationOrigins);
   assert.equal(fixtures.length, 2);
   assert.deepEqual(
     fixtures.map((fixture) => fixture.occurrence),
@@ -42,7 +44,7 @@ test('keeps repeated responses and assigns occurrences', () => {
 });
 
 test('applies a variant to the selected response occurrence', () => {
-  const fixtures = extractResponseFixtures(evidence(), applicationUrl);
+  const fixtures = extractResponseFixtures(evidence(), applicationOrigins);
   const variants = parseResponseVariants(
     JSON.stringify([
       {
@@ -64,7 +66,7 @@ test('applies a variant to the selected response occurrence', () => {
 });
 
 test('does not silently choose an ambiguous response', () => {
-  const fixtures = extractResponseFixtures(evidence(), applicationUrl);
+  const fixtures = extractResponseFixtures(evidence(), applicationOrigins);
   const variants = parseResponseVariants(
     JSON.stringify([
       {
@@ -80,7 +82,7 @@ test('does not silently choose an ambiguous response', () => {
 });
 
 test('explains when the planner returns no proposals', () => {
-  const fixtures = extractResponseFixtures(evidence(), applicationUrl);
+  const fixtures = extractResponseFixtures(evidence(), applicationOrigins);
   const result = parseResponseVariantsDetailed(
     JSON.stringify({
       variants: [],
@@ -100,7 +102,7 @@ test('explains when the planner returns no proposals', () => {
 });
 
 test('explains proposals rejected by validation', () => {
-  const fixtures = extractResponseFixtures(evidence(), applicationUrl);
+  const fixtures = extractResponseFixtures(evidence(), applicationOrigins);
   const result = parseResponseVariantsDetailed(
     JSON.stringify([
       {
@@ -154,7 +156,7 @@ test('a patch only reaches data the response itself holds', () => {
 });
 
 test('a variant with any unusable patch is rejected whole, and the reason names the patch', () => {
-  const fixtures = extractResponseFixtures(evidence(), applicationUrl);
+  const fixtures = extractResponseFixtures(evidence(), applicationOrigins);
   const proposal = (patches: unknown[]) => ({
     name: 'Mixed',
     sourceMethod: 'GET',
@@ -199,7 +201,7 @@ test('occurrences count every response for a request, so a response left out lea
   ];
   const fixtures = extractResponseFixtures(
     [{ index: 0, flowIndex: 0, timestamp: new Date(0).toISOString(), network, console: [] }],
-    applicationUrl,
+    applicationOrigins,
     100,
   );
   assert.deepEqual(
@@ -235,7 +237,7 @@ test('selectFixture serves the n-th request its own occurrence, repeats the last
 // A variant that is stored is read back by the manifest validator. A planner that fills an optional field with an
 // empty string must not leave a manifest that `generate` then refuses to read.
 test('a variant from a sloppy planner answer is rejected or satisfies the manifest contract', () => {
-  const fixtures = extractResponseFixtures(evidence(), applicationUrl);
+  const fixtures = extractResponseFixtures(evidence(), applicationOrigins);
   const base = {
     name: 'Cancelled',
     sourceUrl: apiUrl,
@@ -279,7 +281,7 @@ test('a variant from a sloppy planner answer is rejected or satisfies the manife
 });
 
 test('a blank reason is dropped and a reason keeps its surrounding text trimmed', () => {
-  const fixtures = extractResponseFixtures(evidence(), applicationUrl);
+  const fixtures = extractResponseFixtures(evidence(), applicationOrigins);
   const expectation = { assertion: 'containsText', locator: 'text=Cancelled', value: ' Cancelled ' };
   const base = {
     name: 'Cancelled',
@@ -293,4 +295,26 @@ test('a blank reason is dropped and a reason keeps its surrounding text trimmed'
   ).variants;
   assert.equal(variant?.reason, 'because');
   assert.equal(variant?.expectation.value, ' Cancelled ', 'an expected value is kept exactly as the planner gave it');
+});
+
+// An application whose API runs on a sibling origin names it in allowOrigins; its JSON is the application's own and
+// can be varied. JSON from any other origin (analytics, a CDN, a widget) is not.
+test('captures JSON from the origins the run allows, not from another site', () => {
+  const entries: EvidenceEntry[] = [
+    {
+      index: 0,
+      flowIndex: 0,
+      timestamp: new Date(0).toISOString(),
+      network: [
+        { method: 'GET', url: 'https://api.example.test/products', status: 200, body: { items: ['Hammer'] } },
+        { method: 'GET', url: 'https://widgets.other.test/config', status: 200, body: { theme: 'dark' } },
+      ],
+      console: [],
+    },
+  ];
+  const origins = createOriginPolicy(applicationUrl, ['https://api.example.test']).allowed;
+  assert.deepEqual(
+    extractResponseFixtures(entries, origins).map((fixture) => fixture.url),
+    ['https://api.example.test/products'],
+  );
 });

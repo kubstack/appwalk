@@ -3,9 +3,9 @@ import { defaultRedactor, type Redactor } from '../security/redaction.js';
 import { canonicalFixtureUrl } from './fixture-url.js';
 import { jsonClone, type ResponseFixture } from './types.js';
 
-function sameOrigin(url: string, applicationUrl: string): boolean {
+function fromOrigins(url: string, origins: ReadonlySet<string>): boolean {
   try {
-    return new URL(url).origin === new URL(applicationUrl).origin;
+    return origins.has(new URL(url).origin);
   } catch {
     return false;
   }
@@ -20,10 +20,13 @@ function isAuthenticationEndpoint(url: string): boolean {
   }
 }
 
-/** Extracts bounded, replayable JSON responses observed during a flow. */
+/**
+ * Extracts bounded, replayable JSON responses observed during a flow. Only the application's responses are taken: those
+ * from `origins`, the application's own and the ones the run allows (a sibling API), never another site's.
+ */
 export function extractResponseFixtures(
   entries: EvidenceEntry[],
-  applicationUrl: string,
+  origins: ReadonlySet<string>,
   maxFixtureBytes?: number,
   redactor: Redactor = defaultRedactor,
 ): ResponseFixture[] {
@@ -37,7 +40,7 @@ export function extractResponseFixtures(
       const occurrence = (occurrences.get(countKey) ?? 0) + 1;
       occurrences.set(countKey, occurrence);
       if (response.status === undefined || response.status < 200 || response.status >= 400) continue;
-      if (response.body === undefined || !sameOrigin(response.url, applicationUrl)) continue;
+      if (response.body === undefined || !fromOrigins(response.url, origins)) continue;
       // Authentication responses can contain bearer tokens or session material. They are
       // never needed to replay an already authenticated flow and must not enter generated code.
       if (isAuthenticationEndpoint(response.url) || redactor.hasSensitiveData(response.body)) continue;
