@@ -6,6 +6,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.4.0](https://github.com/kubstack/appwalk/compare/v0.3.1...v0.4.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* resolve paths in a config file against that file ([#57](https://github.com/kubstack/appwalk/issues/57))
+* reject unknown options and URLs with credentials ([#57](https://github.com/kubstack/appwalk/issues/57))
+* named accounts for runs ([#57](https://github.com/kubstack/appwalk/issues/57))
+* treat a failed or empty download as a failed action ([#57](https://github.com/kubstack/appwalk/issues/57))
+* A download that fails, stalls or produces an empty file is a failed action.
+
+### Features
+
+* add `--help`, `--version`, `--name=value` and `--quiet`, and accept the URL anywhere on the command line ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* add `--uploads-dir` / `uploads.dir`; uploaded files are copied next to the generated suite ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* apply URL rules to WebSocket connections, and report a redirect that carried a request past a block rule ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* capture JSON from allowed sibling origins for response scenarios ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* end a run cancelled with Ctrl+C or SIGTERM with a partial report (exit 130 / 143) ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* generate label, placeholder, alt-text and title locators, and use each run's device preset in generated tests ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* limit `navigate` and `apiRequest` to the application's origins, extended with `--allow-origin` / `safety.allowOrigins`, in exploration and in generated tests ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* named accounts for runs ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* only GET, HEAD, OPTIONS and QUERY pass the safety guard by default ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* reject unknown options and URLs with credentials ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* resolve paths in a config file against that file ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* show replay failures, findings and stop reasons in the HTML report, worded the same as the terminal summary ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* start every flow from one baseline taken right after login, in exploration, replay and generated tests ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* store login values as credential references; replay runs the real steps and generated tests call `credentials()` ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* tell the agent after every action how much of its step budget is left ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* treat a failed or empty download as a failed action ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+
+
+### Bug Fixes
+
+* compare a URL rule with the address both without and with its query ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* count a blocked write to another site (analytics, an error tracker) neither against a run nor against its replay; what a URL rule blocks always counts ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* count a failed request once, with its address ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* mark page content so the model never treats it as instructions ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* match response-scenario fixtures by canonical URL and occurrence order ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* offer each control a locator that finds it alone, named by the text it shows ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* one retry policy for every provider (429 and 529, retry-after and reset headers, real timeouts); OpenAI and Grok answer every tool call; Ollama can be cancelled and times out ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* redact encoded secrets, JSON Web Tokens, more sensitive query names and the secret values of a stored session, and strip terminal control characters ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* report a check Playwright cannot make on an element as unknown with the reason, and remember an element a check waited for as seen ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* say when a navigated address starts a file download ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+* skip a generated test whose steps used a redacted value, also inside an address ([#57](https://github.com/kubstack/appwalk/issues/57)) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac))
+
 ## [0.3.1](https://github.com/kubstack/appwalk/compare/v0.3.0...v0.3.1) (2026-11-27)
 
 
