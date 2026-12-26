@@ -15,10 +15,15 @@ function fakePage(evaluateResults: Array<(() => unknown) | Error>): { page: Page
   let call = 0;
   const page = {
     locator: () => ({ ariaSnapshot: async () => '- generic' }),
-    evaluate: async () => {
+    evaluateHandle: async () => {
       const result = evaluateResults[call++]!;
       if (result instanceof Error) throw result;
-      return result();
+      const dom = { observation: result(), nodes: [] };
+      return {
+        evaluate: async (read: (value: typeof dom) => unknown) => read(dom),
+        getProperty: async () => ({}),
+        dispose: async () => undefined,
+      };
     },
     waitForLoadState: async () => {
       state.waitForLoadStateCalls.push(1);

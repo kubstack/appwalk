@@ -71,7 +71,7 @@ The loop executes one tool call at a time. Provider adapters normalize the respo
 
 ## Page observation
 
-Each browser result contains an accessibility tree from Playwright's `ariaSnapshot()` plus a bounded DOM-lite inventory of visible interactive elements and embedded frames. The accessibility tree is the primary semantic signal. The inventory supplies stable locator hints for applications that use non-semantic elements such as clickable `div`s; it deliberately excludes the full HTML document to keep provider context useful and bounded.
+Each browser result contains an accessibility tree from Playwright's `ariaSnapshot()` plus a bounded DOM-lite inventory of visible interactive elements and embedded frames. The accessibility tree is the primary semantic signal. The inventory supplies stable locator hints for applications that use non-semantic elements such as clickable `div`s, each one checked with Playwright to find its own element alone (a name several controls share falls back to the role, a class, and last to the element's position); it deliberately excludes the full HTML document to keep provider context useful and bounded.
 
 Locator selection follows this order: `data-testid`, stable `id` or app-owned attribute, role and accessible name, stable visible text, then a CSS structure selector. Screenshots remain an optional visual supplement rather than the primary page representation.
 

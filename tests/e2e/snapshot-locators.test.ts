@@ -110,3 +110,37 @@ test('a control is named by the text it shows, not by a stylesheet or script ins
     await browser.close();
   }
 });
+
+// A name is often not unique: a link and a button both called "Search", an "Add" button on every card. A locator the
+// agent is offered must still find its own control alone, or the step fails on a strict-mode violation.
+test('a text or role locator several controls share is narrowed until it finds its own control alone', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <nav><span role="link" tabindex="0">Search</span></nav>
+      <main>
+        <button value="search">Search</button>
+        <button value="first">Add</button>
+        <button value="second">Add</button>
+      </main>
+    `);
+    const interactive = (await captureSnapshot(page)).split('Interactive elements:')[1]!.split('\n');
+    const buttons = interactive.filter((line) => line.startsWith('- button'));
+    const values: Array<string | null> = [];
+    for (const line of buttons) {
+      const locator = /\| locator: (.+?)(?: \||$)/.exec(line)?.[1];
+      assert.ok(locator, line);
+      assert.equal(await page.locator(locator!).count(), 1, `${line}: should match one element`);
+      values.push(await page.locator(locator!).getAttribute('value'));
+    }
+    assert.deepEqual(values, ['search', 'first', 'second']);
+    assert.match(
+      buttons[0]!,
+      /locator: role=button\[name="Search"\]/,
+      'a unique role locator is preferred to a position',
+    );
+  } finally {
+    await browser.close();
+  }
+});

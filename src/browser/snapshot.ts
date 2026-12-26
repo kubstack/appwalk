@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { JSHandle, Page } from 'playwright';
 import type { StepResult } from '../types.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 
@@ -7,6 +7,9 @@ interface InteractiveElementObservation {
   role?: string;
   name?: string;
   locator?: string;
+  /** The ways to name a control that are not unique by construction, best first; resolved to `locator` once
+   * Playwright has counted them. */
+  locatorCandidates?: string[];
   state: string[];
   placeholder?: string;
   href?: string;
@@ -79,9 +82,9 @@ async function capturePageObservation(page: Page): Promise<PageObservation> {
 }
 
 async function capturePageObservationOnce(page: Page): Promise<PageObservation> {
-  const [accessibilityTree, domObservation] = await Promise.all([
+  const [accessibilityTree, domHandle] = await Promise.all([
     page.locator('body').ariaSnapshot(),
-    page.evaluate(() => {
+    page.evaluateHandle(() => {
       const selector = [
         'a',
         'button',
@@ -98,6 +101,7 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
       const NATURALLY_INTERACTIVE = new Set(['a', 'button', 'input', 'select', 'textarea', 'summary']);
       const elements = Array.from(document.querySelectorAll(selector));
       const interactiveElements: InteractiveElementObservation[] = [];
+      const interactiveNodes: HTMLElement[] = [];
       for (const element of elements) {
         const htmlElement = element as HTMLElement;
         const rect = htmlElement.getBoundingClientRect();
@@ -163,13 +167,15 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
             ? `a[href=${JSON.stringify(rawHref)}]`
             : undefined,
         ].find((candidate) => candidate !== undefined && matchesOnlyOneElement(candidate));
-        const locator =
-          attributeLocator ??
-          (name && text && text.length <= 100 && name === ownText
-            ? `text=${JSON.stringify(name)}`
-            : name && role
-              ? `role=${role}[name=${JSON.stringify(name)}]`
-              : cssLocator);
+        // An attribute locator is unique already. Otherwise every way to name the control is offered in order of
+        // preference, and Playwright decides below which of them finds this control alone.
+        const locatorCandidates = attributeLocator
+          ? [attributeLocator]
+          : [
+              name && text && text.length <= 100 && name === ownText ? `text=${JSON.stringify(name)}` : undefined,
+              name && role ? `role=${role}[name=${JSON.stringify(name)}]` : undefined,
+              cssLocator,
+            ].filter((candidate): candidate is string => candidate !== undefined);
         const state: string[] = [];
         if ('disabled' in htmlElement && Boolean((htmlElement as HTMLButtonElement).disabled)) state.push('disabled');
         if (htmlElement.getAttribute('aria-disabled') === 'true') state.push('disabled');
@@ -201,11 +207,13 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
                 .slice(0, 8)
                 .map((option) => `${option.text.trim()}=${option.value}${option.selected ? ' (selected)' : ''}`)
             : undefined;
+        interactiveNodes.push(htmlElement);
         interactiveElements.push({
           tag,
           role,
           name,
-          locator,
+          locator: locatorCandidates[0],
+          locatorCandidates: attributeLocator ? undefined : locatorCandidates,
           state,
           placeholder,
           href,
@@ -237,11 +245,14 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
       const hasHorizontalOverflow =
         document.documentElement.scrollWidth > document.documentElement.clientWidth + PAGE_OVERFLOW_TOLERANCE_PX;
       return {
-        interactiveElements: interactiveElements.slice(0, 80),
-        interactiveOmitted: Math.max(0, interactiveElements.length - 80),
-        frames,
-        framesOmitted: Math.max(0, allFrames.length - 20),
-        hasHorizontalOverflow,
+        observation: {
+          interactiveElements: interactiveElements.slice(0, 80),
+          interactiveOmitted: Math.max(0, interactiveElements.length - 80),
+          frames,
+          framesOmitted: Math.max(0, allFrames.length - 20),
+          hasHorizontalOverflow,
+        },
+        nodes: interactiveNodes.slice(0, 80),
       };
 
       // Helpers are declared below the return, like the ones after it: the TypeScript loader marks each named
@@ -309,7 +320,48 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
       }
     }),
   ]);
-  return { accessibilityTree: truncateAccessibilityTree(accessibilityTree), ...domObservation };
+  try {
+    const domObservation = await domHandle.evaluate((dom) => dom.observation);
+    const nodes = await domHandle.getProperty('nodes');
+    await Promise.all(
+      domObservation.interactiveElements.map(async (element, index) => {
+        if (element.locatorCandidates)
+          element.locator = await ownLocator(page, element.locatorCandidates, nodes, index);
+        delete element.locatorCandidates;
+      }),
+    );
+    return { accessibilityTree: truncateAccessibilityTree(accessibilityTree), ...domObservation };
+  } finally {
+    // A navigation that destroyed the page's context has released the handle already.
+    await domHandle.dispose().catch(() => undefined);
+  }
+}
+
+/**
+ * The first candidate that finds this control alone, by Playwright's own matching, which the step the agent takes
+ * uses too. When every candidate also finds other controls (an "Add" button on every card), the first one that finds
+ * this control is narrowed to its position among them.
+ */
+async function ownLocator(
+  page: Page,
+  candidates: readonly string[],
+  nodes: JSHandle<HTMLElement[]>,
+  index: number,
+): Promise<string | undefined> {
+  let shared: { candidate: string; position: number } | undefined;
+  for (const candidate of candidates) {
+    const match = await page
+      .locator(candidate)
+      .evaluateAll((matches, [all, own]) => ({ count: matches.length, position: matches.indexOf(all[own]!) }), [
+        nodes,
+        index,
+      ] as const)
+      .catch(() => undefined);
+    if (!match || match.position < 0) continue;
+    if (match.count === 1) return candidate;
+    shared ??= { candidate, position: match.position };
+  }
+  return shared ? `${shared.candidate} >> nth=${shared.position}` : candidates[0];
 }
 
 function formatPageObservation(observation: PageObservation): string {
