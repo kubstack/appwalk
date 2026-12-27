@@ -14,7 +14,7 @@ import { runWithConcurrencyLimit } from './concurrency.js';
 import { createProvider } from './provider-factory.js';
 import { RedactingProvider } from '../providers/redacting.js';
 import type { LlmProvider } from '../providers/provider.js';
-import { RunSession } from './run-session.js';
+import { RunSession, type RunLimits } from './run-session.js';
 import type { ConfirmedFlow, FlowFinding, RuntimeErrorPhaseEntry } from './run-types.js';
 import { emptySafety, runOutcome, summarizeSafety, summarizeRuntimeErrors } from './run-summaries.js';
 
@@ -51,10 +51,9 @@ export interface ExplorationRun {
 
 /** What a run uses instead of its own provider and direct connection when something other than the command line drives
  * it. The arguments then need no provider or model, and response scenarios, which ask a provider, are off. */
-export interface RunDriver {
+export interface RunDriver extends RunLimits {
+  /** It keeps the whole conversation itself, so the exploration does not start it again to save context. */
   agent: LlmProvider;
-  /** The proxy every browser of the run goes through. */
-  proxyServer?: string;
 }
 
 export interface ExplorationBatch {
@@ -108,12 +107,15 @@ async function exploreAndVerify(
     ? createProvider(planner.provider, planner.model, planner.apiKey, redactor, logger)
     : new RedactingProvider(driver!.agent, redactor);
 
-  const session = new RunSession(runId, args, redactor, logger, driver?.proxyServer);
+  const session = new RunSession(runId, args, redactor, logger, driver);
   try {
     const browser = await logger.task('Launching browser', () => session.lifecycle.launchBrowser());
     const application = await session.prepareApplication(browser);
     const record = new RunRecord(session, evidenceLog);
-    const discovery = await exploreApplication(session, application, agent, record, signal);
+    const discovery = await exploreApplication(session, application, agent, record, {
+      signal,
+      contextCheckpointActions: driver ? 0 : undefined,
+    });
     const explorationErrors = application.recorder.runtimeErrors.map((error): RuntimeErrorPhaseEntry => ({
       error,
       phase: 'exploration',

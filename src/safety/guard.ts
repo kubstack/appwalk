@@ -20,6 +20,9 @@ export interface SafetyRequestOptions {
   /** Where `navigate` and `apiRequest` may go; absent means anywhere (a caller that supplies no policy). */
   originPolicy?: OriginPolicy;
   allowDestructive: boolean;
+  /** When given, `allowDestructive` holds only for these origins: a page can lead anywhere, and leave to change one site
+   * is no leave to change another. */
+  writableOrigins?: ReadonlySet<string>;
   config?: SafetyConfig;
   onBlocked?: (request: BlockedRequest) => void;
   /** A request reached a URL the policy blocks by way of a redirect: the route handler never saw it, so it was not stopped. */
@@ -75,6 +78,10 @@ const guardedContexts = new WeakSet<BrowserContext>();
 /** The WebSocket addresses already warned about, per run (one options object serves all of a run's contexts). */
 const reportedSocketsByRun = new WeakMap<SafetyRequestOptions, Set<string>>();
 
+function isWritable(url: string, writableOrigins: ReadonlySet<string> | undefined): boolean {
+  return !writableOrigins || (URL.canParse(url) && writableOrigins.has(new URL(url).origin));
+}
+
 /**
  * Evaluates one request against the same URL and method policy used by the browser route guard.
  * URL allow rules are explicit exceptions, URL block rules remain active even when the default
@@ -83,7 +90,7 @@ const reportedSocketsByRun = new WeakMap<SafetyRequestOptions, Set<string>>();
 export function evaluateSafetyRequest(
   method: string,
   url: string,
-  options: Pick<SafetyRequestOptions, 'allowDestructive' | 'config'>,
+  options: Pick<SafetyRequestOptions, 'allowDestructive' | 'writableOrigins' | 'config'>,
 ): SafetyDecision {
   const matchedAllowRule = matchesAny(url, options.config?.allow);
   const matchedBlockRule = matchesAny(url, options.config?.block);
@@ -93,7 +100,7 @@ export function evaluateSafetyRequest(
   if (matchedBlockRule) {
     return { blocked: true, reason: 'url', matchedAllowRule, matchedBlockRule };
   }
-  if (options.allowDestructive) {
+  if (options.allowDestructive && isWritable(url, options.writableOrigins)) {
     return { blocked: false, matchedAllowRule, matchedBlockRule };
   }
   if (isSafeMethod(method)) return { blocked: false, matchedAllowRule, matchedBlockRule };
@@ -107,7 +114,7 @@ export async function installDestructiveActionGuard(
   context: BrowserContext,
   options: SafetyRequestOptions,
 ): Promise<void> {
-  if (options.allowDestructive && !options.config?.block?.length) return;
+  if (options.allowDestructive && !options.writableOrigins && !options.config?.block?.length) return;
   if (guardedContexts.has(context)) return;
   guardedContexts.add(context);
 

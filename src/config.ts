@@ -253,36 +253,35 @@ function validateAccount(value: unknown, label: string, path: string): void {
   validateCredentialPair(account.email, account.password, `${path} ${label}`);
 }
 
+/** Everything a config file can set. */
+export const CONFIG_KEYS = [
+  'version',
+  'url',
+  'output',
+  'provider',
+  'model',
+  'browser',
+  'persona',
+  'maxSteps',
+  'maxConcurrentPersonas',
+  'screenshots',
+  'trace',
+  'responses',
+  'auth',
+  'accounts',
+  'safety',
+  'uploads',
+  'scope',
+  'expect',
+  'runs',
+] as const satisfies ReadonlyArray<keyof AppwalkConfig>;
+
 /** Checks settings in the form of the config file. `path` says where they came from, for the messages. */
 export function validateConfig(value: unknown, path: string): AppwalkConfig {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error(`Config must contain an object: ${path}`);
   const config = value as Record<string, unknown>;
-  validateKnownKeys(
-    config,
-    [
-      'version',
-      'url',
-      'output',
-      'provider',
-      'model',
-      'browser',
-      'persona',
-      'maxSteps',
-      'maxConcurrentPersonas',
-      'screenshots',
-      'trace',
-      'responses',
-      'auth',
-      'accounts',
-      'safety',
-      'uploads',
-      'scope',
-      'expect',
-      'runs',
-    ],
-    path,
-  );
+  validateKnownKeys(config, CONFIG_KEYS, path);
   if (config.version !== 1) throw new Error(`Unsupported config version in ${path}. Expected version: 1.`);
   if (config.provider !== undefined && !isProvider(config.provider)) throw new Error(`Invalid provider in ${path}.`);
   if (config.model !== undefined && !isNonEmptyString(config.model))

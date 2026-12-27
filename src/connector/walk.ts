@@ -1,39 +1,31 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { DEFAULT_ACCOUNT } from '../accounts.js';
-import type { RunOptions } from '../execution/run-options.js';
+import { basename, join } from 'node:path';
 import { createExecutionDirectory } from '../execution/execution-directory.js';
+import type { GeneratedSuiteOutput } from '../execution/generated-suite.js';
 import { generateTestSuite } from '../execution/generation-step.js';
-import { appLogger } from '../logging/app-logger.js';
 import { exploreRuns, redactorForArgs, writeDiscoveryArtifacts } from '../execution/orchestrate.js';
 import { writeExecutionReport } from '../execution/report.js';
+import type { RunOptions } from '../execution/run-options.js';
+import type { RunLimits } from '../execution/run-session.js';
+import { appLogger } from '../logging/app-logger.js';
 import { logError } from '../logging/logger.js';
 import type { ExecutionReport } from '../report/contract.js';
-import { HostAgent } from './host-agent.js';
+import { HostAgent, type HostQuestion } from './host-agent.js';
 
-export interface WalkRequest {
-  url: string;
-  persona: string;
-  goal?: string;
-  checks: string[];
-  maxActions: number;
-}
-
-export interface WalkSettings {
+export interface WalkSetup extends RunLimits {
   outputRoot: string;
-  proxyServer: string;
   /** How long a walk waits for its host before it ends by itself and gives its browser back. */
   idleMs: number;
 }
 
 export type WalkState =
-  | { status: 'waiting'; question: string }
+  | { status: 'waiting'; question: HostQuestion }
   | { status: 'working' }
   | { status: 'done'; report: ExecutionReport }
   | { status: 'failed'; error: string };
 
-/** One persona's run, driven step by step from outside: the same exploration, replay and report as on the command line. */
+/** One execution whose steps are decided from outside: the same exploration, replay and report as on the command line. */
 export class Walk {
   readonly id = randomUUID();
   private readonly agent = new HostAgent(() => this.changed());
@@ -41,13 +33,14 @@ export class Walk {
   private readonly listeners = new Set<() => void>();
   private outcome: Extract<WalkState, { status: 'done' | 'failed' }> | undefined;
   private directory: string | undefined;
+  private suite: GeneratedSuiteOutput | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
 
   constructor(
-    request: WalkRequest,
-    private readonly settings: WalkSettings,
+    options: RunOptions,
+    private readonly setup: WalkSetup,
   ) {
-    void this.run(request);
+    void this.run(options);
   }
 
   get finished(): boolean {
@@ -60,9 +53,15 @@ export class Walk {
     return question === undefined ? { status: 'working' } : { status: 'waiting', question };
   }
 
-  /** The state once the walk needs its host again or has ended, or `working` when that takes longer than `timeoutMs`. */
-  async settled(timeoutMs: number): Promise<WalkState> {
-    if (this.state.status !== 'working') return this.state;
+  /** The state for a host that lost its conversation: a waiting walk repeats everything it said before. */
+  get stateInFull(): WalkState {
+    const question = this.agent.pendingQuestionInFull;
+    return !this.outcome && question ? { status: 'waiting', question } : this.state;
+  }
+
+  /** Resolves once the walk needs its host again or has ended, or after `timeoutMs` when that takes longer. */
+  async settled(timeoutMs: number): Promise<void> {
+    if (this.state.status !== 'working') return;
     await new Promise<void>((resolve) => {
       const done = () => {
         clearTimeout(timer);
@@ -72,7 +71,6 @@ export class Walk {
       const timer = setTimeout(done, timeoutMs);
       this.listeners.add(done);
     });
-    return this.state;
   }
 
   act(action: string, input: Record<string, unknown>): void {
@@ -80,15 +78,17 @@ export class Walk {
     clearTimeout(this.idleTimer);
   }
 
-  /** Ends the exploration and goes on to the replay; a walk that is already past it is left alone. */
-  finish(): void {
+  /** Ends the current persona's exploration and goes on to its replay. A walk that is busy or over is left alone. */
+  finishPersona(): void {
     if (this.state.status !== 'waiting') return;
     this.agent.finish();
     clearTimeout(this.idleTimer);
   }
 
-  cancel(): void {
-    this.cancellation.abort(new Error('The server is shutting down.'));
+  /** Stops at once. What was finished before is still reported. */
+  cancel(reason: string): void {
+    clearTimeout(this.idleTimer);
+    this.cancellation.abort(new Error(reason));
   }
 
   reportHtml(): string | undefined {
@@ -96,17 +96,23 @@ export class Walk {
     return readFileSync(join(this.directory, this.outcome.report.artifacts.reportHtml), 'utf8');
   }
 
+  /** The generated Playwright tests, as files to save side by side. */
+  testFiles(): Array<{ name: string; content: string }> {
+    const paths = [this.suite?.specPath, this.suite?.fixtureHelperPath].filter((path) => path !== undefined);
+    return paths.map((path) => ({ name: basename(path), content: readFileSync(path, 'utf8') }));
+  }
+
   private changed(): void {
     clearTimeout(this.idleTimer);
     if (this.state.status === 'waiting') {
-      this.idleTimer = setTimeout(() => this.finish(), this.settings.idleMs);
+      this.idleTimer = setTimeout(() => this.agent.leave(), this.setup.idleMs);
     }
     for (const listener of [...this.listeners]) listener();
   }
 
-  private async run(request: WalkRequest): Promise<void> {
+  private async run(options: RunOptions): Promise<void> {
     try {
-      this.outcome = { status: 'done', report: await this.explore(request) };
+      this.outcome = { status: 'done', report: await this.explore(options) };
     } catch (error) {
       appLogger.error(`Walk ${this.id} failed: ${logError(error)}`);
       this.outcome = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
@@ -114,38 +120,17 @@ export class Walk {
     this.changed();
   }
 
-  private async explore(request: WalkRequest): Promise<ExecutionReport> {
-    const execution = createExecutionDirectory(this.settings.outputRoot);
+  private async explore(planned: RunOptions): Promise<ExecutionReport> {
+    const execution = createExecutionDirectory(this.setup.outputRoot);
     this.directory = execution.path;
-    const args = walkArgs(request, execution.path);
-    const batch = await exploreRuns(args, execution.id, this.cancellation.signal, redactorForArgs(args), {
-      agent: this.agent,
-      proxyServer: this.settings.proxyServer,
-    });
+    const options = { ...planned, output: execution.path };
+    const { proxyServer, writableOrigins } = this.setup;
+    const driver = { agent: this.agent, proxyServer, writableOrigins };
+    const batch = await exploreRuns(options, execution.id, this.cancellation.signal, redactorForArgs(options), driver);
     writeDiscoveryArtifacts(batch);
-    const generation = batch.confirmedFlows.length > 0 ? generateTestSuite(batch, args).generation : undefined;
+    if (batch.confirmedFlows.length === 0) return writeExecutionReport(batch, 'run', execution);
+    const { suite, generation } = generateTestSuite(batch, options);
+    this.suite = suite;
     return writeExecutionReport(batch, 'run', execution, generation);
   }
-}
-
-/** The settings of a walk. What a host cannot choose stays at its safe value: requests that may write are blocked, and
- * no local file is read. */
-function walkArgs({ url, persona, goal, checks, maxActions }: WalkRequest, output: string): RunOptions {
-  return {
-    url,
-    output,
-    maxSteps: maxActions,
-    maxConcurrentPersonas: 1,
-    browserEngine: 'chromium',
-    allowDestructive: false,
-    allowOrigins: [],
-    accounts: {},
-    accountName: DEFAULT_ACCOUNT,
-    screenshots: false,
-    trace: false,
-    personaName: persona,
-    // Checks hold within a scope, so there is always one when there are any.
-    scope: goal ?? (checks.length > 0 ? 'The parts of the application the expectations describe.' : undefined),
-    expectations: checks,
-  };
 }

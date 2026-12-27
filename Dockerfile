@@ -1,4 +1,4 @@
-# The hosted MCP server (see docs/mcp-server.md). The command-line tool does not need it.
+# The hosted connector (see docs/connector.md). The command-line tool does not need it.
 FROM node:24-bookworm-slim
 
 WORKDIR /app
@@ -14,4 +14,4 @@ RUN npm run build && npm prune --omit=dev --ignore-scripts
 # The browser opens pages that strangers wrote.
 USER node
 ENV APPWALK_OUTPUT=/tmp/appwalk-output
-CMD ["node", "dist/mcp-server.mjs"]
+CMD ["node", "dist/connector.mjs"]

@@ -69,6 +69,14 @@ export interface PreparedApplication {
   baselineStorageState: FlowBaselineState;
 }
 
+/** What whoever started the execution holds every run to, whatever its options say. */
+export interface RunLimits {
+  /** The proxy every browser of the run goes through. */
+  proxyServer?: string;
+  /** The only origins `allowDestructive` lets a run change. */
+  writableOrigins?: ReadonlySet<string>;
+}
+
 /** What one persona's run uses from its first browser to its last: the browsers, the safety guard and its record of
  * blocked requests, the trace, and the recorder of whichever page is being driven. */
 export class RunSession {
@@ -96,14 +104,15 @@ export class RunSession {
     readonly args: RunOptions,
     readonly redactor: Redactor,
     readonly logger: Logger,
-    proxyServer?: string,
+    limits: RunLimits = {},
   ) {
-    this.browsers = new BrowserTracker(proxyServer);
+    this.browsers = new BrowserTracker(limits.proxyServer);
     // The name was checked against the known personas when the options were resolved (`applyConfig`).
     this.persona = args.personaName ? PERSONAS[args.personaName] : undefined;
     this.guardOptions = {
       originPolicy: createOriginPolicy(args.url, args.allowOrigins),
       allowDestructive: args.allowDestructive,
+      writableOrigins: limits.writableOrigins,
       config: safetyRulesOf(args),
       logger,
       onBlocked: (request: BlockedRequest) => {

@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-  entry: { index: 'src/cli/index.ts', 'mcp-server': 'src/mcp/index.ts' },
+  entry: { index: 'src/cli/index.ts', connector: 'src/connector/index.ts' },
   outDir: 'dist',
   format: 'esm',
   platform: 'node',

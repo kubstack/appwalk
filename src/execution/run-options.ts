@@ -4,7 +4,7 @@ import type { AppwalkConfig, BrowserEngine, ProviderName, RunConfig } from '../c
 import type { SafetyConfig } from '../safety/guard.js';
 import { normalizeOrigin } from '../safety/origin-policy.js';
 
-/** Everything an execution is told, whoever tells it: the command line, a config file or the MCP server. */
+/** Everything an execution is told, whoever tells it: the command line, a config file or the connector. */
 export interface RunOptions {
   url: string;
   email?: string;

@@ -1,4 +1,5 @@
-import { Walk, type WalkRequest, type WalkSettings } from './walk.js';
+import type { RunOptions } from '../execution/run-options.js';
+import { Walk, type WalkSetup } from './walk.js';
 
 /** Finished walks whose reports stay available. */
 const KEPT_WALKS = 50;
@@ -8,16 +9,18 @@ export class WalkRegistry {
   private readonly walks = new Map<string, Walk>();
 
   constructor(
-    private readonly settings: WalkSettings,
+    private readonly setup: WalkSetup,
     private readonly maxActive: number,
   ) {}
 
-  start(request: WalkRequest): Walk {
+  start(options: RunOptions): Walk {
     const active = [...this.walks.values()].filter((walk) => !walk.finished).length;
     if (active >= this.maxActive) {
-      throw new Error('Appwalk is busy with another walk. Try again when it has finished.');
+      throw new Error(
+        'Appwalk is busy with another walk. Ask the user to try again in a few minutes, or stop the other walk if it is theirs.',
+      );
     }
-    const walk = new Walk(request, this.settings);
+    const walk = new Walk(options, this.setup);
     this.walks.set(walk.id, walk);
     this.forgetOldest();
     return walk;
@@ -27,8 +30,15 @@ export class WalkRegistry {
     return this.walks.get(id);
   }
 
+  /** The walk with this id, or an error that says why there may be none. */
+  require(id: string): Walk {
+    const walk = this.walks.get(id);
+    if (!walk) throw new Error('There is no such walk. It may have been removed when the server restarted.');
+    return walk;
+  }
+
   cancelAll(): void {
-    for (const walk of this.walks.values()) walk.cancel();
+    for (const walk of this.walks.values()) walk.cancel('The server is shutting down.');
   }
 
   private forgetOldest(): void {

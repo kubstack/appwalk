@@ -38,7 +38,7 @@
   },
   "scripts": {
     "cli": "tsx src/cli/index.ts",
-    "mcp": "tsx src/mcp/index.ts",
+    "connector": "tsx src/connector/index.ts",
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:unit && npm run test:e2e",

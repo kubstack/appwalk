@@ -39,3 +39,10 @@ test('an allow rule follows the same matching, so it lets the address through wh
 test('an address that cannot be parsed is compared as written', () => {
   assert.equal(blocks('not-a-url**', 'not-a-url/with?query'), true);
 });
+
+test('leave to change everything can be held to some origins', () => {
+  const options = { allowDestructive: true, writableOrigins: new Set(['https://shop.test']) };
+  assert.equal(evaluateSafetyRequest('POST', 'https://shop.test/orders', options).blocked, false);
+  assert.equal(evaluateSafetyRequest('POST', 'https://pay.test/charge', options).blocked, true);
+  assert.equal(evaluateSafetyRequest('GET', 'https://pay.test/', options).blocked, false);
+});

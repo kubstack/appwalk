@@ -2,8 +2,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { appLogger } from '../logging/app-logger.js';
 import { logError } from '../logging/logger.js';
-import { createMcpServer, type ToolSettings } from './tools.js';
+import { createConnector, type ToolSettings } from './tools.js';
 
+/** The second is where clients of the Model Context Protocol look by convention. */
+const ENDPOINTS = new Set(['/connector', '/mcp']);
 const MAX_BODY_BYTES = 1_000_000;
 
 const REPORT_HEADERS = {
@@ -16,12 +18,12 @@ const REPORT_HEADERS = {
   'x-robots-tag': 'noindex',
 };
 
-/** The MCP endpoint, the reports of its walks and a health check. A report is found only by its random id. */
+/** The endpoint for the calls of Claude, the reports of its walks and a health check. A report is found only by its random id. */
 export function createHttpServer(settings: ToolSettings): Server {
   const respond = async (request: IncomingMessage, response: ServerResponse) => {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost');
     if (pathname === '/health') return void response.writeHead(200).end('ok');
-    if (pathname === '/mcp') return answerMcp(request, response, settings);
+    if (ENDPOINTS.has(pathname)) return answerCall(request, response, settings);
     const reportOf = /^\/reports\/([\w-]+)$/.exec(pathname)?.[1];
     const report = reportOf && settings.walks.get(reportOf)?.reportHtml();
     if (report) return void response.writeHead(200, REPORT_HEADERS).end(report);
@@ -37,11 +39,11 @@ export function createHttpServer(settings: ToolSettings): Server {
 }
 
 /** Each request stands alone: a walk is found by its id, not by a session, so a client may reconnect at any time. */
-async function answerMcp(request: IncomingMessage, response: ServerResponse, settings: ToolSettings): Promise<void> {
+async function answerCall(request: IncomingMessage, response: ServerResponse, settings: ToolSettings): Promise<void> {
   if (request.method !== 'POST') return void response.writeHead(405, { allow: 'POST' }).end();
   const body = await readJson(request);
   if (body === undefined) return void response.writeHead(400).end();
-  const server = createMcpServer(settings);
+  const server = createConnector(settings);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   response.on('close', () => void server.close());
   await server.connect(transport);
