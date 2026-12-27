@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.5.0](https://github.com/kubstack/appwalk/compare/v0.4.0...v0.5.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* report suspected problems and stop reporting correct refusals ([#59](https://github.com/kubstack/appwalk/issues/59))
+
+### Features
+
+* report suspected problems and stop reporting correct refusals ([#59](https://github.com/kubstack/appwalk/issues/59)) ([9fc8cbd](https://github.com/kubstack/appwalk/commit/9fc8cbd6019895e194b1ddf590646532ba00d304))
+
 ## [0.4.0](https://github.com/kubstack/appwalk/compare/v0.3.1...v0.4.0) (2026-12-26)
 
 A broad hardening release: safer defaults, replay that reproduces what exploration did, and a stricter command line. All changes landed in [#57](https://github.com/kubstack/appwalk/issues/57) ([8bfb726](https://github.com/kubstack/appwalk/commit/8bfb72616c2d50fe04c68ff2e0cd7e34be0038ac)).
