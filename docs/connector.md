@@ -26,9 +26,9 @@ The settings are the fields of the [configuration file](configuration.md), check
 
 | Setting                                                           | In the connector                                                                                 |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `url`, `runs`                                                     | Required. Up to 5 personas, one after another.                                                   |
+| `url`, `runs`                                                     | Required. Any number of personas, in turns.                                                      |
 | `scope`, `expect`, `screenshots`                                  | As on the command line.                                                                          |
-| `maxSteps`                                                        | Up to 40 for each persona.                                                                       |
+| `maxSteps`                                                        | No upper limit. Each action is a step of the conversation.                                       |
 | `browser`                                                         | Chromium only.                                                                                   |
 | `safety.allow`, `safety.block`, `safety.allowDestructive`         | Only on sites in `APPWALK_WRITABLE_SITES`, and never beyond them.                                |
 | `safety.allowOrigins`                                             | Only sites in `APPWALK_SITES`.                                                                   |

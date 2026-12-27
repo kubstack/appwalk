@@ -4,9 +4,6 @@ import { PERSONAS } from '../agent/personas.js';
 import { validateConfig } from '../config.js';
 import { assertRunnable, defaultRunOptions, optionsFromConfig, type RunOptions } from '../execution/run-options.js';
 
-const MAX_RUNS = 5;
-const MAX_STEPS = 40;
-
 /** Uma uploads files the user prepared, and a hosted server has none. */
 const HOSTED_PERSONAS = Object.entries(PERSONAS).filter(([key]) => key !== 'uma');
 
@@ -20,13 +17,7 @@ const RUN = z.strictObject({
     .optional()
     .describe('Who explores; the personas are listed in the guide. Without one it is a general exploration.'),
   name: shortText.max(100).optional().describe('What the run is called in the report. Default: the persona.'),
-  maxSteps: z
-    .number()
-    .int()
-    .min(1)
-    .max(MAX_STEPS)
-    .optional()
-    .describe('Actions of this run, when not the shared number.'),
+  maxSteps: z.number().int().min(1).optional().describe('Actions of this run, when not the shared number.'),
   scope: shortText.optional().describe('What this run looks at, when not the shared scope.'),
   expect: z.array(shortText).max(10).optional().describe('What this run checks, when not the shared list.'),
 });
@@ -40,9 +31,8 @@ export const WALK_SETTINGS = z.strictObject({
   runs: z
     .array(RUN)
     .min(1)
-    .max(MAX_RUNS)
     .optional()
-    .describe(`Required. Who explores: one entry for each persona, up to ${MAX_RUNS}, one after another.`),
+    .describe('Required. Who explores: one entry for each persona, as many as the user wants, one after another.'),
   scope: shortText
     .optional()
     .describe(
@@ -57,10 +47,9 @@ export const WALK_SETTINGS = z.strictObject({
     .number()
     .int()
     .min(1)
-    .max(MAX_STEPS)
     .optional()
     .describe(
-      `How many actions each persona has, up to ${MAX_STEPS}. More finds more and takes longer. Default: ${DEFAULTS.maxSteps}.`,
+      `How many actions each persona has, with no upper limit. More finds more, takes longer and uses more of what the user may use of you. Default: ${DEFAULTS.maxSteps}.`,
     ),
   screenshots: z
     .boolean()
@@ -163,6 +152,8 @@ function assertPermitted(options: RunOptions, { sites, writableSites }: SitePoli
 /** The whole setup in words, defaults included, for the user to agree to. */
 export function describePlan({ options, settings }: WalkPlan): string {
   const chosen = (value: string, given: unknown) => (given === undefined ? `${value} (default)` : value);
+  const runs = options.runs ?? [];
+  const actions = runs.reduce((sum, run) => sum + (run.maxSteps ?? options.maxSteps), 0);
   const lines = [
     `Address: ${options.url}`,
     `May change on the site: ${chosen(describeChanges(options), settings.safety)}`,
@@ -172,10 +163,11 @@ export function describePlan({ options, settings }: WalkPlan): string {
     `Scope: ${chosen(options.scope ?? 'the whole application', settings.scope)}`,
     `To verify: ${chosen(options.expectations.join('; ') || 'nothing in particular', settings.expect)}`,
     `Actions for each persona: ${chosen(String(options.maxSteps), settings.maxSteps)}`,
+    `Actions together: up to ${actions}, each of them a step of this conversation`,
     `Screenshots: ${chosen(options.screenshots ? 'on' : 'off', settings.screenshots)}`,
     `Browser: ${chosen(options.browserEngine, settings.browser)}`,
     'Personas, in this order:',
-    ...(options.runs ?? []).map((run, index) => {
+    ...runs.map((run, index) => {
       const own = [
         ...(run.maxSteps === undefined ? [] : [`${run.maxSteps} actions`]),
         ...(run.scope === undefined ? [] : [`scope: ${run.scope}`]),

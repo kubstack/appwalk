@@ -133,6 +133,7 @@ test('the setup shows every setting, with what was not chosen marked as a defaul
   const shown = describePlan(plan);
   assert.match(shown, /May change on the site: nothing, it only reads \(default\)/);
   assert.match(shown, /Actions for each persona: 12\n/);
+  assert.match(shown, /Actions together: up to \d+,/);
   assert.match(shown, /1\. Noah, the Newcomer/);
   assert.equal(plan.options.maxSteps, 12);
 });
@@ -226,4 +227,10 @@ test('a run its host has finished asks nothing more, and the next one does', asy
   assert.deepEqual(more, { type: 'text', text: '' });
   void agent.nextRun().start(params);
   assert.match(agent.pendingQuestion!.text, /Page/);
+});
+
+test('the user decides how many personas and actions a walk has', () => {
+  const runs = Array.from({ length: 12 }, () => ({ persona: 'noah' }));
+  const plan = planWalk({ url: SHOP, maxSteps: 200, runs }, undefined, readOnly);
+  assert.match(describePlan(plan), /Actions together: up to 2400,/);
 });
