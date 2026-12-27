@@ -1087,6 +1087,7 @@ test('pressKey says when its element cannot take keyboard focus, and stays quiet
       <div id="fake" onclick="this.textContent='clicked'">Contact support</div>
       <a id="nohref" onclick="this.textContent='opened'">Cart</a>
       <div id="custom" role="button" tabindex="0">Menu</div>
+      <button id="hidden" style="display: none">Filtered out</button>
     `);
     for (const locator of ['#real', '#custom']) {
       const result = await executeToolCall(page, { id: '1', name: 'pressKey', input: { locator, key: 'Enter' } });
@@ -1099,6 +1100,13 @@ test('pressKey says when its element cannot take keyboard focus, and stays quiet
         new RegExp(`Keyboard: ${locator} cannot take keyboard focus, so Enter did not reach it`),
       );
     }
+    const hidden = await executeToolCall(page, {
+      id: '1',
+      name: 'pressKey',
+      input: { locator: '#hidden', key: 'Enter' },
+    });
+    assert.match(hidden.snapshot, /Keyboard: #hidden is hidden/);
+    assert.doesNotMatch(hidden.snapshot, /keyboard-only user/);
   } finally {
     await browser.close();
   }
