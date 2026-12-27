@@ -27,10 +27,13 @@ export interface HostQuestion {
 export class HostAgent implements LlmProvider {
   private question: HostQuestion | undefined;
   private answer: ((turn: ProviderTurn) => void) | undefined;
+  /** The host is done with the current run, so whatever the exploration still asks ends it. */
+  private finishing = false;
   private left = false;
   private answered = 0;
   /** What the host was told so far, so that it is told only once in its one long conversation. */
   private systemPrompt: string | undefined;
+  private systemPromptSent = false;
   private readonly knownActions = new Map<string, ToolDefinition>();
   private offeredActions: ToolDefinition[] = [];
   /** The page as it was last shown, whole. */
@@ -52,6 +55,13 @@ export class HostAgent implements LlmProvider {
     return { ...question, text: `${briefing}\n\n${this.fullText}` };
   }
 
+  /** Called before each run of the walk. */
+  nextRun(): this {
+    this.finishing = false;
+    this.systemPromptSent = false;
+    return this;
+  }
+
   start(params: Parameters<LlmProvider['start']>[0]): Promise<ProviderTurn> {
     // The exploration starts a new conversation for each flow. A host has only the one it is in, where the
     // instructions already stand.
@@ -70,6 +80,7 @@ export class HostAgent implements LlmProvider {
 
   /** Ends the exploration of the current persona, keeping the flows completed so far. */
   finish(): void {
+    this.finishing = true;
     this.reply({ type: 'text', text: '' });
   }
 
@@ -80,17 +91,18 @@ export class HostAgent implements LlmProvider {
   }
 
   private briefingFor(systemPrompt: string, tools: ToolDefinition[]): string[] {
-    if (systemPrompt === this.systemPrompt) return [];
+    if (this.systemPromptSent) return [];
     const parts =
       this.systemPrompt === undefined
         ? [HOST_INSTRUCTIONS, systemPrompt]
-        : ['The next persona starts. Its instructions replace those of the one before:', systemPrompt];
+        : instructionsAfter(this.systemPrompt, systemPrompt);
     const unknown = tools.filter(({ name }) => !this.knownActions.has(name));
     const withheld = [...this.knownActions.keys()].filter((name) => !tools.some((tool) => tool.name === name));
     if (unknown.length > 0) parts.push(describeActions(unknown));
     if (withheld.length > 0) parts.push(`Not available to this persona: ${withheld.join(', ')}.`);
     for (const tool of tools) this.knownActions.set(tool.name, tool);
     this.systemPrompt = systemPrompt;
+    this.systemPromptSent = true;
     this.offeredActions = tools;
     return parts;
   }
@@ -108,7 +120,7 @@ export class HostAgent implements LlmProvider {
     text: string,
     { screenshot, signal }: { screenshot?: string; signal?: AbortSignal },
   ): Promise<ProviderTurn> {
-    if (this.left) return Promise.resolve({ type: 'text', text: '' });
+    if (this.left || this.finishing) return Promise.resolve({ type: 'text', text: '' });
     this.page = pageIn(fullText) ?? this.page;
     this.fullText = fullText;
     return new Promise((resolve, reject) => {
@@ -127,6 +139,16 @@ export class HostAgent implements LlmProvider {
       this.onQuestion();
     });
   }
+}
+
+/** What a run is told that the one before it was not: most rules are the same for every persona. */
+function instructionsAfter(previous: string, current: string): string[] {
+  const known = new Set(previous.split('\n\n'));
+  const added = current.split('\n\n').filter((paragraph) => !known.has(paragraph));
+  return [
+    'The next persona starts. The general rules stay. What you were told about the persona before and its task no longer holds; this does instead:',
+    ...added,
+  ];
 }
 
 function describeActions(tools: ToolDefinition[]): string {

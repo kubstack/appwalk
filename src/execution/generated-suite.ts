@@ -1,6 +1,6 @@
 import { DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import {
   GENERATED_CREDENTIALS_FILE,
   generatedStorageStateFile,
@@ -21,6 +21,8 @@ export interface SkippedFlow {
 
 export interface GeneratedSuiteOutput {
   specPath: string;
+  /** The files that make up the suite, relative to its directory, without the ones that hold a login or a session. */
+  shareableFiles: string[];
   /** Flows left out because they could not be generated; the rest of the suite was written without them. */
   skippedFlows: SkippedFlow[];
   fixtureHelperPath?: string;
@@ -120,6 +122,7 @@ export function writeGeneratedSuite(
   writeFileSync(specPath, bundle.spec);
 
   const artifacts = [...bundle.artifacts, ...storageStates];
+  const shareableFiles = [basename(specPath)];
   for (const artifact of artifacts) {
     const artifactPath = join(directory, artifact.relativePath);
     mkdirSync(dirname(artifactPath), { recursive: true });
@@ -131,6 +134,7 @@ export function writeGeneratedSuite(
       chmodSync(artifactPath, 0o600);
     } else {
       writeFileSync(artifactPath, artifact.content);
+      shareableFiles.push(artifact.relativePath);
     }
   }
 
@@ -142,6 +146,7 @@ export function writeGeneratedSuite(
 
   return {
     specPath,
+    shareableFiles,
     skippedFlows,
     fixtureHelperPath: artifacts.some((artifact) => artifact.relativePath === 'fixtures.ts')
       ? join(directory, 'fixtures.ts')

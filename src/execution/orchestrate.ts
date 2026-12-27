@@ -52,8 +52,9 @@ export interface ExplorationRun {
 /** What a run uses instead of its own provider and direct connection when something other than the command line drives
  * it. The arguments then need no provider or model, and response scenarios, which ask a provider, are off. */
 export interface RunDriver extends RunLimits {
-  /** It keeps the whole conversation itself, so the exploration does not start it again to save context. */
-  agent: LlmProvider;
+  /** The agent for the run that is about to start. It keeps the whole conversation itself, so the exploration does not
+   * start it again to save context. */
+  agentFor: (run: PersonaRun) => LlmProvider;
 }
 
 export interface ExplorationBatch {
@@ -93,19 +94,18 @@ function configuredProvider({ provider, model }: RunOptions): ScenarioPlanner {
 }
 
 async function exploreAndVerify(
-  args: RunOptions,
   redactor: Redactor,
   evidenceLog: EvidenceLog,
-  runId: string,
-  runName: string,
+  run: PersonaRun,
   signal?: AbortSignal,
   driver?: RunDriver,
 ): Promise<ExplorationRun> {
+  const { id: runId, name: runName, args } = run;
   const logger = appLogger.child({ runId, persona: args.personaName ?? runName });
   const planner = driver ? undefined : configuredProvider(args);
   const agent = planner
     ? createProvider(planner.provider, planner.model, planner.apiKey, redactor, logger)
-    : new RedactingProvider(driver!.agent, redactor);
+    : new RedactingProvider(driver!.agentFor(run), redactor);
 
   const session = new RunSession(runId, args, redactor, logger, driver);
   try {
@@ -259,15 +259,7 @@ export async function exploreRuns(
       }
       appLogger.phase(`Persona ${runIndex + 1}/${configuredRuns.length}: ${personaLabel}`);
       try {
-        const run = await exploreAndVerify(
-          configuredRun.args,
-          redactor,
-          evidenceLog,
-          configuredRun.id,
-          configuredRun.name,
-          signal,
-          driver,
-        );
+        const run = await exploreAndVerify(redactor, evidenceLog, configuredRun, signal, driver);
         batchRunLogger.phase(
           `Summary: ${run.replayConfirmedIds.length} of ${run.discovery?.flows.length ?? 0} discovered flow(s) replay-confirmed`,
           {

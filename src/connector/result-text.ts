@@ -9,6 +9,23 @@ const TELLING_THE_USER = `The walk is over. Tell the user in their own language 
 - Then in a sentence or two what was tried and works, and what stayed untested.
 - Give the link to the report. Do not list tests unless they ask, or you are working in their code.`;
 
+/** The generated tests, with a warning about the ones that would hold on to a problem. */
+export function describeTests(
+  report: ExecutionReport,
+  files: ReadonlyArray<{ name: string; content: string }>,
+): string {
+  const flows = report.runs.flatMap((run) => run.flows);
+  const withProblem = flows.filter((flow) => flow.test && flow.finding).map((flow) => `"${flow.test!.title}"`);
+  return [
+    ...(withProblem.length > 0
+      ? [
+          `A problem was seen where these tests go: ${withProblem.join(', ')}. They hold the site to how it behaved then, so say so and correct them before they are kept.`,
+        ]
+      : []),
+    ...files.map(({ name, content }) => `File ${name}:\n\n${content}`),
+  ].join('\n\n');
+}
+
 /** What a walk came to, with the problems first: the host tells its user from this, and answers what they ask next. */
 export function describeResult(report: ExecutionReport, reportUrl: string): string {
   const of = (status: ReportFinding['status']) => report.findings.filter((finding) => finding.status === status);
@@ -39,8 +56,15 @@ function describeProblem(report: ExecutionReport, finding: ReportFinding, number
     `   Found by: ${run.personaTitle ?? run.name}`,
     `   To repeat it, start at ${report.url}`,
     ...(flow ? repeatableSteps(flow) : []),
-    ...(finding.failure ? [`   Why it is not confirmed: ${pageContent(finding.failure)}`] : []),
+    ...(finding.status === 'suspected' ? [`   ${whyUnconfirmed(finding, flow)}`] : []),
   ].join('\n');
+}
+
+function whyUnconfirmed({ failure }: ReportFinding, flow: ReportFlow | undefined): string {
+  if (flow?.replayConfirmed) {
+    return 'It happened again when Appwalk repeated it. Whether it is a mistake is for the user to judge.';
+  }
+  return `It was not confirmed: ${failure ? pageContent(failure) : 'the reason is not known.'}`;
 }
 
 function repeatableSteps(flow: ReportFlow): string[] {
@@ -48,8 +72,12 @@ function repeatableSteps(flow: ReportFlow): string[] {
 }
 
 function describeStep({ action, target, value, expectation }: ReportStep): string {
-  if (expectation) return `Check ${target ?? 'the address'}: ${expectation.status}, ${expectation.detail}`;
-  return [action, target, value === undefined ? undefined : `with ${JSON.stringify(value)}`].filter(Boolean).join(' ');
+  const detail = value === undefined ? undefined : JSON.stringify(value);
+  if (expectation) {
+    const looked = ['Look at', target ?? 'the address', detail && `for ${detail}`].filter(Boolean).join(' ');
+    return `${looked} (${expectation.status === 'met' ? 'it was so' : 'it was not so'}: ${expectation.detail})`;
+  }
+  return [action, target, detail && `with ${detail}`].filter(Boolean).join(' ');
 }
 
 function describeExpectations(run: ReportRun): string[] {

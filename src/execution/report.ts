@@ -18,7 +18,8 @@ import { runOutcome, type ExplorationBatch, type ExplorationRun } from './orches
 
 function reportStepValue(entry: EvidenceEntry, redactor: ExplorationBatch['redactor']): string | undefined {
   const input = redactor.redact(entry.toolCall?.input ?? {}) as Record<string, unknown>;
-  const value = input.value ?? input.key ?? input.mode;
+  const count = input.count === undefined ? undefined : `${String(input.count)} times`;
+  const value = input.value ?? input.key ?? input.mode ?? count;
   if (value === undefined) return undefined;
   return String(value);
 }

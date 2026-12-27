@@ -122,7 +122,9 @@ test('a host prepares a walk, drives it and gets the result, the report and the 
     const report = await fetch(idIn(result.text, 'Report'));
     assert.equal(report.status, 200);
     assert.match(await report.text(), /Open an order/);
-    assert.match((await call('get_tests', { walkId })).text, /File discovered\.spec\.ts:[\s\S]*toContainText/);
+    const tests = (await call('get_tests', { walkId })).text;
+    assert.match(tests, /File discovered\.spec\.ts:[\s\S]*toContainText/);
+    assert.match(tests, /File consent\.ts:/, 'with every file the spec imports');
     assert.equal((await act('reload', {})).failed, true, 'a finished walk takes no more actions');
   });
 });

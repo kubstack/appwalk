@@ -5,6 +5,8 @@ const WORTH_SHORTENING = 0.6;
 /** Unchanged lines kept around a change, to show where it is. */
 const CONTEXT_LINES = 2;
 
+const UNCHANGED = 'The page is unchanged.';
+
 export function pageIn(text: string): string | undefined {
   return PAGE.exec(text)?.[1];
 }
@@ -16,26 +18,28 @@ export function pageIn(text: string): string | undefined {
 export function shortenPage(text: string, previousPage: string | undefined): string {
   const page = pageIn(text);
   if (page === undefined || previousPage === undefined) return text;
-  if (page === previousPage) return text.replace(PAGE, () => 'The page is unchanged.');
+  if (page === previousPage) return text.replace(PAGE, () => UNCHANGED);
   const changes = changedParts(previousPage, page);
-  if (changes === undefined || changes.length > page.length * WORTH_SHORTENING) return text;
+  if (changes === '') return text.replace(PAGE, () => UNCHANGED);
+  if (changes.length > page.length * WORTH_SHORTENING) return text;
   return text.replace(
     PAGE,
     () => `Only these parts of the page changed, the rest is as before:\n<page_content>\n${changes}\n</page_content>`,
   );
 }
 
-/** Each part of the page (its address, the accessibility tree, the interactive elements, the frames) is separated by an
- * empty line and compared with the same part of the page before. */
-function changedParts(before: string, after: string): string | undefined {
-  const [partsBefore, partsAfter] = [before.split('\n\n'), after.split('\n\n')];
-  if (partsBefore.length !== partsAfter.length) return undefined;
-  return partsAfter.flatMap((part, index) => changedLines(partsBefore[index]!, part)).join('\n\n');
+/** Each part of the page (its address with the accessibility tree, the interactive elements, the frames, then notes on
+ * the action) is separated by an empty line and compared with the same part of the page before. */
+function changedParts(before: string, after: string): string {
+  const partsBefore = before.split('\n\n');
+  const changes = after.split('\n\n').flatMap((part, index) => changedLines(partsBefore[index] ?? '', part));
+  return changes.join('\n\n');
 }
 
 /** The lines from the first to the last one that differ, with where they are, or nothing when the part is the same. */
 function changedLines(before: string, after: string): string[] {
   if (before === after) return [];
+  if (before === '') return [after];
   const [old, now] = [before.split('\n'), after.split('\n')];
   const shorter = Math.min(old.length, now.length);
   let head = 0;

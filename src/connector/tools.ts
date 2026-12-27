@@ -5,7 +5,7 @@ import { z } from 'zod';
 import packageJson from '../../package.json' with { type: 'json' };
 import { guideText } from './guide.js';
 import type { HostQuestion } from './host-agent.js';
-import { describeResult } from './result-text.js';
+import { describeResult, describeTests } from './result-text.js';
 import type { SiteProfiles } from './site-profiles.js';
 import type { WalkPlans } from './walk-plans.js';
 import type { WalkRegistry } from './walk-registry.js';
@@ -220,15 +220,18 @@ function registerResultTools(server: McpServer, { walks, reportUrl }: ToolSettin
     {
       title: 'Get the Playwright tests',
       description:
-        'Returns the Playwright tests of what a finished walk confirmed. Only when the user asks for tests, or to save them in their project.',
+        'Returns the Playwright tests of what worked again when a finished walk was repeated. Only when the user asks for tests, or to save them in their project.',
       inputSchema: { walkId },
       annotations: READS,
     },
     ({ walkId: id }) =>
       reportingErrors(() => {
-        const files = walks.require(id).testFiles();
-        if (files.length === 0) return text('There are no tests: the walk is not over, or it confirmed nothing.');
-        return text(files.map(({ name, content }) => `File ${name}:\n\n${content}`).join('\n\n'));
+        const walk = walks.require(id);
+        const files = walk.testFiles();
+        if (walk.state.status !== 'done' || files.length === 0) {
+          return text('There are no tests: the walk is not over, or it confirmed nothing.');
+        }
+        return text(describeTests(walk.state.report, files));
       }),
   );
 }

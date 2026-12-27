@@ -186,6 +186,12 @@ test('a page is sent again only where it changed', () => {
   assert.doesNotMatch(changed, /Row 5|"Buy"/);
   assert.match(changed, /Remaining loop budget: 3 steps\.$/);
 
+  const withNote = `${before}\n\nOpened tab: tab-1.`;
+  const noted = shortenPage(answer(withNote), before);
+  assert.match(noted, /changed[\s\S]*Opened tab: tab-1\./);
+  assert.doesNotMatch(noted, /Row/);
+  assert.match(shortenPage(answer(before), withNote), /^The page is unchanged\./);
+
   const shorter = shortenPage(answer(page(rows.slice(0, 39))), before);
   assert.match(shorter, /replaces 1 line\(s\), the first was: - listitem: Row 39/);
 
@@ -198,14 +204,26 @@ test('a second persona gets its own instructions but not the actions again', () 
   const agent = new HostAgent(() => undefined);
   const tool = (name: string) => ({ name, description: `Does ${name}.`, inputSchema: {} });
   const begin = (systemPrompt: string, ...names: string[]) =>
-    void agent.start({ systemPrompt, tools: names.map(tool), initialInput: 'Page' });
-  begin('You are Noah.', 'click', 'fill');
+    void agent.nextRun().start({ systemPrompt, tools: names.map(tool), initialInput: 'Page' });
+  begin('You are Noah.\n\nGeneral rules.', 'click', 'fill');
   agent.act('click', {});
-  begin('You are Kai.', 'fill');
+  begin('You are Kai.\n\nGeneral rules.', 'fill');
   const { text } = agent.pendingQuestion!;
   assert.match(text, /next persona starts[\s\S]*You are Kai\.[\s\S]*Not available to this persona: click\./);
-  assert.doesNotMatch(text, /Does fill/);
-  assert.match(agent.pendingQuestionInFull!.text, /You are Kai\.[\s\S]*Does fill/);
+  assert.doesNotMatch(text, /Does fill|General rules\./);
+  assert.match(agent.pendingQuestionInFull!.text, /You are Kai\.\n\nGeneral rules\.[\s\S]*Does fill/);
   agent.leave();
   assert.equal(agent.pendingQuestion, undefined);
+});
+
+test('a run its host has finished asks nothing more, and the next one does', async () => {
+  const agent = new HostAgent(() => undefined);
+  const params = { systemPrompt: 'You are Noah.', tools: [], initialInput: 'Page' };
+  const first = agent.nextRun().start(params);
+  agent.finish();
+  await first;
+  const more = await agent.continue({ toolCallId: '1', toolName: 'flowComplete', result: 'Check it first.' });
+  assert.deepEqual(more, { type: 'text', text: '' });
+  void agent.nextRun().start(params);
+  assert.match(agent.pendingQuestion!.text, /Page/);
 });

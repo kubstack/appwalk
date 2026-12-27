@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { createExecutionDirectory } from '../execution/execution-directory.js';
 import type { GeneratedSuiteOutput } from '../execution/generated-suite.js';
 import { generateTestSuite } from '../execution/generation-step.js';
-import { exploreRuns, redactorForArgs, writeDiscoveryArtifacts } from '../execution/orchestrate.js';
+import { exploreRuns, redactorForArgs, writeDiscoveryArtifacts, type RunDriver } from '../execution/orchestrate.js';
 import { writeExecutionReport } from '../execution/report.js';
 import type { RunOptions } from '../execution/run-options.js';
 import type { RunLimits } from '../execution/run-session.js';
@@ -98,8 +98,9 @@ export class Walk {
 
   /** The generated Playwright tests, as files to save side by side. */
   testFiles(): Array<{ name: string; content: string }> {
-    const paths = [this.suite?.specPath, this.suite?.fixtureHelperPath].filter((path) => path !== undefined);
-    return paths.map((path) => ({ name: basename(path), content: readFileSync(path, 'utf8') }));
+    const { directory } = this;
+    if (!this.suite || !directory) return [];
+    return this.suite.shareableFiles.map((name) => ({ name, content: readFileSync(join(directory, name), 'utf8') }));
   }
 
   private changed(): void {
@@ -123,9 +124,10 @@ export class Walk {
   private async explore(planned: RunOptions): Promise<ExecutionReport> {
     const execution = createExecutionDirectory(this.setup.outputRoot);
     this.directory = execution.path;
-    const options = { ...planned, output: execution.path };
+    // The server has no files of the user, and none of its own may be offered to a page.
+    const options = { ...planned, output: execution.path, uploadsDir: join(execution.path, 'uploads') };
     const { proxyServer, writableOrigins } = this.setup;
-    const driver = { agent: this.agent, proxyServer, writableOrigins };
+    const driver: RunDriver = { agentFor: () => this.agent.nextRun(), proxyServer, writableOrigins };
     const batch = await exploreRuns(options, execution.id, this.cancellation.signal, redactorForArgs(options), driver);
     writeDiscoveryArtifacts(batch);
     if (batch.confirmedFlows.length === 0) return writeExecutionReport(batch, 'run', execution);
