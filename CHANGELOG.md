@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.5.2](https://github.com/kubstack/appwalk/compare/v0.5.1...v0.5.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* make report verdicts agree and let tests catch reported problems ([#64](https://github.com/kubstack/appwalk/issues/64)) ([3befedd](https://github.com/kubstack/appwalk/commit/3befedd50d4a14d9cf1240cbf0d7f8d558efeb1d))
+
 ## [0.5.1](https://github.com/kubstack/appwalk/compare/v0.5.0...v0.5.1) (2026-12-27)
 
 
