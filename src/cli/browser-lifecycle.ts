@@ -159,6 +159,22 @@ export function deviceContextOptions(persona?: Persona): Record<string, unknown>
 export class BrowserTracker {
   private readonly launched = new Set<Browser>();
 
+  /** With a proxy, every browser of the run reaches the network through it and in no other way. */
+  constructor(private readonly proxyServer?: string) {}
+
+  async launch(browserType: BrowserType): Promise<Browser> {
+    // Playwright's own handlers would close the browser and end the process the moment a signal arrives (exit code
+    // 130 for SIGINT, 0 for SIGTERM), before the run could stop its work, write its report and exit with a code of
+    // its own. The signals are handled by `withProcessCancellation`, which closes the browsers itself.
+    return this.track(
+      await browserType.launch({
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        ...(this.proxyServer ? { proxy: { server: this.proxyServer } } : {}),
+      }),
+    );
+  }
+
   track(browser: Browser): Browser {
     this.launched.add(browser);
     browser.once('disconnected', () => this.launched.delete(browser));
@@ -190,11 +206,7 @@ export function createBrowserLifecycle(options: BrowserLifecycleOptions): Browse
   const browserType = resolveBrowserType(options.browserEngine);
   const contextOptions = deviceContextOptions(options.persona);
   return {
-    // Playwright's own handlers would close the browser and end the process the moment a signal arrives (exit code
-    // 130 for SIGINT, 0 for SIGTERM), before the run could stop its work, write its report and exit with a code of
-    // its own. The signals are handled by `withProcessCancellation`, which closes the browsers itself.
-    launchBrowser: async () =>
-      options.browsers.track(await browserType.launch({ handleSIGINT: false, handleSIGTERM: false })),
+    launchBrowser: () => options.browsers.launch(browserType),
     createContext: (browser, storageState) =>
       browser.newContext({
         ...contextOptions,

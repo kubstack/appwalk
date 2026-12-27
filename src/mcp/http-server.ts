@@ -1,0 +1,65 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { appLogger } from '../cli/logger-state.js';
+import { logError } from '../logging/logger.js';
+import { createMcpServer, type ToolSettings } from './tools.js';
+
+const MAX_BODY_BYTES = 1_000_000;
+
+const REPORT_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  // The report is one self-contained file that quotes the walked site, so nothing in it may load or send anything.
+  'content-security-policy':
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'x-robots-tag': 'noindex',
+};
+
+/** The MCP endpoint, the reports of its walks and a health check. A report is found only by its random id. */
+export function createHttpServer(settings: ToolSettings): Server {
+  const respond = async (request: IncomingMessage, response: ServerResponse) => {
+    const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+    if (pathname === '/health') return void response.writeHead(200).end('ok');
+    if (pathname === '/mcp') return answerMcp(request, response, settings);
+    const reportOf = /^\/reports\/([\w-]+)$/.exec(pathname)?.[1];
+    const report = reportOf && settings.walks.get(reportOf)?.reportHtml();
+    if (report) return void response.writeHead(200, REPORT_HEADERS).end(report);
+    response.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
+  };
+  return createServer((request, response) => {
+    respond(request, response).catch((error: unknown) => {
+      appLogger.error(`Request failed: ${logError(error)}`);
+      if (response.headersSent) response.destroy();
+      else response.writeHead(500).end();
+    });
+  });
+}
+
+/** Each request stands alone: a walk is found by its id, not by a session, so a client may reconnect at any time. */
+async function answerMcp(request: IncomingMessage, response: ServerResponse, settings: ToolSettings): Promise<void> {
+  if (request.method !== 'POST') return void response.writeHead(405, { allow: 'POST' }).end();
+  const body = await readJson(request);
+  if (body === undefined) return void response.writeHead(400).end();
+  const server = createMcpServer(settings);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  response.on('close', () => void server.close());
+  await server.connect(transport);
+  await transport.handleRequest(request, response, body);
+}
+
+/** The body as JSON, or undefined when it is too large or is not JSON. */
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) return undefined;
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  } catch {
+    return undefined;
+  }
+}

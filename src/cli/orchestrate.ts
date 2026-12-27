@@ -8,10 +8,12 @@ import { Redactor } from '../security/redaction.js';
 import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
 import { exploreApplication, RunRecord } from './application-exploration.js';
 import type { CliArgs } from './args.js';
-import { FlowVerification } from './flow-verification.js';
+import { FlowVerification, type ScenarioPlanner } from './flow-verification.js';
 import { appLogger, setAppLogger } from './logger-state.js';
 import { runWithConcurrencyLimit } from './concurrency.js';
 import { createProvider } from './provider-factory.js';
+import { RedactingProvider } from '../providers/redacting.js';
+import type { LlmProvider } from '../providers/provider.js';
 import { RunSession } from './run-session.js';
 import type { ConfirmedFlow, FlowFinding, RuntimeErrorPhaseEntry } from './run-types.js';
 import { emptySafety, runOutcome, summarizeSafety, summarizeRuntimeErrors } from './run-summaries.js';
@@ -47,6 +49,14 @@ export interface ExplorationRun {
   cancelled?: true;
 }
 
+/** What a run uses instead of its own provider and direct connection when something other than the command line drives
+ * it. The arguments then need no provider or model, and response scenarios, which ask a provider, are off. */
+export interface RunDriver {
+  agent: LlmProvider;
+  /** The proxy every browser of the run goes through. */
+  proxyServer?: string;
+}
+
 export interface ExplorationBatch {
   executionId: string;
   args: CliArgs;
@@ -77,6 +87,12 @@ export function redactorForArgs(args: CliArgs): Redactor {
   ]);
 }
 
+function configuredProvider({ provider, model }: CliArgs): ScenarioPlanner {
+  if (!provider || !model) throw new Error('Provider and model must be configured before starting an exploration run.');
+  // Presence was checked once, before the execution started (`main`); here the key is only read.
+  return { provider, model, apiKey: providerApiKey(provider) };
+}
+
 async function exploreAndVerify(
   args: CliArgs,
   redactor: Redactor,
@@ -84,26 +100,25 @@ async function exploreAndVerify(
   runId: string,
   runName: string,
   signal?: AbortSignal,
+  driver?: RunDriver,
 ): Promise<ExplorationRun> {
   const logger = appLogger.child({ runId, persona: args.personaName ?? runName });
-  const { provider, model } = args;
-  if (!provider || !model) throw new Error('Provider and model must be configured before starting an exploration run.');
-  // Presence was checked once, before the execution started (`main`); here the key is only read.
-  const apiKey = providerApiKey(provider);
+  const planner = driver ? undefined : configuredProvider(args);
+  const agent = planner
+    ? createProvider(planner.provider, planner.model, planner.apiKey, redactor, logger)
+    : new RedactingProvider(driver!.agent, redactor);
 
-  const session = new RunSession(runId, args, redactor, logger);
+  const session = new RunSession(runId, args, redactor, logger, driver?.proxyServer);
   try {
     const browser = await logger.task('Launching browser', () => session.lifecycle.launchBrowser());
     const application = await session.prepareApplication(browser);
     const record = new RunRecord(session, evidenceLog);
-    const agent = createProvider(provider, model, apiKey, redactor, logger);
     const discovery = await exploreApplication(session, application, agent, record, signal);
     const explorationErrors = application.recorder.runtimeErrors.map((error): RuntimeErrorPhaseEntry => ({
       error,
       phase: 'exploration',
     }));
 
-    const planner = { provider, model, apiKey };
     const verification = new FlowVerification(session, record, application.baselineStorageState, planner, signal);
     const { runtimeErrors: replayErrors, error, cancelled, ...results } = await verification.run(discovery);
 
@@ -194,6 +209,7 @@ export async function exploreRuns(
   executionId: string,
   signal?: AbortSignal,
   redactor: Redactor = redactorForArgs(args),
+  driver?: RunDriver,
 ): Promise<ExplorationBatch> {
   mkdirSync(args.output, { recursive: true });
   const evidencePath = join(args.output, 'evidence.jsonl');
@@ -248,6 +264,7 @@ export async function exploreRuns(
           configuredRun.id,
           configuredRun.name,
           signal,
+          driver,
         );
         batchRunLogger.phase(
           `Summary: ${run.replayConfirmedIds.length} of ${run.discovery?.flows.length ?? 0} discovered flow(s) replay-confirmed`,

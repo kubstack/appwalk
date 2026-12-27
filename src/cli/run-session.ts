@@ -78,7 +78,7 @@ export class RunSession {
   readonly guardOptions;
   readonly uploadInputs: UploadInputPolicy;
   /** Every browser this run launches, whichever lifecycle starts it, so the end of the run can close what is left. */
-  readonly browsers = new BrowserTracker();
+  readonly browsers: BrowserTracker;
   readonly lifecycle: BrowserLifecycle;
   /** Which part of the run a blocked request belongs to. */
   phase: SafetyEvent['phase'] = 'exploration';
@@ -92,7 +92,9 @@ export class RunSession {
     readonly args: CliArgs,
     readonly redactor: Redactor,
     readonly logger: Logger,
+    proxyServer?: string,
   ) {
+    this.browsers = new BrowserTracker(proxyServer);
     // The name was checked against the known personas when the options were resolved (`applyConfig`).
     this.persona = args.personaName ? PERSONAS[args.personaName] : undefined;
     this.guardOptions = {
