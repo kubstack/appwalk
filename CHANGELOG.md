@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.5.1](https://github.com/kubstack/appwalk/compare/v0.5.0...v0.5.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* add each flow's generated test, the persona descriptions and the details of response variants to report.json ([4a13b7f](https://github.com/kubstack/appwalk/commit/4a13b7fe0c23510cb163ff89034270aa288be859))
+* redesign report.html, with separate pages for problems, personas, tests, response variants and coverage ([4a13b7f](https://github.com/kubstack/appwalk/commit/4a13b7fe0c23510cb163ff89034270aa288be859))
+
 ## [0.5.0](https://github.com/kubstack/appwalk/compare/v0.4.0...v0.5.0) (2026-12-27)
 
 
