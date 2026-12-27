@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyReplayFailure } from '../../src/cli/run-summaries.js';
+import { classifyReplayFailure } from '../../src/execution/run-summaries.js';
 import type { RuntimeErrorEntry } from '../../src/evidence/recorder.js';
 import type { ReplayResult } from '../../src/verify/replay.js';
 

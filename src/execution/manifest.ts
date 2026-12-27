@@ -1,0 +1,122 @@
+import { readFileSync, statSync } from 'node:fs';
+import type { PersonaIntent } from '../agent/personas.js';
+import { formatArtifactIssues, MAX_ARTIFACT_FILE_BYTES, validateDiscoveryManifest } from '../artifacts/validation.js';
+import type { AuthMethod } from '../auth-method.js';
+import type { FlowEntries } from '../codegen/spec.js';
+import type { EvidenceEntry } from '../evidence/log.js';
+import type { ReportStopReason } from '../report/contract.js';
+import type { ResponseFixture, ResponseVariant } from '../response/variants.js';
+import { codegenStartUrl, fixtureBaseId } from './run-types.js';
+
+export interface DiscoveryManifestFlow {
+  id: number;
+  runId: string;
+  runFlowIndex: number;
+  name: string;
+  title?: string;
+  verified: boolean;
+  replayConfirmed: boolean;
+  startIndex: number;
+  endIndex: number;
+  startUrl: string;
+  /** Names the flow gave to records it created (see `findOwnNames`); its test makes them new on every run. */
+  ownNames?: string[];
+  responseFixtures?: ResponseFixture[];
+  origin?: 'discovered' | 'derived';
+  sourceFlowId?: number;
+  scenarioId?: string;
+  responseVariant?: ResponseVariant;
+  finding?: {
+    status: 'confirmed' | 'suspected';
+    summary: string;
+    failure?: string;
+  };
+}
+
+export interface DiscoveryManifest {
+  version: 3;
+  executionId?: string;
+  url: string;
+  createdAt: string;
+  exhausted: boolean;
+  intent: {
+    scope?: string;
+    expectations: string[];
+  };
+  runs: DiscoveryManifestRun[];
+  flows: DiscoveryManifestFlow[];
+}
+
+export interface DiscoveryManifestRun {
+  id: string;
+  name: string;
+  /** The account the run signed in as, and how: `generate` must be given that account's login or session again. */
+  account: string;
+  auth: AuthMethod;
+  persona?: string;
+  personaIntent?: PersonaIntent;
+  /** The persona's Playwright device profile, so `generate` reproduces the emulation the run explored with. */
+  devicePreset?: string;
+  maxSteps: number;
+  scope?: string;
+  expectations: string[];
+  exhausted: boolean;
+  stopReason?: ReportStopReason;
+  flowIds: number[];
+  error?: string;
+}
+
+export function loadManifest(path: string): DiscoveryManifest {
+  if (statSync(path).size > MAX_ARTIFACT_FILE_BYTES) {
+    throw new Error(`Discovery manifest exceeds the ${MAX_ARTIFACT_FILE_BYTES} byte safety limit: ${path}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, 'utf-8'));
+  } catch (error) {
+    throw new Error(`Invalid discovery manifest ${path}: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
+  }
+  const issues = validateDiscoveryManifest(parsed);
+  if (issues.length > 0) throw new Error(`Invalid discovery manifest ${path}: ${formatArtifactIssues(issues)}`);
+  return parsed as DiscoveryManifest;
+}
+
+/**
+ * The flows a manifest's selected entries describe, each with the evidence of its own steps and with what its run
+ * carries: device, account, and the grouping of a base flow with its variants. This is the mirror of what `run`
+ * hands to code generation straight from its exploration.
+ */
+export function flowsFromManifest(
+  manifest: DiscoveryManifest,
+  entries: EvidenceEntry[],
+  selected: DiscoveryManifestFlow[],
+): FlowEntries[] {
+  const runs = new Map(manifest.runs.map((run) => [run.id, run]));
+  return selected.map((flow) => {
+    const run = runs.get(flow.runId)!;
+    const flowEntries = entries.filter((entry) =>
+      flow.origin === 'derived'
+        ? entry.runId === flow.runId && entry.scenarioId === flow.scenarioId
+        : entry.runId === flow.runId && entry.scenarioId === undefined && entry.flowIndex === flow.runFlowIndex,
+    );
+    return {
+      name: `${run.name}: ${flow.name}`,
+      title: flow.title,
+      entries: flowEntries,
+      startUrl: codegenStartUrl(flow.runFlowIndex, flow.startUrl),
+      ownNames: flow.ownNames,
+      responseFixtures: flow.responseFixtures,
+      origin: flow.origin,
+      fixtureBaseId: fixtureBaseId(flow.runId, flow.runFlowIndex),
+      baseResponseFixtures:
+        flow.origin === 'derived'
+          ? manifest.flows.find((candidate) => candidate.id === flow.sourceFlowId)?.responseFixtures
+          : undefined,
+      responseVariant: flow.responseVariant,
+      devicePreset: run.devicePreset,
+      account: run.account,
+    };
+  });
+}

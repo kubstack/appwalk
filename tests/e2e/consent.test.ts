@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { dismissKnownConsentBanner } from '../../src/browser/consent.js';
-import { writeGeneratedSuite } from '../../src/cli/generated-suite.js';
+import { writeGeneratedSuite } from '../../src/execution/generated-suite.js';
 
 async function consentFixturePage(browser: import('playwright').Browser) {
   const page = await browser.newPage();

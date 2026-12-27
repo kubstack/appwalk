@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { login } from '../../src/browser/login.js';
-import { writeGeneratedSuite } from '../../src/cli/generated-suite.js';
+import { writeGeneratedSuite } from '../../src/execution/generated-suite.js';
 
 async function loginFixturePage(browser: import('playwright').Browser) {
   const page = await browser.newPage();

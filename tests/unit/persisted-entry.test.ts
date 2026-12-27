@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toPersistedEntry } from '../../src/cli/persisted-entry.js';
+import { toPersistedEntry } from '../../src/execution/persisted-entry.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import { Redactor } from '../../src/security/redaction.js';
 

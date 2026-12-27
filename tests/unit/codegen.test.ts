@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { generateSpec, generateSpecBundle } from '../../src/codegen/spec.js';
 import { escapeJsString, serializeJsValue, toLocatorExpression } from '../../src/codegen/locator.js';
-import { skippedTestsNotice, writeGeneratedSuite } from '../../src/cli/generated-suite.js';
+import { skippedTestsNotice, writeGeneratedSuite } from '../../src/execution/generated-suite.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import { UploadInputPolicy } from '../../src/security/upload-inputs.js';
 import { defaultRedactor } from '../../src/security/redaction.js';

@@ -7,9 +7,9 @@ import { EvidenceLog, readEvidenceLog, type EvidenceEntry, type EvidenceReadIssu
 import { Redactor } from '../security/redaction.js';
 import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
 import { exploreApplication, RunRecord } from './application-exploration.js';
-import type { CliArgs } from './args.js';
+import type { RunOptions } from './run-options.js';
 import { FlowVerification, type ScenarioPlanner } from './flow-verification.js';
-import { appLogger, setAppLogger } from './logger-state.js';
+import { appLogger, setAppLogger } from '../logging/app-logger.js';
 import { runWithConcurrencyLimit } from './concurrency.js';
 import { createProvider } from './provider-factory.js';
 import { RedactingProvider } from '../providers/redacting.js';
@@ -33,7 +33,7 @@ export { writeDiscoveryArtifacts } from './discovery-manifest-writer.js';
 export interface ExplorationRun {
   runId: string;
   runName: string;
-  args: CliArgs;
+  args: RunOptions;
   evidencePath: string;
   allEntries: EvidenceEntry[];
   discovery?: LoopResult;
@@ -59,7 +59,7 @@ export interface RunDriver {
 
 export interface ExplorationBatch {
   executionId: string;
-  args: CliArgs;
+  args: RunOptions;
   evidencePath: string;
   runs: ExplorationRun[];
   allEntries: EvidenceEntry[];
@@ -70,7 +70,7 @@ export interface ExplorationBatch {
   redactor: Redactor;
 }
 
-export function redactorForArgs(args: CliArgs): Redactor {
+export function redactorForArgs(args: RunOptions): Redactor {
   // Before the provider is resolved (arguments only) any provider's key may be the one in use.
   const providerKeys = args.provider
     ? [providerApiKey(args.provider)]
@@ -87,14 +87,14 @@ export function redactorForArgs(args: CliArgs): Redactor {
   ]);
 }
 
-function configuredProvider({ provider, model }: CliArgs): ScenarioPlanner {
+function configuredProvider({ provider, model }: RunOptions): ScenarioPlanner {
   if (!provider || !model) throw new Error('Provider and model must be configured before starting an exploration run.');
   // Presence was checked once, before the execution started (`main`); here the key is only read.
   return { provider, model, apiKey: providerApiKey(provider) };
 }
 
 async function exploreAndVerify(
-  args: CliArgs,
+  args: RunOptions,
   redactor: Redactor,
   evidenceLog: EvidenceLog,
   runId: string,
@@ -147,7 +147,7 @@ async function exploreAndVerify(
   }
 }
 
-export function createPersonaRuns(args: CliArgs): Array<{ id: string; name: string; args: CliArgs }> {
+export function createPersonaRuns(args: RunOptions): Array<{ id: string; name: string; args: RunOptions }> {
   const configuredRuns: RunConfig[] = args.runs?.length
     ? args.runs
     : [{ name: args.personaName ? `${args.personaName} baseline` : 'default' }];
@@ -205,7 +205,7 @@ export function waitingForSharedAccounts(runs: readonly PersonaRun[]): string | 
 /** `redactor` is the one the rest of the execution (its log) uses too, so what a run learns, such as a session, is
  * known everywhere at once. */
 export async function exploreRuns(
-  args: CliArgs,
+  args: RunOptions,
   executionId: string,
   signal?: AbortSignal,
   redactor: Redactor = redactorForArgs(args),

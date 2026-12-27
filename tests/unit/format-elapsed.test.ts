@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flowSimilarityKey } from '../../src/cli/report.js';
+import { flowSimilarityKey } from '../../src/execution/report.js';
 import { formatElapsed } from '../../src/logging/logger.js';
 
 test('a duration is shown in the unit that fits it, and never as 60 seconds', () => {

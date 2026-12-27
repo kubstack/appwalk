@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { applyConfig, parseArgs } from '../../src/cli/args.js';
-import { exploreRuns } from '../../src/cli/orchestrate.js';
+import { exploreRuns } from '../../src/execution/orchestrate.js';
 import { Redactor } from '../../src/security/redaction.js';
 import { listen, runCli, scriptedModel } from './scripted-model.js';
 

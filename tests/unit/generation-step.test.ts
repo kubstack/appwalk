@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { applyConfig, parseArgs } from '../../src/cli/args.js';
-import { generateTestSuite } from '../../src/cli/generation-step.js';
-import type { ExplorationBatch, ExplorationRun } from '../../src/cli/orchestrate.js';
-import { emptySafety } from '../../src/cli/run-summaries.js';
-import type { ConfirmedFlow } from '../../src/cli/run-types.js';
-import { writeExecutionReport } from '../../src/cli/report.js';
+import { generateTestSuite } from '../../src/execution/generation-step.js';
+import type { ExplorationBatch, ExplorationRun } from '../../src/execution/orchestrate.js';
+import { emptySafety } from '../../src/execution/run-summaries.js';
+import type { ConfirmedFlow } from '../../src/execution/run-types.js';
+import { writeExecutionReport } from '../../src/execution/report.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import { Redactor } from '../../src/security/redaction.js';
 

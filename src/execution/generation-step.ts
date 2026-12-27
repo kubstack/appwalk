@@ -4,8 +4,8 @@ import { createUploadInputPolicy } from '../security/upload-inputs.js';
 import { logCodegenCompleted, logCodegenPlan } from './codegen-log.js';
 import { toCodegenAccounts, writeGeneratedSuite, type GeneratedSuiteOutput } from './generated-suite.js';
 import { accountsOf } from '../accounts.js';
-import { appLogger } from './logger-state.js';
-import type { CliArgs } from './args.js';
+import { appLogger } from '../logging/app-logger.js';
+import type { RunOptions } from './run-options.js';
 import type { ExplorationBatch } from './orchestrate.js';
 import type { ReportGeneration } from './report.js';
 
@@ -23,7 +23,7 @@ export interface GenerationStepResult {
  * It never throws for a problem with the flows or the settings: a suite that cannot be generated, wholly or in
  * part, is a finding about the execution, not a reason to lose the results it paid for.
  */
-export function generateTestSuite(batch: ExplorationBatch, args: CliArgs): GenerationStepResult {
+export function generateTestSuite(batch: ExplorationBatch, args: RunOptions): GenerationStepResult {
   const flows = batch.confirmedFlows;
   logCodegenPlan(appLogger, 'run', flows);
   let suite: GeneratedSuiteOutput | undefined;

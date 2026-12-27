@@ -296,6 +296,17 @@ function looksLikeCompletion(ctx: VerificationContext): boolean {
   return hasExplicitMetExpectation(ctx) || reachedSuccessSignal(ctx) || (ctx.completedDownloads ?? 0) > 0;
 }
 
+/**
+ * The flow's outcome was checked and no check could be decided, and the page or a download does not show success either.
+ * Whatever else a mode would go by (no duplicate request, an alert somewhere), a test of such a flow would have nothing
+ * to assert about its outcome.
+ */
+function outcomeStayedUnchecked(ctx: VerificationContext): boolean {
+  const checks = ctx.expectations ?? [];
+  const undecided = checks.length > 0 && checks.every((check) => check.status === 'unknown');
+  return undecided && !reachedSuccessSignal(ctx) && (ctx.completedDownloads ?? 0) === 0;
+}
+
 /** Whether a met check shows something the flow brought about: what it read was not on the page the flow started on. */
 function showsSomethingNew(expectation: ExpectationObservation, ctx: VerificationContext): boolean {
   if (expectation.status !== 'met') return false;
@@ -381,6 +392,7 @@ export function performedCoreAction(
  * own conditions are mutually exclusive by construction (`completion` requires a state change,
  * `preservation` requires none), so AND across them would reject everything. */
 export function verifyFlow(mode: VerificationMode | VerificationMode[], ctx: VerificationContext): boolean {
+  if (outcomeStayedUnchecked(ctx)) return false;
   const modes = Array.isArray(mode) ? mode : [mode];
   return modes.some((m) => verifySingle(m, ctx));
 }

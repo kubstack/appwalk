@@ -7,7 +7,7 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 import { buildSystemPrompt, runAgentLoop } from '../../src/agent/loop.js';
 import { captureSnapshot } from '../../src/browser/snapshot.js';
-import { attachPopupDetection } from '../../src/cli/orchestrate.js';
+import { attachPopupDetection } from '../../src/execution/orchestrate.js';
 import type { TabRegistryHandle } from '../../src/agent/tools.js';
 import { EvidenceRecorder } from '../../src/evidence/recorder.js';
 import { Logger } from '../../src/logging/logger.js';

@@ -38,6 +38,21 @@ export default tseslint.config(
     },
   },
   {
+    // The command line and the MCP server are two ways into the same program: each may use everything else, and
+    // nothing else may use them, so what one of them needs from the other belongs in the shared part.
+    files: ['src/**/*.ts'],
+    ignores: ['src/cli/**', 'src/mcp/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: ['**/cli/*', '**/mcp/*'] }] },
+  },
+  {
+    files: ['src/mcp/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: ['**/cli/*'] }] },
+  },
+  {
+    files: ['src/cli/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: ['**/mcp/*'] }] },
+  },
+  {
     // The destructive-action guard is a context-level route, which Playwright runs after every page-level
     // route. A page route that sends a request itself (`continue()`/`fetch()`) therefore bypasses it. Pass
     // requests on with `route.fallback()`; the guard (src/safety/guard.ts) is the one place that may send.

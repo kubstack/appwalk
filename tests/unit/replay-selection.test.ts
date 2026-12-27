@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Persona } from '../../src/agent/personas.js';
-import { selectFlowsForReplay } from '../../src/cli/run-summaries.js';
+import { selectFlowsForReplay } from '../../src/execution/run-summaries.js';
 
 const flow = (verified: boolean) => ({ verified }) as Parameters<typeof selectFlowsForReplay>[0][number];
 const acted = [{ toolCall: { name: 'click' } }];

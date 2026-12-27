@@ -5,7 +5,7 @@ import { verificationModesFor } from '../agent/verification.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import type { BrowserLifecycle } from '../browser/actions.js';
 import type { FlowResult } from '../agent/loop.js';
-import type { CliArgs } from './args.js';
+import type { RunOptions } from './run-options.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { ExpectationObservation } from '../types.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
@@ -38,7 +38,7 @@ export interface ReplayExecutionInput {
   runId: string;
   actions: ToolCall[];
   expectedExpectations: ExpectationObservation[];
-  args: CliArgs;
+  args: RunOptions;
   persona?: Persona;
   redactor: Redactor;
   flowLogger: Logger;
@@ -51,7 +51,7 @@ export interface ReplayExecutionInput {
   getSafetyBlockCount: () => number;
   navigateOrLogin: (
     page: Page,
-    args: CliArgs,
+    args: RunOptions,
     hasPreloadedState?: boolean,
     startUrl?: string,
     logger?: Logger,
@@ -185,6 +185,6 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
   }
 }
 
-function joinTracePath(args: CliArgs, runId: string, flowIndex: number): string {
+function joinTracePath(args: RunOptions, runId: string, flowIndex: number): string {
   return join(args.output, 'traces', `${runId}-flow-${flowIndex + 1}.zip`);
 }

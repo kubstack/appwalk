@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_ACCOUNT } from '../accounts.js';
-import type { CliArgs } from '../cli/args.js';
-import { createExecutionDirectory } from '../cli/execution.js';
-import { generateTestSuite } from '../cli/generation-step.js';
-import { appLogger } from '../cli/logger-state.js';
-import { exploreRuns, redactorForArgs, writeDiscoveryArtifacts } from '../cli/orchestrate.js';
-import { writeExecutionReport } from '../cli/report.js';
+import type { RunOptions } from '../execution/run-options.js';
+import { createExecutionDirectory } from '../execution/execution-directory.js';
+import { generateTestSuite } from '../execution/generation-step.js';
+import { appLogger } from '../logging/app-logger.js';
+import { exploreRuns, redactorForArgs, writeDiscoveryArtifacts } from '../execution/orchestrate.js';
+import { writeExecutionReport } from '../execution/report.js';
 import { logError } from '../logging/logger.js';
 import type { ExecutionReport } from '../report/contract.js';
 import { HostAgent } from './host-agent.js';
@@ -130,9 +130,8 @@ export class Walk {
 
 /** The settings of a walk. What a host cannot choose stays at its safe value: requests that may write are blocked, and
  * no local file is read. */
-function walkArgs({ url, persona, goal, checks, maxActions }: WalkRequest, output: string): CliArgs {
+function walkArgs({ url, persona, goal, checks, maxActions }: WalkRequest, output: string): RunOptions {
   return {
-    command: 'run',
     url,
     output,
     maxSteps: maxActions,
@@ -148,7 +147,5 @@ function walkArgs({ url, persona, goal, checks, maxActions }: WalkRequest, outpu
     // Checks hold within a scope, so there is always one when there are any.
     scope: goal ?? (checks.length > 0 ? 'The parts of the application the expectations describe.' : undefined),
     expectations: checks,
-    cliSpecified: new Set(),
-    logLevel: 'normal',
   };
 }

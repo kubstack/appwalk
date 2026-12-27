@@ -5,7 +5,7 @@ import { renderRows, type ArtifactRow } from '../report/terminal-summary.js';
 import { SAFE_METHODS_TEXT } from '../safety/methods.js';
 import type { Redactor } from '../security/redaction.js';
 import type { CliArgs } from './args.js';
-import { createPersonaRuns } from './orchestrate.js';
+import { createPersonaRuns } from '../execution/orchestrate.js';
 
 interface ResolvedRunLog {
   name: string;
@@ -81,6 +81,8 @@ export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnab
       value: [
         safety,
         ...(args.allowOrigins.length > 0 ? [`other allowed origins: ${args.allowOrigins.join(', ')}`] : []),
+        ...(args.safetyRules?.allow ? [`always allowed: ${args.safetyRules.allow.join(', ')}`] : []),
+        ...(args.safetyRules?.block ? [`always blocked: ${args.safetyRules.block.join(', ')}`] : []),
         ...(args.safetyConfigPath ? [`URL rules: ${args.safetyConfigPath}`] : []),
       ].join('; '),
     },

@@ -804,3 +804,22 @@ test('a flow the agent judged as expected is verified by a check of something ne
   assert.equal(verify('as_expected', moved, 'recovery'), false, 'no failure happened to recover from');
   assert.deepEqual(verificationModesFor('preservation', 'as_expected'), ['preservation']);
 });
+
+test('a flow whose only checks could not be decided is not verified by what else its mode goes by', () => {
+  const undecided: ExpectationObservation = {
+    expectationIndex: 1,
+    status: 'unknown',
+    assertion: 'hidden',
+    locator: 'role=listitem',
+    detail: 'matched nothing at any point',
+  };
+  const quietBurst = { burstNetwork: [], expectations: [undecided] };
+  assert.equal(verifyFlow('stability', context(quietBurst)), false);
+  const alert = { finalSnapshot: '- heading: Form\n- alert: Enter a name' };
+  assert.equal(verifyFlow('rejection', context({ ...alert, expectations: [undecided] })), false);
+  assert.equal(verifyFlow('rejection', context(alert)), true);
+  const met: ExpectationObservation = { ...undecided, status: 'met', assertion: 'visible' };
+  assert.equal(verifyFlow('stability', context({ ...quietBurst, expectations: [undecided, met] })), true);
+  const confirmation = { finalSnapshot: '- heading: Thank you for your order', expectations: [undecided] };
+  assert.equal(verifyFlow('completion', context(confirmation)), true, 'a test can assert the confirmation itself');
+});

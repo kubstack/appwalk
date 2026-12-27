@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { appLogger } from '../cli/logger-state.js';
+import { appLogger } from '../logging/app-logger.js';
 import { logError } from '../logging/logger.js';
 import { createMcpServer, type ToolSettings } from './tools.js';
 

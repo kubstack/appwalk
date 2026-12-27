@@ -9,7 +9,7 @@ import {
   type ResponseVariantParseResult,
 } from '../response/variants.js';
 import { createProvider } from './provider-factory.js';
-import { appLogger } from './logger-state.js';
+import { appLogger } from '../logging/app-logger.js';
 import { Redactor } from '../security/redaction.js';
 import type { Logger } from '../logging/logger.js';
 import type { ExpectationObservation, StepResult } from '../types.js';

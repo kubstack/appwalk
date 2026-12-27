@@ -1,4 +1,4 @@
-import { Logger } from '../logging/logger.js';
+import { Logger } from './logger.js';
 
 export let appLogger = new Logger('normal');
 

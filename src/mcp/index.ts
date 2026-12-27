@@ -1,4 +1,4 @@
-import { appLogger } from '../cli/logger-state.js';
+import { appLogger } from '../logging/app-logger.js';
 import { logError } from '../logging/logger.js';
 import { createHttpServer } from './http-server.js';
 import { PublicNetworkProxy } from './public-network.js';

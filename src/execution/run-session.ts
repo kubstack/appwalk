@@ -14,7 +14,7 @@ import { createOriginPolicy } from '../safety/origin-policy.js';
 import type { Redactor } from '../security/redaction.js';
 import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import { createUploadInputPolicy, type UploadInputPolicy } from '../security/upload-inputs.js';
-import type { CliArgs } from './args.js';
+import type { RunOptions } from './run-options.js';
 import { BrowserTracker, createBrowserLifecycle, type FlowBaselineState } from './browser-lifecycle.js';
 import {
   attachCrashDetection,
@@ -23,13 +23,13 @@ import {
   createTraceSession,
   type TraceSession,
 } from './browser-observability.js';
-import { appLogger } from './logger-state.js';
+import { appLogger } from '../logging/app-logger.js';
 import { blockedRequestCount } from './run-summaries.js';
 import type { SafetyEvent } from './run-types.js';
 
 export async function navigateOrLogin(
   page: Page,
-  args: CliArgs,
+  args: RunOptions,
   hasPreloadedState = false,
   startUrl = args.url,
   logger = appLogger,
@@ -51,9 +51,13 @@ export async function navigateOrLogin(
   }
 }
 
-function loadSafetyConfig(path: string | undefined): SafetyConfig | undefined {
-  if (!path) return undefined;
-  return JSON.parse(readFileSync(path, 'utf-8')) as SafetyConfig;
+/** The URL rules of a run: the ones given directly and the ones in the rules file. */
+function safetyRulesOf({ safetyRules, safetyConfigPath }: RunOptions): SafetyConfig {
+  const file = safetyConfigPath ? (JSON.parse(readFileSync(safetyConfigPath, 'utf-8')) as SafetyConfig) : undefined;
+  return {
+    allow: [...(safetyRules?.allow ?? []), ...(file?.allow ?? [])],
+    block: [...(safetyRules?.block ?? []), ...(file?.block ?? [])],
+  };
 }
 
 /** The signed-in application, ready to be explored. */
@@ -89,7 +93,7 @@ export class RunSession {
 
   constructor(
     readonly runId: string,
-    readonly args: CliArgs,
+    readonly args: RunOptions,
     readonly redactor: Redactor,
     readonly logger: Logger,
     proxyServer?: string,
@@ -100,7 +104,7 @@ export class RunSession {
     this.guardOptions = {
       originPolicy: createOriginPolicy(args.url, args.allowOrigins),
       allowDestructive: args.allowDestructive,
-      config: loadSafetyConfig(args.safetyConfigPath),
+      config: safetyRulesOf(args),
       logger,
       onBlocked: (request: BlockedRequest) => {
         this.safetyEvents.push({ phase: this.phase, ...request });
