@@ -70,6 +70,7 @@ try {
   const version = run(binary, ['--version']).trim();
   if (version !== expectedVersion) throw new Error(`appwalk --version printed "${version}", not ${expectedVersion}`);
   if (!run(binary, ['--help']).startsWith('Usage:')) throw new Error('appwalk --help did not print the usage');
+  if (!run(binary, ['chat']).includes('prepare')) throw new Error('appwalk chat did not print its guide');
 
   console.log('Exploring a page with the installed command ...');
   mkdirSync(join(project, 'agent-inputs', 'uploads'), { recursive: true });

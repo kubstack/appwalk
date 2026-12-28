@@ -1,6 +1,6 @@
 # Commands and options
 
-Appwalk exposes three commands. The command parser accepts the long forms shown below and the short aliases where noted.
+Appwalk exposes three commands, and [`appwalk chat`](chat.md) for the assistant of a chat. The command parser accepts the long forms shown below and the short aliases where noted.
 
 ## `run`
 

@@ -1,4 +1,5 @@
 import { runAgentLoop, type LoopResult, type LoopStep } from '../agent/loop.js';
+import type { AgentLoopOptions } from '../agent/loop-options.js';
 import type { EvidenceEntry, EvidenceLog } from '../evidence/log.js';
 import type { EvidenceRecorder } from '../evidence/recorder.js';
 import type { LlmProvider } from '../providers/provider.js';
@@ -66,7 +67,7 @@ export async function exploreApplication(
   { page, recorder, baselineStorageState }: PreparedApplication,
   provider: LlmProvider,
   record: RunRecord,
-  signal: AbortSignal | undefined,
+  { signal, contextCheckpointActions }: Pick<AgentLoopOptions, 'signal' | 'contextCheckpointActions'>,
 ): Promise<LoopResult> {
   const { args, logger, lifecycle, trace } = session;
   logger.phase('Exploring application');
@@ -84,6 +85,7 @@ export async function exploreApplication(
     safety: session.guardOptions,
     uploadInputs: session.uploadInputs,
     signal,
+    contextCheckpointActions,
     startFlowPage: createFlowStarter({ lifecycle, baseline: baselineStorageState, logger }),
     browserRestartHooks: trace,
     browserLifecycle: lifecycle,

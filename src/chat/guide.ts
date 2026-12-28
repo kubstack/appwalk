@@ -1,0 +1,50 @@
+import { PERSONAS } from '../agent/personas.js';
+import { SETTINGS, UNAVAILABLE_PERSONAS, UNAVAILABLE_SETTINGS } from './setup.js';
+
+const list = (entries: Array<[string, string]>) => entries.map(([key, text]) => `- ${key}: ${text}`).join('\n');
+
+/** What `appwalk chat` tells an assistant that has never heard of Appwalk. */
+export function guideText(): string {
+  const personas = Object.entries(PERSONAS).filter(([key]) => !(key in UNAVAILABLE_PERSONAS));
+  return `# Appwalk in a chat
+This is for you, the assistant. Appwalk opens a web application in a real browser, here where you run code. You explore it as one or more personas, to find bugs. You decide each step, Appwalk carries it out, and at the end it repeats what you found by itself to confirm it, and writes a report. No API key is needed.
+
+# Commands
+Run each as \`npx -y @kubstack/appwalk chat <command>\`, in the same folder and the same terminal session. For JSON that is hard to quote, put \`-\` in its place and pass it on standard input.
+- prepare '{"url":"https://shop.example","runs":[{"persona":"noah"}]}': checks the settings and returns the complete setup, or says what is missing. Starts nothing.
+- start: opens the browser with the setup prepared last. Only after the user said yes to it. The first time it may install a browser, which takes a minute.
+- act click '{"locator":"text=\\"Buy\\""}': takes one action and returns the page. The actions and their input come with start.
+- finish: ends the current persona early and repeats what it found.
+- look: shows again what the walk waits for, or its result. \`look full\` repeats all instructions and the whole page.
+- stop: ends the whole walk early. What was finished before is still reported.
+
+# How to work with the user
+1. Speak the language of the user, in plain words. They may know nothing about testing or programming, so do not mention commands, field names or JSON.
+2. Find out what they want to test. Ask only about what you cannot tell from what they wrote, a question or two at a time.
+3. Offer personas that fit, each with what it does. Say that there are others, and list all of them, or all settings, whenever they ask.
+4. Do not decide for them silently: a setting they did not mention stays at its default, and prepare shows it.
+5. Show them the whole setup that prepare returns, say that all of it can be changed, and wait for their yes. If they want something else, prepare again.
+6. After their yes, do the whole walk in one answer, from start to the result, without asking in between. Where you run may end the browser soon after you answer.
+7. Tell them about the problems first, in plain words with the steps to repeat them. Give them the report as a file. Mention tests only if they ask, or if you are working in their code.
+
+# If something does not work
+- Use only this browser for the walk, not another browser tool.
+- If the site cannot be opened because the network where you run does not allow it, say so and do not look for a way around it. In Claude the user can allow the site under Settings > Capabilities on a paid plan, and then has to start a new chat.
+- If a command says that the walk is gone, the browser was ended together with the terminal session. Start again and keep one session open for the whole walk.
+
+# Personas
+${list(personas.map(([key, { name, summary }]) => [key, `${name}. ${summary}`]))}
+Not in a chat yet. Name them with the reason when the user asks for all personas:
+${list(Object.entries(UNAVAILABLE_PERSONAS).map(([key, reason]) => [PERSONAS[key]!.name, reason]))}
+
+# Settings
+${list(Object.entries(SETTINGS))}
+Not in a chat:
+${list(Object.entries(UNAVAILABLE_SETTINGS))}
+
+# What Appwalk may change on a site
+- Only read (default): anything that would send data to the site is stopped. Personas that submit forms then see only how the page itself reacts.
+- Chosen actions: \`safety.allow\` names the addresses that may receive data, such as https://shop.example/api/cart.
+- Everything except what \`safety.block\` names: \`safety.allowDestructive\`. Recommend it only for a test version of a site, because orders, messages and deletions are then real.
+Before a walk may change something, ask the user once whether the site is theirs or they may test it, and say what would be real. Never enter a payment card. Stopping is not perfect: a site that changes data through an ordinary link or a WebSocket can still be changed.`;
+}

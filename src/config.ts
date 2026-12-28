@@ -51,7 +51,12 @@ export interface AppwalkConfig {
   accounts?: Record<string, AccountConfig>;
   safety?: {
     allowDestructive?: boolean;
+    /** A JSON file with `allow` and `block` rules, like the two below. */
     config?: string;
+    /** Addresses that pass whatever their method. */
+    allow?: string[];
+    /** Addresses that never pass, unless an `allow` rule names them too. */
+    block?: string[];
     /** Origins besides the application's own that `navigate` and `apiRequest` may reach. */
     allowOrigins?: string[];
   };
@@ -248,35 +253,35 @@ function validateAccount(value: unknown, label: string, path: string): void {
   validateCredentialPair(account.email, account.password, `${path} ${label}`);
 }
 
-function validateConfig(value: unknown, path: string): AppwalkConfig {
+/** Everything a config file can set. */
+export const CONFIG_KEYS = [
+  'version',
+  'url',
+  'output',
+  'provider',
+  'model',
+  'browser',
+  'persona',
+  'maxSteps',
+  'maxConcurrentPersonas',
+  'screenshots',
+  'trace',
+  'responses',
+  'auth',
+  'accounts',
+  'safety',
+  'uploads',
+  'scope',
+  'expect',
+  'runs',
+] as const satisfies ReadonlyArray<keyof AppwalkConfig>;
+
+/** Checks settings in the form of the config file. `path` says where they came from, for the messages. */
+export function validateConfig(value: unknown, path: string): AppwalkConfig {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error(`Config must contain an object: ${path}`);
   const config = value as Record<string, unknown>;
-  validateKnownKeys(
-    config,
-    [
-      'version',
-      'url',
-      'output',
-      'provider',
-      'model',
-      'browser',
-      'persona',
-      'maxSteps',
-      'maxConcurrentPersonas',
-      'screenshots',
-      'trace',
-      'responses',
-      'auth',
-      'accounts',
-      'safety',
-      'uploads',
-      'scope',
-      'expect',
-      'runs',
-    ],
-    path,
-  );
+  validateKnownKeys(config, CONFIG_KEYS, path);
   if (config.version !== 1) throw new Error(`Unsupported config version in ${path}. Expected version: 1.`);
   if (config.provider !== undefined && !isProvider(config.provider)) throw new Error(`Invalid provider in ${path}.`);
   if (config.model !== undefined && !isNonEmptyString(config.model))
@@ -330,11 +335,14 @@ function validateConfig(value: unknown, path: string): AppwalkConfig {
   }
   if (config.safety !== undefined) {
     const safety = validateObject(config.safety, 'safety', path);
-    validateKnownKeys(safety, ['allowDestructive', 'config', 'allowOrigins'], `${path}.safety`, {
+    validateKnownKeys(safety, ['allowDestructive', 'config', 'allow', 'block', 'allowOrigins'], `${path}.safety`, {
       blockMethods: `only ${SAFE_METHODS_TEXT} pass unless allowDestructive is true; allow a single address with a URL allow rule instead.`,
     });
     if (safety.allowDestructive !== undefined && typeof safety.allowDestructive !== 'boolean') {
       throw new Error(`safety.allowDestructive must be a boolean in ${path}.`);
+    }
+    for (const key of ['allow', 'block'] as const) {
+      if (safety[key] !== undefined) validateStringList(safety[key], `safety.${key}`, path);
     }
     if (safety.allowOrigins !== undefined) {
       validateStringList(safety.allowOrigins, 'safety.allowOrigins', path);

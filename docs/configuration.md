@@ -44,7 +44,9 @@ auth:
 
 safety:
   allowDestructive: false # set true only against a disposable or staging target where mutations are safe
-  # Optional JSON file with URL rules.
+  # Optional URL rules, here or in a JSON file.
+  # allow: [https://your-app.example/api/cart]
+  # block: [https://your-app.example/api/admin/**]
   # config: ./safety.json
   # Origins besides the application's own that navigate and apiRequest may reach (see Safety below).
   # allowOrigins: [https://api.example.com]
@@ -98,6 +100,8 @@ A path written in the config file (`output`, `auth.storageState`, `accounts.<nam
 | `safety.allowDestructive`   | boolean              | No                           | If true, every request method passes. Without it only `GET`, `HEAD`, `OPTIONS` and `QUERY` pass.                                                                                                                                                                                                                                                                                                                 |
 | `safety.allowOrigins`       | string list          | No                           | Origins besides the application's own that `navigate` and `apiRequest` may reach, each written as a scheme and host (and a port when it is not the default), for example `https://api.example.com`. See [Safety](#safety).                                                                                                                                                                                       |
 | `safety.config`             | string               | No                           | Path to URL-based safety rules JSON.                                                                                                                                                                                                                                                                                                                                                                             |
+| `safety.allow`              | list of strings      | No                           | Addresses that pass whatever their method: the `allow` rules of the safety JSON, written in the config itself.                                                                                                                                                                                                                                                                                                   |
+| `safety.block`              | list of strings      | No                           | Addresses that never pass, unless an `allow` rule names them too.                                                                                                                                                                                                                                                                                                                                                |
 | `uploads.dir`               | string               | No                           | Directory of files the agent may upload and generated tests reuse, relative to the config file. Defaults to `./agent-inputs/uploads` in the working directory. The CLI option `--uploads-dir` takes precedence and is relative to the working directory.                                                                                                                                                         |
 | `accounts.<name>`           | object               | No                           | A further account of the application under test, with the same `email`/`password`/`storageState` fields as `auth`. The name is lowercase letters, digits and underscores, starting with a letter; `default` is reserved for `auth`.                                                                                                                                                                              |
 | `runs`                      | run list             | No                           | Independent persona runs. Every run needs a `name`; `persona`, `maxSteps`, `scope`, `expect`, and `account` override global values for that run. `account` names an entry under `accounts` (or `default`); the run signs in as that whole account, never as a mix of it and the default one. The per-run `email`/`password`/`storageState` of earlier versions are rejected: declare the login under `accounts`. |
@@ -154,7 +158,7 @@ The generated tests sign in as the account their flow was explored under. See [R
 
 ## Safety
 
-The optional safety JSON file has this shape:
+URL rules go into the config as `safety.allow` and `safety.block`, or into a JSON file of this shape. When both are given, all of the rules apply:
 
 ```json
 {

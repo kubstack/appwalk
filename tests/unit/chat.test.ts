@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { pageContent } from '../../src/agent/page-content.js';
+import { PERSONAS } from '../../src/agent/personas.js';
+import { ChatAgent } from '../../src/chat/chat-agent.js';
+import { guideText } from '../../src/chat/guide.js';
+import { shortenPage } from '../../src/chat/page-update.js';
+import { describeSetup, planWalk, SETTINGS, UNAVAILABLE_PERSONAS, UNAVAILABLE_SETTINGS } from '../../src/chat/setup.js';
+import { CONFIG_KEYS } from '../../src/config.js';
+
+const SHOP = 'https://shop.test';
+const minimal = { url: `${SHOP}/`, runs: [{ persona: 'noah' }] };
+
+test('every setting of the configuration file is either offered or refused with a reason, once', () => {
+  const known = [...Object.keys(SETTINGS), ...Object.keys(UNAVAILABLE_SETTINGS), 'version'];
+  assert.deepEqual(known.sort(), [...CONFIG_KEYS].sort());
+  for (const key of Object.keys(UNAVAILABLE_SETTINGS)) {
+    assert.throws(() => planWalk({ ...minimal, [key]: 'x' }), /cannot be set/, key);
+  }
+});
+
+test('the guide tells of every persona, and which of them a chat cannot send', () => {
+  const guide = guideText();
+  for (const [key, { name, summary }] of Object.entries(PERSONAS)) {
+    assert.ok(guide.includes(name), key);
+    assert.equal(guide.includes(summary), !(key in UNAVAILABLE_PERSONAS), key);
+  }
+  assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'rosa' }] }), /needs an account/);
+  assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'uma' }] }), /name their folder/);
+});
+
+test('a setup without an address or personas says what to ask for', () => {
+  assert.throws(() => planWalk({}), /Ask the user for:\n- url: [\s\S]*\n- runs: /);
+});
+
+test('the setup shows every setting, with what was not chosen marked as a default', () => {
+  const settings = { ...minimal, maxSteps: 200, runs: [{ persona: 'noah' }, {}] };
+  const shown = describeSetup(planWalk(settings), settings);
+  assert.match(shown, /May change on the site: nothing, it only reads \(default\)/);
+  assert.match(shown, /Actions for each persona: 200\n/);
+  assert.match(shown, /Actions together: up to 400,/);
+  assert.match(shown, /1\. Noah, the Newcomer[\s\S]*2\. No persona: general exploration\./);
+});
+
+test('only addresses of the tested application can be allowed to receive data', () => {
+  const allowing = (rule: string) => ({ ...minimal, safety: { allow: [rule] } });
+  assert.deepEqual(planWalk(allowing(`${SHOP}/api/cart`)).safetyRules?.allow, [`${SHOP}/api/cart`]);
+  for (const rule of ['**', 'https://shop.test.evil.example/**', 'https://api.shop.test/orders']) {
+    assert.throws(() => planWalk(allowing(rule)), /must be a full address/, rule);
+  }
+  const api = { allow: ['https://api.shop.test/orders'], allowOrigins: ['https://api.shop.test'] };
+  assert.doesNotThrow(() => planWalk({ ...minimal, safety: api }));
+});
+
+test('the assistant is briefed once and answers one question at a time', async () => {
+  const agent = new ChatAgent(() => undefined);
+  const params = { systemPrompt: 'You are Noah.', tools: [], initialInput: 'Page one' };
+  const first = agent.start(params);
+  assert.match(agent.pendingQuestion!.text, /You are Noah\.[\s\S]*Page one/);
+  agent.act('click', { locator: 'text="Buy"' });
+  assert.throws(() => agent.act('click', {}), /still running/);
+  assert.deepEqual(await first, {
+    type: 'tool_call',
+    toolCall: { id: 'chat-1', name: 'click', input: { locator: 'text="Buy"' } },
+  });
+  void agent.start({ ...params, initialInput: 'Page two' });
+  assert.equal(agent.pendingQuestion!.text, 'Page two');
+});
+
+test('a cancelled run stops waiting for its assistant', async () => {
+  const agent = new ChatAgent(() => undefined);
+  const cancellation = new AbortController();
+  const turn = agent.start({ systemPrompt: '', tools: [], initialInput: 'Page', signal: cancellation.signal });
+  cancellation.abort(new Error('stopped'));
+  await assert.rejects(turn, /stopped/);
+  assert.equal(agent.pendingQuestion, undefined);
+});
+
+test('a page is sent again only where it changed', () => {
+  const rows = Array.from({ length: 40 }, (_, index) => `- listitem: Row ${index}`);
+  const page = (lines: string[], url = `${SHOP}/`) =>
+    `URL: ${url}\nAccessibility tree:\n${lines.join('\n')}\n\nInteractive elements:\n- button "Buy"\n\nFrames:\n(none)`;
+  const before = page(rows);
+  const answer = (text: string) => `${pageContent(text)}\nRemaining loop budget: 3 steps.`;
+
+  assert.equal(shortenPage(answer(before), before), 'The page is unchanged.\nRemaining loop budget: 3 steps.');
+
+  const changed = shortenPage(answer(page(rows.with(20, '- listitem: Sold out'))), before);
+  assert.match(changed, /Row 19\n- listitem: Sold out\n- listitem: Row 21/);
+  assert.match(changed, /the first was: - listitem: Row 20/);
+  assert.doesNotMatch(changed, /Row 5|"Buy"/);
+  assert.match(changed, /Remaining loop budget: 3 steps\.$/);
+
+  const withNote = `${before}\n\nOpened tab: tab-1.`;
+  const noted = shortenPage(answer(withNote), before);
+  assert.match(noted, /changed[\s\S]*Opened tab: tab-1\./);
+  assert.doesNotMatch(noted, /Row/);
+  assert.match(shortenPage(answer(before), withNote), /^The page is unchanged\./);
+
+  const shorter = shortenPage(answer(page(rows.slice(0, 39))), before);
+  assert.match(shorter, /replaces 1 line\(s\), the first was: - listitem: Row 39/);
+
+  const other = answer(page(['- heading: Another page'], `${SHOP}/other`));
+  assert.equal(shortenPage(other, before), other);
+  assert.equal(shortenPage(other, undefined), other);
+});
+
+test('a second persona gets its own instructions but not the actions again', () => {
+  const agent = new ChatAgent(() => undefined);
+  const tool = (name: string) => ({ name, description: `Does ${name}.`, inputSchema: {} });
+  const begin = (systemPrompt: string, ...names: string[]) =>
+    void agent.nextRun().start({ systemPrompt, tools: names.map(tool), initialInput: 'Page' });
+  begin('You are Noah.\n\nGeneral rules.', 'click', 'fill');
+  agent.act('click', {});
+  begin('You are Kai.\n\nGeneral rules.', 'fill');
+  const { text } = agent.pendingQuestion!;
+  assert.match(text, /next one starts[\s\S]*You are Kai\.[\s\S]*Not available to this persona: click\./);
+  assert.doesNotMatch(text, /Does fill|General rules\./);
+  assert.match(agent.pendingQuestionInFull!.text, /You are Kai\.\n\nGeneral rules\.[\s\S]*Does fill/);
+  agent.leave();
+  assert.equal(agent.pendingQuestion, undefined);
+});
+
+test('a run its assistant has finished asks nothing more, and the next one does', async () => {
+  const agent = new ChatAgent(() => undefined);
+  const params = { systemPrompt: 'You are Noah.', tools: [], initialInput: 'Page' };
+  const first = agent.nextRun().start(params);
+  agent.finish();
+  await first;
+  const more = await agent.continue({ toolCallId: '1', toolName: 'flowComplete', result: 'Check it first.' });
+  assert.deepEqual(more, { type: 'text', text: '' });
+  void agent.nextRun().start(params);
+  assert.match(agent.pendingQuestion!.text, /Page/);
+});

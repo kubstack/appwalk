@@ -81,6 +81,8 @@ export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnab
       value: [
         safety,
         ...(args.allowOrigins.length > 0 ? [`other allowed origins: ${args.allowOrigins.join(', ')}`] : []),
+        ...(args.safetyRules?.allow ? [`always allowed: ${args.safetyRules.allow.join(', ')}`] : []),
+        ...(args.safetyRules?.block ? [`always blocked: ${args.safetyRules.block.join(', ')}`] : []),
         ...(args.safetyConfigPath ? [`URL rules: ${args.safetyConfigPath}`] : []),
       ].join('; '),
     },

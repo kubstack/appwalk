@@ -1,17 +1,16 @@
 #!/usr/bin/env node
+import { runChatCommand } from '../chat/commands.js';
 import { applyConfig, parseArgs } from './args.js';
 import { loadProviderKeysFromDotenv } from './dotenv-keys.js';
 import { assertProviderApiKey } from '../config.js';
 import { createExecutionDirectory } from './execution.js';
 import { generateFromManifest } from './manifest.js';
-import { exploreRuns, redactorForArgs, runOutcome, writeDiscoveryArtifacts } from './orchestrate.js';
-import { writeExecutionReport } from './report.js';
+import { finishExecution } from './finish-execution.js';
+import { exploreRuns, redactorForArgs } from './orchestrate.js';
 import { appLogger, setAppLogger } from './logger-state.js';
 import { Logger, logError, streamSupportsColor } from '../logging/logger.js';
 import { accountsOf } from '../accounts.js';
 import { ignoredCredentialsNotice } from '../auth-method.js';
-import { skippedTestsNotice } from './generated-suite.js';
-import { generateTestSuite } from './generation-step.js';
 import { configurationDetails, renderConfiguration } from './configuration-log.js';
 import { renderArtifactPanel, renderExecutionSummary, type ArtifactRow } from '../report/terminal-summary.js';
 import { EXIT_CODES } from '../exit-codes.js';
@@ -47,6 +46,11 @@ async function withProcessCancellation<T>(
 }
 
 async function main() {
+  const [command, ...rest] = process.argv.slice(2);
+  if (command === 'chat') {
+    process.exitCode = await runChatCommand(rest);
+    return;
+  }
   // Before anything reads the keys, the redactor included.
   loadProviderKeysFromDotenv();
   const parsedArgs = parseArgs(process.argv.slice(2));
@@ -71,36 +75,14 @@ async function main() {
   assertProviderApiKey(args.provider!);
   const execution = createExecutionDirectory(args.output);
   const executionArgs = { ...args, output: execution.path };
-  const executionCommand: 'explore' | 'run' = args.command === 'explore' ? 'explore' : 'run';
 
   const { result: exploredBatch, cancelledBy } = await withProcessCancellation((signal) =>
     exploreRuns(executionArgs, execution.id, signal, redactor),
   );
   const batch = { ...exploredBatch, cancelledBy };
-  writeDiscoveryArtifacts(batch);
-
-  // A cancellation that arrived after every run had finished cut nothing short, so it changes nothing.
-  const cancelled = batch.runs.some((run) => runOutcome(run).stopReason === 'cancelled');
-  if (executionArgs.command === 'explore' || cancelled) {
-    if (cancelled) appLogger.warn('Cancelled: no tests are generated; the report covers what was completed.');
-    const report = writeExecutionReport(batch, executionCommand, execution);
-    process.exitCode = report.exitCode;
-    process.stdout.write(renderExecutionSummary(report, execution.path));
-    return;
-  }
-  if (batch.confirmedFlows.length === 0) {
-    const report = writeExecutionReport(batch, executionCommand, execution);
-    process.exitCode = report.exitCode;
-    appLogger.warn('No confirmed regression flow to generate; see the execution report.');
-    process.stdout.write(renderExecutionSummary(report, execution.path));
-    return;
-  }
-
-  appLogger.phase('Generating test suite');
-  const { suite, generatedFlows, generation } = generateTestSuite(batch, executionArgs);
+  const { report, suite, generatedFlows } = finishExecution(batch, executionArgs, execution);
+  process.exitCode = report.exitCode;
   if (suite) {
-    const skippedNotice = skippedTestsNotice(suite.fixmeTests);
-    if (skippedNotice) appLogger.warn(skippedNotice);
     const generatedRows: ArtifactRow[] = [
       { label: `test suite (${generatedFlows})`, value: suite.specPath },
       ...(suite.fixtureHelperPath ? [{ label: 'fixtures', value: suite.fixtureHelperPath }] : []),
@@ -109,9 +91,6 @@ async function main() {
     ];
     process.stdout.write(renderArtifactPanel('Generated', generatedRows));
   }
-
-  const report = writeExecutionReport(batch, executionCommand, execution, generation);
-  process.exitCode = report.exitCode;
   process.stdout.write(renderExecutionSummary(report, execution.path));
 }
 

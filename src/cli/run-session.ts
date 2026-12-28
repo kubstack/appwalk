@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import type { Browser, BrowserContext, Page } from 'playwright';
+import type { Browser, BrowserContext, LaunchOptions, Page } from 'playwright';
 import { PERSONAS, type Persona } from '../agent/personas.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import { resolveAuthMethod } from '../auth-method.js';
@@ -51,9 +51,15 @@ export async function navigateOrLogin(
   }
 }
 
-function loadSafetyConfig(path: string | undefined): SafetyConfig | undefined {
-  if (!path) return undefined;
-  return JSON.parse(readFileSync(path, 'utf-8')) as SafetyConfig;
+/** The URL rules of the options and those of the file they name, taken together. */
+function loadSafetyConfig({ safetyRules, safetyConfigPath }: CliArgs): SafetyConfig | undefined {
+  if (!safetyConfigPath) return safetyRules;
+  const file = JSON.parse(readFileSync(safetyConfigPath, 'utf-8')) as SafetyConfig;
+  if (!safetyRules) return file;
+  return {
+    allow: [...(file.allow ?? []), ...(safetyRules.allow ?? [])],
+    block: [...(file.block ?? []), ...(safetyRules.block ?? [])],
+  };
 }
 
 /** The signed-in application, ready to be explored. */
@@ -78,7 +84,7 @@ export class RunSession {
   readonly guardOptions;
   readonly uploadInputs: UploadInputPolicy;
   /** Every browser this run launches, whichever lifecycle starts it, so the end of the run can close what is left. */
-  readonly browsers = new BrowserTracker();
+  readonly browsers: BrowserTracker;
   readonly lifecycle: BrowserLifecycle;
   /** Which part of the run a blocked request belongs to. */
   phase: SafetyEvent['phase'] = 'exploration';
@@ -92,13 +98,15 @@ export class RunSession {
     readonly args: CliArgs,
     readonly redactor: Redactor,
     readonly logger: Logger,
+    launchOptions?: LaunchOptions,
   ) {
+    this.browsers = new BrowserTracker(launchOptions);
     // The name was checked against the known personas when the options were resolved (`applyConfig`).
     this.persona = args.personaName ? PERSONAS[args.personaName] : undefined;
     this.guardOptions = {
       originPolicy: createOriginPolicy(args.url, args.allowOrigins),
       allowDestructive: args.allowDestructive,
-      config: loadSafetyConfig(args.safetyConfigPath),
+      config: loadSafetyConfig(args),
       logger,
       onBlocked: (request: BlockedRequest) => {
         this.safetyEvents.push({ phase: this.phase, ...request });

@@ -84,7 +84,7 @@ export class FlowVerification {
     private readonly session: RunSession,
     private readonly record: RunRecord,
     private readonly baselineStorageState: FlowBaselineState,
-    private readonly planner: ScenarioPlanner,
+    private readonly planner: ScenarioPlanner | undefined,
     private readonly signal: AbortSignal | undefined,
   ) {}
 
@@ -264,13 +264,14 @@ export class FlowVerification {
     baselineResult: ReplayResult,
   ): Promise<void> {
     const { results } = this;
-    const enabled = (this.session.args.responseVariantMax ?? 0) > 0;
+    const { planner } = this;
+    const enabled = planner !== undefined && (this.session.args.responseVariantMax ?? 0) > 0;
     const audit = responseVariantAudit(replay.index, baseFlow, enabled);
     results.responseVariantAudits.push(audit);
     if (!enabled || !baseFlow.responseFixtures?.length) return;
     const variantRun = await runResponseVariants({
       ...this.replaySetup(replay),
-      ...this.planner,
+      ...planner,
       signal: this.signal,
       baseFlow,
       // A scenario answers with the responses captured while exploring, which hold the names used then.

@@ -276,6 +276,7 @@ export function usageText(command?: Command): string {
   return [
     'Usage:',
     ...commands.map((name) => `  appwalk ${name} ${TARGET_NAME[name]} [options]`),
+    ...(command ? [] : ['  appwalk chat  (for AI assistants: explore from a conversation, without an API key)']),
     '  appwalk --help | --version',
     '',
     'Options:',

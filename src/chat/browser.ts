@@ -1,0 +1,140 @@
+import { execFileSync } from 'node:child_process';
+import { createHash, X509Certificate } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { platform } from 'node:os';
+import { join } from 'node:path';
+import { rootCertificates } from 'node:tls';
+import { chromium, type LaunchOptions } from 'playwright';
+import { appLogger } from '../cli/logger-state.js';
+import { CHAT_HOME } from './files.js';
+
+const INSTALLED_BROWSERS = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
+/** Chromium as an npm package, for environments that let programs reach npm but not Playwright's own download. */
+const NPM_BROWSER = '@sparticuz/chromium';
+const LAUNCH_TIMEOUT_MS = 20_000;
+
+/** How to start a browser that works here, with the network and the certificates of this environment. It is tried first,
+ * because an installed browser does not have to run. */
+export async function findBrowser(): Promise<LaunchOptions> {
+  const network = networkOptions();
+  const installed: LaunchOptions[] = [
+    {},
+    { channel: 'chrome' },
+    ...INSTALLED_BROWSERS.flatMap((name) => {
+      const executablePath = onPath(name);
+      return executablePath ? [{ executablePath }] : [];
+    }),
+  ];
+  for (const browser of installed) {
+    const options = { ...network, ...browser };
+    if (await starts(options)) return options;
+  }
+  if (platform() !== 'linux') {
+    throw new Error('No browser was found. Install one with `npx playwright install chromium`, then start again.');
+  }
+  const options = { ...network, executablePath: await browserFromNpm() };
+  if (await starts(options)) return options;
+  throw new Error('No browser starts in this environment, so Appwalk cannot run here. Tell the user.');
+}
+
+async function starts(options: LaunchOptions): Promise<boolean> {
+  try {
+    const browser = await chromium.launch({ ...options, timeout: LAUNCH_TIMEOUT_MS });
+    try {
+      const page = await browser.newPage();
+      await page.goto('data:text/html,ready');
+    } finally {
+      await browser.close();
+    }
+    return true;
+  } catch (error) {
+    const [reason] = (error as Error).message.split('\n');
+    appLogger.info(`Browser ${options.executablePath ?? options.channel ?? 'of Playwright'} does not start: ${reason}`);
+    return false;
+  }
+}
+
+async function browserFromNpm(): Promise<string> {
+  const { resolve } = createRequire(join(CHAT_HOME, 'package.json'));
+  try {
+    resolve(NPM_BROWSER);
+  } catch {
+    appLogger.info(`Installing ${NPM_BROWSER}`);
+    execFileSync('npm', ['install', '--prefix', CHAT_HOME, '--no-audit', '--no-fund', NPM_BROWSER], {
+      stdio: ['ignore', 'inherit', 'inherit'],
+    });
+  }
+  const { default: npmChromium } = (await import(resolve(NPM_BROWSER))) as {
+    default: { executablePath(): Promise<string> };
+  };
+  return npmChromium.executablePath();
+}
+
+function onPath(name: string): string | undefined {
+  try {
+    return execFileSync('which', [name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where the environment lets programs out only through its proxy, a browser has to be told of it, unlike most tools. */
+function networkOptions(): LaunchOptions {
+  const address = process.env.HTTPS_PROXY || process.env.https_proxy;
+  if (!address) return {};
+  const { protocol, host, username, password } = new URL(address);
+  const bypass = [process.env.NO_PROXY || process.env.no_proxy, 'localhost', '127.0.0.1', '[::1]'];
+  return {
+    proxy: {
+      server: `${protocol}//${host}`,
+      bypass: bypass.filter(Boolean).join(','),
+      ...(username ? { username: decodeURIComponent(username), password: decodeURIComponent(password) } : {}),
+    },
+    ...trusting(environmentCertificates()),
+  };
+}
+
+/** The certificates this environment trusts besides the public ones: those of a proxy that opens encrypted traffic. */
+function environmentCertificates(): X509Certificate[] {
+  const known = new Set(rootCertificates.map((pem) => new X509Certificate(pem).fingerprint256));
+  const files = [process.env.NODE_EXTRA_CA_CERTS, process.env.SSL_CERT_FILE, '/etc/ssl/certs/ca-certificates.crt'];
+  const added = new Map<string, X509Certificate>();
+  for (const file of files) {
+    if (!file || !existsSync(file)) continue;
+    const found = readFileSync(file, 'utf8').match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g);
+    for (const pem of found ?? []) {
+      const certificate = new X509Certificate(pem);
+      if (!known.has(certificate.fingerprint256)) added.set(certificate.fingerprint256, certificate);
+    }
+  }
+  return [...added.values()];
+}
+
+/** Lets the browser trust these certificates too. All others are checked as always. A browser reads them from the home
+ * folder of its user, so it gets one of its own, unless the tool that writes them is missing: then it is given their
+ * keys, which is enough when the proxy sends the certificate along. */
+function trusting(certificates: X509Certificate[]): LaunchOptions {
+  if (certificates.length === 0) return {};
+  const keys = certificates.map(({ publicKey }) =>
+    createHash('sha256')
+      .update(publicKey.export({ type: 'spki', format: 'der' }))
+      .digest('base64'),
+  );
+  const args = [`--ignore-certificate-errors-spki-list=${[...new Set(keys)].join(',')}`];
+  const certutil = onPath('certutil');
+  if (!certutil) return { args };
+
+  const home = join(CHAT_HOME, 'browser-home');
+  const store = join(home, '.pki/nssdb');
+  rmSync(home, { recursive: true, force: true });
+  mkdirSync(store, { recursive: true });
+  const run = (...rest: string[]) => execFileSync(certutil, ['-d', `sql:${store}`, ...rest], { stdio: 'ignore' });
+  run('-N', '--empty-password');
+  for (const [index, certificate] of certificates.entries()) {
+    const file = join(home, 'certificate.pem');
+    writeFileSync(file, certificate.toString());
+    run('-A', '-t', 'C,,', '-n', `appwalk-${index}`, '-i', file);
+  }
+  return { args, env: { ...process.env, HOME: home } as Record<string, string> };
+}
