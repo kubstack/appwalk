@@ -215,7 +215,7 @@ export function writeExecutionReport(
           const test = generation.tests?.find(
             (candidate) => confirmedIndex >= 0 && candidate.flowIndex === runStarts[runIndex]! + confirmedIndex,
           );
-          return test && { title: test.title, code: test.code, skipped: test.skipped };
+          return test && { title: test.title, code: test.code, skipped: test.skipped, expected: test.expected };
         }),
         findings: run.findings,
         responseVariants: run.responseVariantAudits,

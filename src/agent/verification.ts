@@ -90,6 +90,7 @@ const AFFIRMATIVE_ASSERTIONS = new Set<ExpectationAssertion>([
   'urlContains',
   'urlEquals',
   'value',
+  'fitsWidth',
 ]);
 
 function expectationLooksLikeSuccessSignal(expectation: ExpectationObservation): boolean {

@@ -2,16 +2,12 @@ import type { ExecutionReport, ReportSafety } from './contract.js';
 import { escapeHtml, plural, summarizeReason } from './html-report-format.js';
 import { dot } from './html-report-flow-view.js';
 import type { FlowView, ReportView } from './html-report-model.js';
+import { proofFacts } from './html-report-proof-view.js';
 
-function renderProblemRow({ flow, run, state }: FlowView): string {
-  const facts = [
-    escapeHtml(run.name),
-    `${plural(flow.steps.length, 'step')} to repeat it`,
-    ...(state === 'check'
-      ? [flow.replayConfirmed ? 'replay reached the same result' : 'replay did not confirm it']
-      : []),
-  ];
-  return `<a class="problem-row" href="#${escapeHtml(flow.id)}">${dot(state)}<span class="text"><b>${escapeHtml(flow.title)}</b><span>${escapeHtml(summarizeReason(flow.finding!.summary))}</span><span class="muted small">${facts.join(', ')}</span></span><span class="arrow" aria-hidden="true">›</span></a>`;
+function renderProblemRow(view: FlowView): string {
+  const { flow, run, state } = view;
+  const facts = [escapeHtml(run.name), `${plural(flow.steps.length, 'step')} to repeat it`, ...proofFacts(view)];
+  return `<a class="problem-row" href="#${escapeHtml(flow.id)}">${dot(state)}<span class="text"><b>${escapeHtml(flow.title)}</b><span>${escapeHtml(summarizeReason(flow.finding!.summary))}</span><span class="muted small">${facts.join(' · ')}</span></span><span class="arrow" aria-hidden="true">›</span></a>`;
 }
 
 /** The problems of the execution itself, not of the application: evidence that could not be read, flows that could not
@@ -80,7 +76,7 @@ export function renderProblemsView(view: ReportView): string {
     group(
       'check',
       'To check by hand',
-      'A persona saw something odd, but Appwalk could not tell whether it is a bug. Each one says how far replay got.',
+      'A persona saw something odd, but Appwalk could not tell whether it is a bug. Each one says whether the steps were reproduced.',
     ),
   ].join('');
   return `<section class="view" id="problems" data-tab="problems">

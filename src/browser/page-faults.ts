@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { pageFitsWidth } from './page-width.js';
 
 /**
  * What is wrong with a page whatever the application is for: it is wider than the screen (`wide`), it shows nothing at all
@@ -40,12 +41,16 @@ export async function detectPageFaults(page: Page): Promise<PageFault[]> {
   return readPageFaults(page);
 }
 
-function readPageFaults(page: Page): Promise<PageFault[]> {
+async function readPageFaults(page: Page): Promise<PageFault[]> {
+  const fits = await pageFitsWidth(page);
+  return [...(fits ? [] : (['wide'] as const)), ...(await readContentFaults(page))];
+}
+
+function readContentFaults(page: Page): Promise<PageFault[]> {
   return page.evaluate(() => {
     // An image, a text file or a JSON answer opened by its address is not a page anyone laid out.
     if (document.contentType !== 'text/html') return [];
-    const faults: Array<'wide' | 'blank' | 'no-content' | 'broken-value'> = [];
-    if (runsPastTheEdge()) faults.push('wide');
+    const faults: Array<'blank' | 'no-content' | 'broken-value'> = [];
     const mains = Array.from(document.querySelectorAll('main, [role="main"]'));
     if (!document.body || !showsSomething(document.body)) faults.push('blank');
     else if (mains.length > 0 && !mains.some(showsSomething)) faults.push('no-content');
@@ -54,19 +59,6 @@ function readPageFaults(page: Page): Promise<PageFault[]> {
 
     // Helpers are declared below the return: the TypeScript loader marks each named function with a call to a helper
     // the page does not have, and a call placed after the return never runs.
-    function runsPastTheEdge(): boolean {
-      const TOLERANCE_PX = 2;
-      const root = document.documentElement;
-      if (root.scrollWidth <= root.clientWidth + TOLERANCE_PX) return false;
-      // The viewport takes its overflow from the root element, or from the body when the root sets none.
-      const rootOverflow = getComputedStyle(root).overflowX;
-      const overflow =
-        rootOverflow === 'visible' && document.body ? getComputedStyle(document.body).overflowX : rootOverflow;
-      // A page that cannot scroll there cuts its content off. That is only wrong when a text is cut: a decoration or a
-      // closed menu often waits beyond the edge.
-      return (overflow !== 'hidden' && overflow !== 'clip') || cutsOffText(root.clientWidth, TOLERANCE_PX);
-    }
-
     function showsBrokenValue(): boolean {
       const fields = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="password"])'));
       if (fields.some((field) => field.checkVisibility() && isBrokenValue((field as HTMLInputElement).value, field)))
@@ -91,29 +83,6 @@ function readPageFaults(page: Page): Promise<PageFault[]> {
         return !element.closest('form, label, dialog, [role], [aria-live], [class*="error" i], [class*="invalid" i]');
       // Alone, with a currency, a unit or a separator: "NaN", "$NaN", "NaN %", "NaN:NaN", "NaN years".
       return /\p{Sc}\s?-?NaN\b|\bNaN\s?(?:\p{Sc}|%)|\bNaN[:/.-]NaN\b|^[-+]?NaN(?: \p{L}{1,12})?$/u.test(value);
-    }
-
-    function cutsOffText(edge: number, tolerance: number): boolean {
-      const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      while (texts.nextNode()) {
-        const text = texts.currentNode;
-        if (!text.nodeValue?.trim() || !text.parentElement?.checkVisibility({ visibilityProperty: true })) continue;
-        const range = document.createRange();
-        range.selectNodeContents(text);
-        const crossesEdge = Array.from(range.getClientRects()).some(
-          ({ left, right }) => left < edge - tolerance && right > edge + tolerance,
-        );
-        if (crossesEdge && !isInOwnBox(text.parentElement)) return true;
-      }
-      return false;
-    }
-
-    /** Whether something smaller than the page scrolls or cuts what is in it, as a carousel does. */
-    function isInOwnBox(element: Element): boolean {
-      for (let box: Element | null = element; box && box !== document.body; box = box.parentElement) {
-        if (getComputedStyle(box).overflowX !== 'visible') return true;
-      }
-      return false;
     }
 
     /** Whether an area shows anything, or is about to. In doubt it does: a wrong "nothing" would be a false alarm. */

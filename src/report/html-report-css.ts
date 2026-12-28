@@ -123,6 +123,17 @@ export const REPORT_CSS = `
   .badge.bad{ color:var(--bad); background:color-mix(in srgb,var(--bad) 11%,var(--bg)); }
   .badge.check{ color:var(--check-text); background:color-mix(in srgb,var(--check) 16%,var(--bg)); }
   .badge.ok{ color:var(--ok-text); background:color-mix(in srgb,var(--ok) 12%,var(--bg)); }
+  .proof{ list-style:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:-4px 0 34px; border-radius:14px; box-shadow:inset 0 0 0 1px var(--line); }
+  .proof li{ position:relative; padding:16px 20px 18px 52px; }
+  .proof li:nth-child(2):last-child{ grid-column:span 2; }
+  .proof li + li{ border-left:1px solid var(--line); }
+  .proof li::before{ content:""; position:absolute; left:20px; top:18px; width:20px; height:20px; border-radius:50%; box-shadow:inset 0 0 0 2px var(--open); font-size:13px; font-weight:700; line-height:20px; text-align:center; }
+  .proof .done::before{ content:"✓"; background:var(--ink); color:var(--bg); box-shadow:none; }
+  .proof .none::before{ content:"–"; color:var(--muted); }
+  .proof b, .proof span{ display:block; }
+  .proof b{ font-weight:600; }
+  .proof span{ margin-top:2px; color:var(--muted); font-size:14.5px; }
+  .proof a{ color:var(--ink); }
   .columns{ display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:32px 56px; align-items:start; }
   .columns > div > h4:first-child{ margin-top:0; }
   .story p{ max-width:62ch; }
@@ -162,6 +173,7 @@ export const REPORT_CSS = `
   .test summary{ display:flex; flex-wrap:wrap; gap:0 14px; padding:14px 0; }
   .test summary b{ flex:1; font-weight:500; }
   .test summary .small{ width:100%; }
+  .test .expected{ font-size:14.5px; }
   .test[open] .arrow{ transform:rotate(90deg); }
   .test .code{ margin-top:0; }
   .test p{ margin:10px 0 18px; }
@@ -188,6 +200,11 @@ export const REPORT_CSS = `
     .breakdown span:last-child{ font-size:15px; }
     .tabs{ gap:17px; margin-top:12px; }
     .tabs a{ font-size:15px; }
+    .proof{ grid-template-columns:minmax(0,1fr); }
+    .proof li{ padding:12px 16px 12px 48px; }
+    .proof li:nth-child(2):last-child{ grid-column:auto; }
+    .proof li + li{ border-left:0; border-top:1px solid var(--line); }
+    .proof li::before{ left:16px; top:14px; }
     .columns{ grid-template-columns:minmax(0,1fr); }
     .story .problem p{ font-size:17px; }
     .card{ padding:16px; }

@@ -15,6 +15,7 @@ import {
   summarizeReason,
 } from './html-report-format.js';
 import { flowLabel, type FlowState, type FlowView, type ReportView } from './html-report-model.js';
+import { renderProof, SKIPPED_TEST_NOTE } from './html-report-proof-view.js';
 import { renderScenario } from './html-report-variant-view.js';
 
 export const dot = (state: FlowState): string => `<span class="dot ${state}"></span>`;
@@ -149,11 +150,6 @@ function renderStory({ flow, state }: FlowView): string {
   if (flow.summary && flow.summary !== 'No flow summary provided.') {
     parts.push(`<h4>What the persona did</h4><p>${escapeHtml(flow.summary)}</p>`);
   }
-  if (state === 'bad') {
-    parts.push(
-      '<h4>How the replay ended</h4><p>Repeating the steps in a clean session showed the same evidence of the problem.</p>',
-    );
-  }
   const heading = state === 'check' ? 'Why it still needs a check' : 'Why it is not confirmed';
   const failure = flow.finding?.failure ? summarizeReason(flow.finding.failure) : undefined;
   if (failure && failure !== (flow.replayFailure && summarizeReason(flow.replayFailure.reason))) {
@@ -190,14 +186,9 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
       ? ['variants', parent.flow.id, parent.flow.title]
       : ['personas', run.anchor, run.name];
   const facts = [
-    flow.origin === 'discovered'
-      ? flow.discoveryVerified
-        ? 'verified in discovery'
-        : isProblem
-          ? ''
-          : 'not verified in discovery'
+    state === 'open' && flow.origin === 'discovered'
+      ? `${flow.discoveryVerified ? '' : 'not '}verified in discovery`
       : '',
-    flow.origin === 'discovered' && flow.replayConfirmed ? 'replay confirmed' : '',
     flow.origin === 'derived' ? 'response variant' : '',
   ].filter(Boolean);
   const similar = flow.similarTo ? report.flows.find((candidate) => candidate.flow.id === flow.similarTo) : undefined;
@@ -205,6 +196,7 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
     <a class="back" href="#${escapeHtml(back)}">‹ ${escapeHtml(backLabel)}</a>
     <header class="title"><span class="badge ${state}">${flowLabel(view)}</span><h2>${escapeHtml(flow.title)}</h2>
       <p class="muted">${isProblem ? 'Found by' : 'Tried by'} <a href="#${escapeHtml(run.anchor)}">${escapeHtml(run.name)}</a>${run.role ? `, ${escapeHtml(run.role)}` : ''}${facts.map((fact) => ` · ${fact}`).join('')}${similar ? ` · similar to <a href="#${escapeHtml(similar.flow.id)}">${escapeHtml(similar.flow.title)}</a>` : ''}</p></header>
+    ${renderProof(view, report)}
     <div class="columns"><div class="story">${renderStory(view)}</div>
       <div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? `<ol class="steps">${flow.steps.map((step) => renderStep(step, isProblem)).join('')}</ol>` : '<p class="muted">No recorded steps.</p>'}</div></div>
     ${renderVariants(view)}
@@ -212,5 +204,3 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
     ${renderNeighbours(isProblem ? report.problems : parent ? [] : run.flows, view)}
   </section>`;
 }
-
-export const SKIPPED_TEST_NOTE = 'Skipped until you fill in a value that Appwalk had to hide.';

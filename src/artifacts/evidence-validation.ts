@@ -30,6 +30,7 @@ const EXPECTATION_ASSERTIONS = new Set([
   'disabled',
   'enabled',
   'count',
+  'fitsWidth',
   'unknown',
 ]);
 const RUNTIME_ERROR_KINDS = new Set(['console_error', 'page_error', 'request_failed', 'http_error', 'page_crash']);

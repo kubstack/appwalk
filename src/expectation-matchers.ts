@@ -1,11 +1,13 @@
 import type { ExpectationAssertion } from './types.js';
 
-/** What a matcher is given besides its subject: nothing, the check's value, its count, or its value as a substring of the URL. */
-export type MatcherArgument = 'none' | 'value' | 'count' | 'urlSubstring';
+/** What a matcher is given besides its subject: nothing, the check's value, its count, its value as a substring of the URL,
+ * or that something is true. */
+export type MatcherArgument = 'true' | 'none' | 'value' | 'count' | 'urlSubstring';
 
 export interface ExpectationMatcher {
-  /** The Playwright assertion target: the check's locator, or the page (for its URL). */
-  subject: 'locator' | 'page';
+  /** The Playwright assertion target: the check's locator, or the page (for its URL), or whether the page fits the
+   * width of the screen, which Playwright has no assertion for and which is measured. */
+  subject: 'locator' | 'page' | 'width';
   /** Whether the matcher runs under `.not`. */
   negated: boolean;
   matcher:
@@ -16,7 +18,8 @@ export interface ExpectationMatcher {
     | 'toBeDisabled'
     | 'toBeEnabled'
     | 'toHaveCount'
-    | 'toHaveURL';
+    | 'toHaveURL'
+    | 'toBe';
   argument: MatcherArgument;
   /** Whether Playwright requires the locator to match exactly one element: all locator matchers except a count. */
   oneElement: boolean;
@@ -39,4 +42,5 @@ export const EXPECTATION_MATCHERS: Record<Exclude<ExpectationAssertion, 'unknown
   count: { subject: 'locator', negated: false, matcher: 'toHaveCount', argument: 'count', oneElement: false },
   urlContains: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'urlSubstring', oneElement: false },
   urlEquals: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'value', oneElement: false },
+  fitsWidth: { subject: 'width', negated: false, matcher: 'toBe', argument: 'true', oneElement: false },
 };

@@ -135,7 +135,7 @@ test('an exposed record the agent reports and replay reproduces is a confirmed f
   assert.equal(json.findings[0].status, 'confirmed', log);
   assert.equal(json.findings[0].summary, 'Another customer’s order is shown.');
   assert.equal(json.runs[0].flows[0].replayFailure, undefined, 'the replay that confirms a problem did not fail');
-  assert.match(html, /Repeating the steps in a clean session showed the same evidence of the problem\./);
+  assert.match(html, /Appwalk repeated the steps in a clean browser and got the same result\./);
   assert.equal(code, 1, log);
 });
 
@@ -189,8 +189,9 @@ test('a suspicion that replay repeats is described the same everywhere, and its 
   );
   assert.equal(json.findings[0].status, 'suspected', log);
   assert.equal(json.summary.replayConfirmed, 1, log);
-  assert.match(html, /replay reached the same result<\/span>/);
-  assert.match(html, /verified in discovery · replay confirmed/);
+  assert.match(html, /reproduced · test written, not run yet<\/span>/);
+  assert.match(html, /<b>Reproduced<\/b>[^]*It should fail until the problem is fixed\.[^]*<b>Test not run yet<\/b>/);
+  assert.match(html, /None of them has been run yet[^]*should fail until fixed/);
   assert.match(tests!, /listitem.*\.toHaveCount\(1\);/);
 });
 

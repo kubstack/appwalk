@@ -35,13 +35,12 @@ export function describeResult(report: ExecutionReport, directory: string): stri
 function describeTests({ summary, runs }: ExecutionReport, directory: string): string[] {
   if (summary.generatedTests === 0) return [];
   const ofProblems = runs.flatMap(({ flows }) => flows).filter((flow) => flow.test && flow.finding);
-  const catchesIt = (flow: ReportFlow) => flow.steps.some(({ expectation }) => expectation?.status === 'violated');
   const titles = (flows: ReportFlow[]) => flows.map((flow) => `"${flow.test!.title}"`).join(', ');
-  const failing = titles(ofProblems.filter(catchesIt));
-  const passing = titles(ofProblems.filter((flow) => !catchesIt(flow)));
+  const failing = titles(ofProblems.filter(({ test }) => test!.expected === 'fail'));
+  const passing = titles(ofProblems.filter(({ test }) => test!.expected !== 'fail'));
   return [
     [
-      `If the user wants tests: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}.`,
+      `If the user wants tests: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}. Appwalk wrote them but did not run them.`,
       ...(failing ? [`These show a problem that was seen, so they fail until it is fixed: ${failing}.`] : []),
       ...(passing
         ? [

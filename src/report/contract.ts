@@ -183,6 +183,9 @@ export interface ReportFlowTest {
   code: string;
   /** It is a `test.fixme`: it uses a value that had to be redacted and has to be filled in first. */
   skipped: boolean;
+  /** What it should do as long as the application stays as it is. `unsure`: the flow reports a problem that no check of
+   * the test shows. Appwalk does not run the test. */
+  expected: 'pass' | 'fail' | 'unsure';
 }
 
 export interface ReportIssue {

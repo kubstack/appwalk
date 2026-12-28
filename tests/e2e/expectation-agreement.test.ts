@@ -53,9 +53,9 @@ async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
   }
 }
 
-/** The assertion a generated test would make for this check, had the run reported it met. */
-function generatedAssertion(check: Omit<ExpectationCheck, 'expectationIndex'>): string {
-  const spec = generateSpec(
+/** The test generated for a flow with this check, had the run reported it met. */
+function generatedTest(check: Omit<ExpectationCheck, 'expectationIndex'>): string {
+  return generateSpec(
     [
       {
         name: 'Flow',
@@ -78,6 +78,10 @@ function generatedAssertion(check: Omit<ExpectationCheck, 'expectationIndex'>): 
     ],
     { url: 'https://shop.example/orders' },
   );
+}
+
+function generatedAssertion(check: Omit<ExpectationCheck, 'expectationIndex'>): string {
+  const spec = generatedTest(check);
   const line = spec
     .split('\n')
     .find(
@@ -111,6 +115,29 @@ test('every kind of check is met in the run exactly when its generated assertion
         await generatedAssertionPasses(page, statement),
         `${JSON.stringify(check)} was ${observed.status} in the run; generated: ${statement}`,
       );
+    }
+  });
+});
+
+test('whether a page fits the screen is measured in the run and in the generated test alike', async () => {
+  const check = { assertion: 'fitsWidth' } as const;
+  const spec = generatedTest(check);
+  const measure = /function pageFitsWidth\(\) \{[\s\S]*?\n\}/.exec(spec)?.[0];
+  const assertion = /await expect\.poll\(.*pageFitsWidth.*/.exec(spec)?.[0];
+  assert.ok(measure && assertion, spec);
+  assert.match(spec, /name: 'Orders'|toHaveURL/, 'the page the flow ended on is still checked');
+  await withPage(async (page) => {
+    const wide = '<style>p { width: 900px }</style><p>Wide</p>';
+    for (const [width, html, status] of [
+      [1200, wide, 'met'],
+      [390, wide, 'violated'],
+      [390, `<div style="overflow: auto">${wide}</div>`, 'met'],
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.setContent(html);
+      const observed = (await verifyExpectation(page, { expectationIndex: 1, ...check }, 300)).expectation!;
+      assert.equal(observed.status, status, `${width}: ${observed.detail}`);
+      assert.equal(await generatedAssertionPasses(page, `${measure}\n${assertion}`), status === 'met');
     }
   });
 });
