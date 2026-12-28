@@ -19,7 +19,7 @@ import {
 } from '../verify/page-fault-sightings.js';
 import type { RunRecord } from './application-exploration.js';
 import { closeBrowserWithTimeout, closeTrackedContexts, type FlowBaselineState } from './browser-lifecycle.js';
-import { endsSession, executeReplay } from './replay-execution.js';
+import { endsSession, executeReplay, SessionStartError } from './replay-execution.js';
 import { runResponseVariants } from './response-variant-runner.js';
 import { navigateOrLogin, type RunSession } from './run-session.js';
 import {
@@ -155,7 +155,27 @@ export class FlowVerification {
     const logger = this.session.logger.child({ flowIndex: index + 1 });
     const replay: FlowReplay = { flow, index, logger, entries, steps, renamed };
 
-    const { result, recorder } = await this.replay(replay);
+    let replayed: Awaited<ReturnType<FlowVerification['replay']>>;
+    try {
+      replayed = await this.replay(replay);
+    } catch (error) {
+      // What went wrong here says nothing about the other flows, which get sessions of their own in the same browser.
+      if (!this.browser?.isConnected()) throw error;
+      const reason =
+        error instanceof SessionStartError
+          ? 'The clean session for the replay could not be started.'
+          : 'The replay was stopped by an error.';
+      const message = (error as Error).message;
+      this.results.replayFailures[index] = {
+        reason,
+        error: message,
+        lastUrl: flow.startUrl,
+        lastSnapshot: '',
+      };
+      logger.warn(`Flow ${index + 1} not confirmed: ${reason} ${message}`);
+      return;
+    }
+    const { result, recorder } = replayed;
     // An unverified challenge flow is replayed for the problem it may show: the application did not meet its condition.
     const findingCandidate = this.session.persona?.intent === 'challenge' && !flow.verified;
     const problemConfirmed = findingCandidate && this.confirmsFinding(replay, result, recorder);

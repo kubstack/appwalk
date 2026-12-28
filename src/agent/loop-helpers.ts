@@ -184,7 +184,7 @@ export function nextFlowInput(
         `${index + 1}. ${clipForCheckpoint(flow.title ?? flow.finalText, CHECKPOINT_FLOW_SUMMARY_MAX_CHARS)}`,
     )
     .join('\n');
-  return `${dropped}A previous flow is complete. Start a genuinely different flow from the current starting page. Do not repeat a completed flow or its exact inputs. Choose exactly one next tool call.
+  return `${dropped}A previous flow is complete. Start a genuinely different flow from the current starting page. Do not repeat a completed flow or its exact inputs. The browser is as it was when the exploration began, signed in again if a login was given; what earlier flows saved in the application is still there. Choose exactly one next tool call.
 
 Completed flows:
 ${completedFlows || '(none)'}

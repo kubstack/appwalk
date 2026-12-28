@@ -68,6 +68,9 @@ export interface ReplayExecutionResult {
   replayRecorder: EvidenceRecorder;
 }
 
+/** The clean session could not be opened or signed in to, so nothing of the flow was repeated. */
+export class SessionStartError extends Error {}
+
 const SIGN_OUT_URL = /\/(?:log|sign)[-_]?(?:out|off)(?:[/?#.]|$)/i;
 
 /**
@@ -143,8 +146,18 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
   let replayResult: ReplayResult | undefined;
   let replayBrowser = initialBrowser;
   try {
-    await navigateOrLogin(replayPage, args, !signsIn, !signsIn && flow.startUrl ? flow.startUrl : args.url, flowLogger);
-    if (signsIn && flowIndex > 0 && flow.startUrl) await replayPage.goto(flow.startUrl);
+    try {
+      await navigateOrLogin(
+        replayPage,
+        args,
+        !signsIn,
+        !signsIn && flow.startUrl ? flow.startUrl : args.url,
+        flowLogger,
+      );
+      if (signsIn && flowIndex > 0 && flow.startUrl) await replayPage.goto(flow.startUrl);
+    } catch (error) {
+      throw new SessionStartError((error as Error).message, { cause: error });
+    }
     replayRecorder = new EvidenceRecorder(replayContext, flowLogger, { redactor });
     setActiveRecorder(replayRecorder);
     if (args.trace) {

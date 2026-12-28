@@ -83,7 +83,7 @@ export function renderRuntimeIssues(issues: ReportRuntimeError[], heading: strin
 
 const VARIANT_STATUS_LABEL: Record<ReportResponseVariantAudit['planningStatus'], string> = {
   not_enabled: 'response variants disabled',
-  not_run: 'no baseline response captured to plan from',
+  not_run: 'the application sent no JSON answer that can be changed',
   completed: 'planning completed',
   incomplete: 'planning stopped early',
   failed: 'planning failed',

@@ -153,6 +153,25 @@ export class RunSession {
     return { page, recorder, baselineStorageState };
   }
 
+  /** The browser's storage after a new sign-in, for the flows after one that signed out; nothing without a login form. */
+  async signInAgain(browser: Browser): Promise<FlowBaselineState | undefined> {
+    const { args, logger, redactor, lifecycle } = this;
+    const { storageStatePath: storageState, email, password } = args;
+    if (resolveAuthMethod({ storageState, email, password }) !== 'credentials') return undefined;
+    const context = await lifecycle.createContext(browser);
+    try {
+      await navigateOrLogin(await lifecycle.createPage(context), args, false, args.url, logger);
+      const state = await context.storageState({ indexedDB: true });
+      redactor.learn(storageStateSecrets(state));
+      return state;
+    } catch (error) {
+      logger.warn(`Could not sign in again after a flow signed out: ${(error as Error).message}`);
+      return undefined;
+    } finally {
+      await context.close();
+    }
+  }
+
   blockedRequests(phase: SafetyEvent['phase']): number {
     return blockedRequestCount(this.safetyEvents, phase, this.guardOptions.originPolicy.allowed);
   }

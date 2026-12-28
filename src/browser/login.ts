@@ -36,15 +36,21 @@ export async function login(
   const initialUrl = page.url();
 
   let passwordField = page.locator(LOGIN_CONTRACT.passwordSelector).first();
-  if ((await passwordField.count()) === 0) {
-    const loginTrigger = page
-      .getByRole('button', { name: new RegExp(LOGIN_CONTRACT.triggerPattern, 'i') })
-      .or(page.getByRole('link', { name: new RegExp(LOGIN_CONTRACT.triggerPattern, 'i') }))
-      .first();
-    if ((await loginTrigger.count()) > 0) {
-      await loginTrigger.click();
-      await passwordField.waitFor({ state: 'visible' });
-    }
+  const loginTrigger = page
+    .getByRole('button', { name: new RegExp(LOGIN_CONTRACT.triggerPattern, 'i') })
+    .or(page.getByRole('link', { name: new RegExp(LOGIN_CONTRACT.triggerPattern, 'i') }));
+  // A page counts as loaded before its scripts have drawn anything. Whatever shows first says how to sign in.
+  await page
+    .locator(LOGIN_CONTRACT.passwordSelector)
+    .or(loginTrigger)
+    .or(page.getByLabel(/password/i))
+    .filter({ visible: true })
+    .first()
+    .waitFor({ timeout: LOGIN_CONTRACT.formTimeoutMs })
+    .catch(() => undefined);
+  if ((await passwordField.count()) === 0 && (await loginTrigger.count()) > 0) {
+    await loginTrigger.first().click();
+    await passwordField.waitFor({ state: 'visible', timeout: LOGIN_CONTRACT.formTimeoutMs });
   }
   const loginPageUrl = page.url();
   if ((await passwordField.count()) === 0) {

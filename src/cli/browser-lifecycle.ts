@@ -100,6 +100,8 @@ export interface FlowStarterOptions {
   lifecycle: BrowserLifecycle;
   /** The browser's storage right after the run's setup (login or a supplied session) — nothing a flow added. */
   baseline: FlowBaselineState;
+  /** A new baseline when the flow that just ended made the last one useless, or nothing to keep it. */
+  renewBaseline?: (browser: Browser) => Promise<FlowBaselineState | undefined>;
   logger: Logger;
 }
 
@@ -111,11 +113,13 @@ export interface FlowStarterOptions {
  * is saved before its context goes away.
  */
 export function createFlowStarter(options: FlowStarterOptions): (previousPage: Page) => Promise<Page> {
-  const { lifecycle, baseline, logger } = options;
+  const { lifecycle, renewBaseline, logger } = options;
+  let { baseline } = options;
   return async (previousPage) => {
     const previousContext = previousPage.context();
     const browser = previousContext.browser();
     if (!browser) throw new Error('Cannot start the next flow: the previous page has no browser.');
+    baseline = (await renewBaseline?.(browser)) ?? baseline;
     const context = await lifecycle.createContext(browser, baseline);
     try {
       await lifecycle.prepareContext(context);

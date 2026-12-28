@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { listen, runCli, scriptedModel, type ScriptedStep } from './scripted-model.js';
 
 /** Notes kept on the server, each on its own numbered page, for one user whose session ends when they sign out. */
-function notesApplication() {
+function notesApplication({ failsLogin = () => false }: { failsLogin?: (visit: number) => boolean } = {}) {
+  let loginVisits = 0;
   const notes = new Map<number, string>();
   const sessions = new Set<string>();
   let nextId = 1;
@@ -27,6 +29,8 @@ function notesApplication() {
       };
       const session = /session=(\w+)/.exec(req.headers.cookie ?? '')?.[1];
       if (req.url === '/login') {
+        if (req.method !== 'POST' && failsLogin((loginVisits += 1)))
+          return page('<form><input name="p" type="password"></form><p>Try again later</p>');
         if (req.method !== 'POST')
           return page(
             '<form method="post"><label>Username<input name="u"></label><label>Password<input name="p" type="password"></label><button>Log in</button></form>',
@@ -106,12 +110,20 @@ test('flows replay, and their tests run again and again, over the records earlie
     call('click', { locator: 'role=button[name="Sign out"]' }),
     call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'role=button[name="Log in"]' }),
     done('Sign out'),
+    // The sign-out ended the session every flow starts from, so this one starts with a new one.
+    ...addNote('Call the plumber'),
+    call('verifyExpectation', {
+      expectationIndex: 1,
+      assertion: 'visible',
+      locator: 'role=link[name="Call the plumber"]',
+    }),
+    done('Add a note after signing out'),
   ]);
   try {
     const { log } = await runCli(
       [
         ...['run', `${base}/`, '--provider', 'anthropic', '--model', 'test-model', '--persona', 'noah'],
-        ...['--output', join(directory, 'out'), '--max-steps', '13', '--allow-destructive'],
+        ...['--output', join(directory, 'out'), '--max-steps', '16', '--allow-destructive'],
         ...['-e', 'qa_owner_7f', '-p', 'secret-pass-42'],
       ],
       { cwd: directory, modelPort: await listen(model) },
@@ -127,10 +139,11 @@ test('flows replay, and their tests run again and again, over the records earlie
         ['Open a new note', true],
         ['Delete a new note', true],
         ['Sign out', true],
+        ['Add a note after signing out', true],
       ],
       log,
     );
-    assert.equal(notes.size, 2, 'exploration and replay each left the one note that is not deleted');
+    assert.equal(notes.size, 4, 'exploration and replay each left the two notes that are not deleted');
 
     writeFileSync(join(execution, 'package.json'), '{"type":"module"}');
     for (const run of ['first', 'second']) {
@@ -145,7 +158,42 @@ test('flows replay, and their tests run again and again, over the records earlie
       const status = await new Promise((resolve) => child.on('close', resolve));
       assert.equal(status, 0, `${run} run\n${output}`);
     }
-    assert.equal(new Set(notes.values()).size, 4, 'every run named its note anew');
+    assert.equal(new Set(notes.values()).size, 8, 'every run named its note anew');
+  } finally {
+    server.closeAllConnections();
+    model.closeAllConnections();
+    server.close();
+    model.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a replay that cannot sign in is reported on its flow, and the other flows are still replayed', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'appwalk-failed-login-'));
+  // Exploration signs in on the first visit; the first flow's replay does on the second.
+  const { server } = notesApplication({ failsLogin: (visit) => visit === 2 });
+  const base = `http://127.0.0.1:${await listen(server)}`;
+  const seesNote = (title: string) =>
+    call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: `role=link[name="${title}"]` });
+  const model = scriptedModel([
+    ...[...addNote('First note'), seesNote('First note'), done('First')],
+    ...[...addNote('Second note'), seesNote('Second note'), done('Second')],
+  ]);
+  try {
+    const { log } = await runCli(
+      [
+        ...['run', `${base}/`, '--provider', 'anthropic', '--model', 'test-model', '--persona', 'noah'],
+        ...['--output', join(directory, 'out'), '--max-steps', '6', '--allow-destructive'],
+        ...['-e', 'qa_owner_7f', '-p', 'secret-pass-42'],
+      ],
+      { cwd: directory, modelPort: await listen(model) },
+    );
+    const execution = join(directory, 'out', readdirSync(join(directory, 'out'))[0]!);
+    const [first, second] = JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8')).runs[0].flows;
+    assert.equal(first.replayConfirmed, false);
+    assert.match(first.replayFailure.reason, /clean session for the replay could not be started/, log);
+    assert.match(first.replayFailure.error, /waiting for locator/);
+    assert.equal(second.replayConfirmed, true, log);
   } finally {
     server.closeAllConnections();
     model.closeAllConnections();

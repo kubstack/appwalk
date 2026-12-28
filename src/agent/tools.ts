@@ -9,7 +9,7 @@ import type { ExpectationAssertion, ExpectationObservation, StepResult } from '.
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { assertOriginAllowed } from '../safety/origin-policy.js';
-import { markLocatorSeen, wasLocatorSeen } from './locator-presence.js';
+import { markLocatorSeen, rememberPage, wasLocatorSeen } from './locator-presence.js';
 import { EXPECTATION_MATCHERS, type ExpectationMatcher } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { validateToolInput } from './validation.js';
@@ -160,7 +160,7 @@ async function evaluateCheck(
   if (incomplete) return { status: 'unknown', detail: incomplete };
 
   const isAbsenceCheck = assertion === 'hidden' || (assertion === 'count' && expectedCount === 0);
-  if (requirePriorPresence && isAbsenceCheck && !wasLocatorSeen(page, locatorInput!)) {
+  if (requirePriorPresence && isAbsenceCheck && !(await wasLocatorSeen(page, locatorInput!))) {
     return {
       status: 'unknown',
       detail: `Locator ${locatorInput} matched nothing at any point in this flow, so its absence does not show that anything went away. Check that it is present before the action that should remove it, then check it again afterwards.`,
@@ -277,7 +277,8 @@ export async function executeToolCall(
   runtime: ToolRuntime = {},
 ): Promise<ToolCallResult> {
   const definition = TOOL_DEFINITIONS.find((tool) => tool.name === call.name);
-  if (!definition) throw new Error(`Unknown tool: ${call.name}`);
+  if (!definition)
+    throw new Error(`Unknown tool: ${call.name}. Use one of: ${TOOL_DEFINITIONS.map(({ name }) => name).join(', ')}.`);
   const armsHandlers = new Set(['handleDialog', 'simulateFailure', 'simulateLatency']);
   const cleanupTransientHandlers = async (): Promise<string[]> => {
     if (armsHandlers.has(call.name)) return [];
@@ -300,6 +301,7 @@ export async function executeToolCall(
     }
     throw error;
   }
+  if (call.name !== 'verifyExpectation') await rememberPage(page);
   const tabsBefore = tabs ? new Set(tabs.keys()) : undefined;
   let result: ToolCallResult;
   try {

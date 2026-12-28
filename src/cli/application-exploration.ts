@@ -5,6 +5,7 @@ import type { EvidenceRecorder } from '../evidence/recorder.js';
 import type { LlmProvider } from '../providers/provider.js';
 import type { ReplayableStep } from '../verify/replay.js';
 import { closeBrowserWithTimeout, createFlowStarter } from './browser-lifecycle.js';
+import { endsSession } from './replay-execution.js';
 import { toPersistedEntry } from './persisted-entry.js';
 import type { PreparedApplication, RunSession } from './run-session.js';
 
@@ -71,6 +72,15 @@ export async function exploreApplication(
 ): Promise<LoopResult> {
   const { args, logger, lifecycle, trace } = session;
   logger.phase('Exploring application');
+  let endedFlows = 0;
+  const flowStarter = createFlowStarter({
+    lifecycle,
+    baseline: baselineStorageState,
+    // A flow that signed out ended the session on the server too, and the ones after it would start signed out.
+    renewBaseline: async (browser) =>
+      endsSession(record.ofFlow(endedFlows++).entries) ? session.signInAgain(browser) : undefined,
+    logger,
+  });
   const discovery = await runAgentLoop(page, provider, {
     maxSteps: args.maxSteps,
     recorder,
@@ -86,7 +96,7 @@ export async function exploreApplication(
     uploadInputs: session.uploadInputs,
     signal,
     contextCheckpointActions,
-    startFlowPage: createFlowStarter({ lifecycle, baseline: baselineStorageState, logger }),
+    startFlowPage: flowStarter,
     browserRestartHooks: trace,
     browserLifecycle: lifecycle,
     // The lifecycle adapter prepares every new context/page before its first navigation. This

@@ -7,5 +7,7 @@ export const LOGIN_CONTRACT = {
   usernameFallbackSelector: 'input[type="text"], input:not([type])',
   formSelector: 'form:has(input[type="password"])',
   submitSelector: 'button[type="submit"], input[type="submit"]',
+  /** How long a page may take to show its login form after it has loaded: an application may still be drawing it. */
+  formTimeoutMs: 15_000,
   loginRoutePattern: String.raw`(^|\/)login(?:\/|$)`,
 } as const;

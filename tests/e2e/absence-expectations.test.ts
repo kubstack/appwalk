@@ -48,6 +48,16 @@ test('an absence check passes once the locator was seen present, by a check or b
   });
 });
 
+test('an absence check finds what it names in the pages the flow went through', async () => {
+  await withPage(async (page) => {
+    await executeToolCall(page, { id: 'a', name: 'click', input: { locator: 'role=button >> nth=0' } });
+    const gone = (locator: string) => check(page, { assertion: 'count', locator, expectedCount: 0 });
+    assert.equal(statusOf(await gone('li:has-text("Item 1")')), 'met', 'no step used this locator');
+    assert.equal(statusOf(await gone('role=button[name="Remove"]')), 'met');
+    assert.equal(statusOf(await gone('li:has-text("Item 2")')), 'unknown', 'it was on no page');
+  });
+});
+
 test('an absence check on an element that is present when checked counts it as seen, and reports it violated', async () => {
   await withPage(async (page) => {
     assert.equal(statusOf(await check(page, { assertion: 'hidden', locator: '#row-1' })), 'violated');

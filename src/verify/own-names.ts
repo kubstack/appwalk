@@ -124,46 +124,82 @@ function pageTextOf(snapshot: string): string {
     .join('\n');
 }
 
+/** The separate pieces of text a page consists of: the names of its elements and the texts beside them. */
+function pageTextsOf(snapshot: string): string[] {
+  return pageTextOf(snapshot)
+    .split('\n')
+    .flatMap((line) => {
+      const [, name, text] = /^\s*- '?(?:\w+(?: "(.*?)")?[^":]*)(?:: (.+))?$/.exec(line) ?? [];
+      return [name, text?.replace(/^"(.*)"$/, '$1')].flatMap((piece) => (piece?.trim() ? [piece.trim()] : []));
+    });
+}
+
 const SEARCH_FIELD = /search|filter|query|find\b/i;
+
+/** A long text can be shown in many pieces (the cells of a table). This many are enough to tell its record apart. */
+const MAX_PIECES = 5;
 
 /**
  * The names this flow gave to records it created: typed into a field, on no page before that, and shown by the
  * application after a write of its own went through. A value typed to look for something that exists fails one of these.
+ *
+ * An application may show what was typed in pieces instead of as it stands: the note "Call Eva #work" as a text and a
+ * tag beside it, or a line of it in each paragraph. Steps then look for the pieces, so each of them is a name.
+ *
+ * A name around an earlier one ("Trip" changed to "Trip to Rome") is new with it: only the earlier one is listed.
  */
 export function findOwnNames(steps: readonly NamedStep[], flow: { startUrl: string; startSnapshot: string }): string[] {
   const names: string[] = [];
   let seen = pageTextOf(flow.startSnapshot).toLowerCase();
   steps.forEach((step, index) => {
-    if (step.toolCall?.name === 'fill' && !step.error) {
-      const { locator, value } = step.toolCall.input;
-      const name = typeof value === 'string' ? value.trim() : '';
-      if (
-        !names.includes(name) &&
-        canBeName(name) &&
-        !SEARCH_FIELD.test(String(locator)) &&
-        !seen.includes(name.toLowerCase()) &&
-        isShownAfterWrite(name, steps.slice(index), flow.startUrl)
-      ) {
-        names.push(name);
-      }
+    if (step.toolCall?.name === 'fill' && !step.error && !SEARCH_FIELD.test(String(step.toolCall.input.locator))) {
+      const { value } = step.toolCall.input;
+      const typed = typeof value === 'string' ? value.trim() : '';
+      const isNew = (name: string): boolean =>
+        canBeName(name) && !seen.includes(name.toLowerCase()) && !names.some((own) => wholeWords([own]).test(name));
+      names.push(...shownAfterWrite(typed, steps.slice(index), flow.startUrl).filter(isNew));
     }
     if (step.result) seen += `\n${pageTextOf(step.result.snapshot).toLowerCase()}`;
   });
   return names;
 }
 
-function isShownAfterWrite(name: string, steps: readonly NamedStep[], startUrl: string): boolean {
-  let wrote = false;
-  return steps.some((step) => {
+/** How the application showed a typed value after a write went through: as it stands, in pieces, or not at all. */
+function shownAfterWrite(typed: string, steps: readonly NamedStep[], startUrl: string): string[] {
+  const firstWrite = steps.findIndex((step) => {
     const origins = flowOrigins(startUrl, step.result?.url ?? startUrl);
-    wrote ||= (step.network ?? []).some((entry) => isSuccessfulStateChange(entry, origins));
-    if (!wrote || !step.result) return false;
-    const { expectation, snapshot } = step.result;
-    return (
-      pageTextOf(snapshot).includes(name) ||
-      (expectation?.status === 'met' && (expectation.matchedText ?? []).some((text) => text.includes(name)))
-    );
+    return (step.network ?? []).some((entry) => isSuccessfulStateChange(entry, origins));
   });
+  if (firstWrite < 0 || typed === '') return [];
+  const results = steps.slice(firstWrite).flatMap(({ result }) => (result ? [result] : []));
+  const pieces = piecesOf(typed, new Set(results.flatMap(({ snapshot }) => pageTextsOf(snapshot))));
+  // An element around the pieces shows the whole value too, but a step can look for either.
+  const isAllPieces = pieces.length > 0 && !/[\p{L}\p{N}]/u.test(typed.replaceAll(wholeWords(pieces, 'gu'), ''));
+  if (isAllPieces) return pieces;
+  if (results.some(({ snapshot }) => pageTextOf(snapshot).includes(typed))) return [typed];
+  if (pieces.length > 0) return pieces;
+  // The text of a checked element joins what its parts say.
+  const checked = results.flatMap(({ expectation }) =>
+    expectation?.status === 'met' ? (expectation.matchedText ?? []) : [],
+  );
+  return checked.some((text) => text.includes(typed)) ? [typed] : [];
+}
+
+/** The texts of a page that are whole words of the typed value and not all of it, in its order, the longest ones only. */
+function piecesOf(typed: string, texts: ReadonlySet<string>): string[] {
+  // An address, a file name or an e-mail address stays one name: a letter more inside it can make it invalid.
+  if (!/\s/.test(typed) || findCredentialReferences(typed).length > 0 || containsRedactedValue(typed)) return [];
+  const found = [...texts].filter((text) => text !== typed && canBeName(text) && wholeWords([text]).test(typed));
+  return found
+    .filter((text) => !found.some((other) => other !== text && other.includes(text)))
+    .sort((left, right) => typed.indexOf(left) - typed.indexOf(right))
+    .slice(0, MAX_PIECES);
+}
+
+/** Finds the texts, the longest first, but not inside a longer word: "Test" is not a part of "Latest". */
+function wholeWords(texts: readonly string[], flags = 'u'): RegExp {
+  const longestFirst = [...texts].sort((left, right) => right.length - left.length).map(escapeRegExp);
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${longestFirst.join('|')})(?![\\p{L}\\p{N}])`, flags);
 }
 
 /** Marks every occurrence of the names in a text, also where a locator or a snapshot has escaped their quotes. */
@@ -174,9 +210,7 @@ function nameMarker(names: readonly string[]): (text: string) => string {
     fresh.set(name, freshName(name));
     fresh.set(escapeQuotes(name), escapeQuotes(freshName(name)));
   }
-  const longestFirst = [...fresh.keys()].sort((left, right) => right.length - left.length).map(escapeRegExp);
-  // Not inside a longer word: "Test" is not a part of "Latest".
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${longestFirst.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
+  const pattern = wholeWords([...fresh.keys()], 'gu');
   return (text) => text.replace(pattern, (found) => fresh.get(found)!);
 }
 

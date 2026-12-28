@@ -104,9 +104,9 @@ test('runtime and generated login helpers pass the same login contract', async (
   }
 });
 
-// Two common designs where the address never changes: a modal that is already in the page, hidden, and one that is
-// mounted when the trigger is clicked. After a successful login the form is gone and the page says who is signed in.
-const MODAL_PAGES = {
+// Common designs where the address never changes: a modal that is already in the page, hidden, one that is mounted when
+// the trigger is clicked, and a form on the page itself. After a successful login the form is gone and the page says who is signed in.
+const UNCHANGED_ADDRESS_PAGES = {
   'a modal already in the page, hidden': `
     <header><button id="open">Log in</button></header>
     <main id="content"><p>Public home</p></main>
@@ -137,9 +137,21 @@ const MODAL_PAGES = {
         });
       });
     </script>`,
+  'a form its scripts draw only after the page has loaded': `
+    <main id="content"></main>
+    <script>
+      setTimeout(() => {
+        document.querySelector('#content').innerHTML =
+          '<label for="u">Username</label><input id="u" name="username">' +
+          '<label for="p">Password</label><input id="p" type="password"><button id="go">Sign in</button>';
+        document.querySelector('#go').addEventListener('click', () => {
+          document.querySelector('#content').innerHTML = '<h1>Account</h1>';
+        });
+      }, 1500);
+    </script>`,
 } as const;
 
-for (const [name, body] of Object.entries(MODAL_PAGES)) {
+for (const [name, body] of Object.entries(UNCHANGED_ADDRESS_PAGES)) {
   test(`login succeeds with ${name}, without the address changing, in the runtime and in the generated helper`, async () => {
     const directory = mkdtempSync(join(tmpdir(), 'appwalk-login-modal-'));
     const browser = await chromium.launch({ headless: true });

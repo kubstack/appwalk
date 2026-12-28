@@ -126,7 +126,7 @@ flowchart TD
     E -->|No| G[Skipped scenario with reason in report]
 ```
 
-JSON is captured from the application's origin and the ones in `safety.allowOrigins`, so an API on a sibling origin can be varied once it is allowed; JSON from any other site is not. The planner does not invent response bodies, add fields, or use authentication responses. Repeated responses from the same method and URL are tracked by occurrence so the correct response in a sequence can be patched. A scenario replays the whole flow, its own checks included, so the planner is shown those checks and leaves the values they read unchanged.
+JSON is captured from the application's origin and the ones in `safety.allowOrigins`, so an API on a sibling origin can be varied once it is allowed; JSON from any other site is not. An application that talks to its server in another format, such as binary Protocol Buffers, has no scenarios. The planner does not invent response bodies, add fields, or use authentication responses. Repeated responses from the same method and URL are tracked by occurrence so the correct response in a sequence can be patched. A scenario replays the whole flow, its own checks included, so the planner is shown those checks and leaves the values they read unchanged.
 
 ## Environment variables
 

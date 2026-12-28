@@ -42,6 +42,30 @@ test('a value is left alone when nothing shows that the flow created a record wi
   for (const [reason, steps] of cases) assert.deepEqual(findOwnNames(steps, start), [], reason);
 });
 
+test('a text the application shows in pieces gives a name for each piece', () => {
+  const shown = (snapshot: string, value: string) => findOwnNames([fill(value), add(snapshot)], start);
+  const note =
+    '- article:\n  - paragraph:\n    - text: Call Eva\n    - button "#family"\n- button "#family, Notes (1)"';
+  assert.deepEqual(shown(note, 'Call Eva #family'), ['Call Eva', '#family']);
+  assert.deepEqual(shown('- listitem: Buy seeds\n- paragraph: "Soon: may"', '- [ ] Buy seeds\nSoon: may'), [
+    'Buy seeds',
+    'Soon: may',
+  ]);
+  const around = `${note}\n- link "Call Eva #family"`;
+  assert.deepEqual(shown(around, 'Call Eva #family'), ['Call Eva', '#family'], 'an element around the pieces');
+  const partly = '- link "Call Eva at home"\n- button "home"';
+  assert.deepEqual(shown(partly, 'Call Eva at home'), ['Call Eva at home'], 'a piece shown beside the whole');
+  assert.deepEqual(shown('- button "Call"\n- text: Call Eva', 'Call Eva #x'), ['Call Eva'], 'not a part of a piece');
+  assert.deepEqual(shown('- text: "https:"\n- text: example.test', 'https://example.test/a'), [], 'one address');
+  assert.deepEqual(shown('- text: paint\n- text: Evalina', 'paint Eva'), [], 'there before, or another word');
+});
+
+test('a name around an earlier name is not listed: it changes with that one', () => {
+  const steps = [fill('Trip'), add('- link "Trip"'), fill('Trip to Rome'), add('- link "Trip to Rome"')];
+  assert.deepEqual(findOwnNames(steps, start), ['Trip']);
+  assert.equal(replayed(steps, ['Trip'])[2]!.value, 'Tripbcdfg to Rome');
+});
+
 /** The inputs of the steps as a replay would run them. */
 const replayed = (steps: NamedStep[], names: string[]) =>
   fillFreshNames(withFreshNames(steps, names), 'bcdfg').map((item) => item.toolCall!.input);
@@ -88,6 +112,19 @@ test('two own records of one name keep their order', () => {
     ['Water plants'],
   );
   assert.equal(inputs[2]!.locator, 'role=link[name="Water plants bcdfg"] >> nth=1');
+});
+
+test('every piece of a text is renamed where a step types it or looks for it', () => {
+  const steps = [
+    fill('Call Eva #family'),
+    step('click', { locator: 'role=button[name="#family, Notes (1)"]' }),
+    step('click', { locator: 'article:has-text("Call Eva")' }),
+  ];
+  assert.deepEqual(replayed(steps, ['Call Eva', '#family']), [
+    { locator: '#title', value: 'Call Eva bcdfg #familybcdfg' },
+    { locator: 'role=button[name="#familybcdfg, Notes (1)"]' },
+    { locator: 'article:has-text("Call Eva bcdfg")' },
+  ]);
 });
 
 test('a check whose elements all showed the record is narrowed to it, any other is not', () => {

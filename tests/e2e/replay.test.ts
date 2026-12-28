@@ -328,23 +328,23 @@ test('replay of the same steps with the e-mail blanked, as evidence keeps it, ca
   assert.equal(result.reproduced, false);
 });
 
-// Absence checks count only for something seen before. Replay runs the recorded steps in order, so the check
-// that saw the element and the action that removed it are replayed before the "hidden" check.
-async function replayRemoval(withPresenceCheck: boolean) {
+// Absence checks count only for something that was there before. Replay runs the recorded steps in order, so whatever
+// showed the element, and the action that removed it, come before the "hidden" check.
+async function replayRemoval(checked: { before?: string; after: string }) {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
     await page.setContent(
       `<ul><li id="row">Item <button id="remove" onclick="document.getElementById('row').remove()">Remove</button></li></ul>`,
     );
-    const expectation = (assertion: string, status: 'met') => ({
-      toolCall: { name: 'verifyExpectation', input: { expectationIndex: 1, assertion, locator: '#row' } },
-      result: { expectation: { status, detail: '' } },
+    const expectation = (assertion: string, locator: string) => ({
+      toolCall: { name: 'verifyExpectation', input: { expectationIndex: 1, assertion, locator } },
+      result: { expectation: { status: 'met' as const, detail: '' } },
     });
     const steps = [
-      ...(withPresenceCheck ? [expectation('visible', 'met')] : []),
+      ...(checked.before ? [expectation('visible', checked.before)] : []),
       { toolCall: { name: 'click', input: { locator: '#remove' } } },
-      expectation('hidden', 'met'),
+      expectation('hidden', checked.after),
     ];
     return await replay(
       page,
@@ -359,14 +359,20 @@ async function replayRemoval(withPresenceCheck: boolean) {
 }
 
 test('replay reproduces a removal whose element was checked before it was removed', async () => {
-  const result = await replayRemoval(true);
+  const result = await replayRemoval({ before: '#row', after: '#row' });
 
   assert.equal(result.expectationsReproduced, true);
   assert.equal(result.reproduced, true);
 });
 
-test('replay cannot reproduce a "hidden" check on an element that was never seen', async () => {
-  const result = await replayRemoval(false);
+test('replay reproduces a removal whose element was only on the page before it was removed', async () => {
+  const result = await replayRemoval({ after: 'li:has-text("Item")' });
+
+  assert.equal(result.reproduced, true);
+});
+
+test('replay cannot reproduce a "hidden" check on an element that was never there', async () => {
+  const result = await replayRemoval({ after: '#other-row' });
 
   assert.equal(result.expectationsReproduced, false);
 });

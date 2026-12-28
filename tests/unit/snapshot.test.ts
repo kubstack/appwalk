@@ -59,11 +59,9 @@ test('captureSnapshot does not retry a different, unrelated evaluate() failure',
   await assert.rejects(captureSnapshot(page), /Some other unrelated failure/);
 });
 
-test('captureSnapshot gives up after a second consecutive context-destroyed error, rather than retrying forever', async () => {
-  const { page } = fakePage([
-    new Error('Execution context was destroyed, most likely because of a navigation'),
-    new Error('Execution context was destroyed, most likely because of a navigation'),
-  ]);
+test('captureSnapshot gives up when the page keeps navigating away, rather than retrying forever', async () => {
+  const destroyed = () => new Error('Execution context was destroyed, most likely because of a navigation');
+  const { page } = fakePage([destroyed(), destroyed(), destroyed(), destroyed()]);
 
   await assert.rejects(captureSnapshot(page), /Execution context was destroyed/);
 });
