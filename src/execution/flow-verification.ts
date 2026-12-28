@@ -148,12 +148,12 @@ export class FlowVerification {
     const replay: FlowReplay = { flow, index, logger, entries, steps, renamed };
 
     const { result, recorder } = await this.replay(replay);
-    if (!result.reproduced) this.results.replayFailures[index] = replayFailureOf(result, recorder.runtimeErrors);
     // Only an unverified challenge flow that performed its defining action reaches this point
     // (see selectFlowsForReplay), so being unverified here is itself the candidate finding.
     const findingCandidate = this.session.persona?.intent === 'challenge' && !flow.verified;
     if (findingCandidate && this.confirmsFinding(replay, result, recorder)) return;
     if (!result.reproduced) {
+      this.results.replayFailures[index] = replayFailureOf(result, recorder.runtimeErrors);
       logger.warn(`Flow ${index + 1} not confirmed: ${unconfirmedFlowReason(result)}`);
       return;
     }
@@ -250,6 +250,7 @@ export class FlowVerification {
         redactor,
       ),
       origin: 'discovered',
+      reportsProblem: flow.problem !== undefined,
       sourceFlowIndex: index,
       fixtureBaseId: fixtureBaseId(runId, index),
       devicePreset: persona?.devicePreset,

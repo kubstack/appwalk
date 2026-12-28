@@ -186,7 +186,7 @@ test('runtime issues on a flow do not change its replay-confirmed status', () =>
     ],
   });
   const html = renderHtmlReport(buildExecutionReport(input));
-  assert.match(html, /<span class="badge ok">Replay confirmed<\/span><h2>Manage cart<\/h2>/);
+  assert.match(html, /<span class="badge ok">Confirmed to work<\/span><h2>Manage cart<\/h2>/);
   // The request line (method + status + url) already carries the status — the message field's
   // fixed "HTTP <status> response" template must not be repeated on top of it.
   assert.match(html, /<strong>HTTP error<\/strong> <code>GET 503 https:\/\/example\.test\/api\/cart<\/code>/);

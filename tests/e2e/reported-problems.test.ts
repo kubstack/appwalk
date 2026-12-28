@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { listen, runCli, scriptedModel, type ScriptedStep } from './scripted-model.js';
 
-/** An application with one protected order, one it exposes, and a form whose field gets another id on every load. */
+/** An application with one protected order, one it exposes, a fare it holds once per click, and a form whose field gets
+ * another id on every load. */
 function application() {
   let loads = 0;
   return createServer((req, res) => {
@@ -16,6 +17,11 @@ function application() {
       return res.end('<main><h1>Not allowed</h1><p>Access denied.</p></main>');
     }
     if (req.url === '/orders/2') return res.end('<main><h1>Order of Jane Roe</h1><p>12 Elm Street</p></main>');
+    if (req.url === '/fare') {
+      return res.end(
+        `<main><h1>Fare</h1><button onclick="document.querySelector('ul').innerHTML += '<li>Held fare</li>'">Hold</button><ul></ul></main>`,
+      );
+    }
     loads += 1;
     const id = `note-${(0x5f3a9c1b7 + loads * 7919).toString(36)}q7x`;
     return res.end(
@@ -39,12 +45,13 @@ async function report(persona: string, script: (base: string) => ScriptedStep[],
       { cwd: directory, modelPort: await listen(model) },
     );
     const execution = join(output, readdirSync(output)[0]!);
+    const spec = join(execution, 'discovered.spec.ts');
     return {
       code,
       log,
       json: JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8')),
       html: readFileSync(join(execution, 'report.html'), 'utf8'),
-      hasTests: existsSync(join(execution, 'discovered.spec.ts')),
+      tests: existsSync(spec) ? readFileSync(spec, 'utf8') : undefined,
     };
   } finally {
     app.closeAllConnections();
@@ -73,7 +80,7 @@ test('an application that refuses an attempt is not reported, whatever replay ma
 });
 
 test('an exposed record the agent reports and replay reproduces is a confirmed finding', async () => {
-  const { json, code, log } = await report(
+  const { json, html, code, log } = await report(
     'iris',
     (base) => [
       call('navigate', { url: `${base}/orders/2` }),
@@ -94,11 +101,13 @@ test('an exposed record the agent reports and replay reproduces is a confirmed f
   assert.equal(json.findings.length, 1, log);
   assert.equal(json.findings[0].status, 'confirmed', log);
   assert.equal(json.findings[0].summary, 'Another customer’s order is shown.');
+  assert.equal(json.runs[0].flows[0].replayFailure, undefined, 'the replay that confirms a problem did not fail');
+  assert.match(html, /Repeating the steps in a clean session showed the same evidence of the problem\./);
   assert.equal(code, 1, log);
 });
 
 test('a problem in a completed journey is a suspicion, and a field with a new id on each load still replays', async () => {
-  const { json, html, hasTests, code, log } = await report(
+  const { json, html, tests, code, log } = await report(
     'noah',
     () => [
       call('fill', { locator: 'role=textbox[name="Add a note"]', value: 'Milk' }),
@@ -118,8 +127,36 @@ test('a problem in a completed journey is a suspicion, and a field with a new id
   assert.equal(json.summary.suspectedFindings, 1);
   assert.equal(json.summary.needsReview, 1, 'a suspicion is there to be looked at, replay-confirmed or not');
   assert.equal(code, 3, log);
-  assert.ok(hasTests, 'a suspicion does not cost the flow its test');
+  assert.ok(tests, 'a suspicion does not cost the flow its test');
   assert.match(html, /To check by hand \(1\)/);
   assert.match(html, /The field keeps the old text after &lt;b&gt;adding&lt;\/b&gt;\./);
   assert.match(log, /1 suspected problem/);
+});
+
+test('a suspicion that replay repeats is described the same everywhere, and its test fails while the problem is there', async () => {
+  const { json, html, tests, log } = await report(
+    'riley',
+    (base) => [
+      call('navigate', { url: `${base}/fare` }),
+      call('burst', { action: 'click', locator: 'role=button[name="Hold"]', count: 2 }),
+      call('verifyExpectation', {
+        expectationIndex: 1,
+        assertion: 'count',
+        locator: 'role=listitem',
+        expectedCount: 1,
+      }),
+      call('flowComplete', {
+        title: 'Hold a fare twice',
+        summary: 'Clicked twice.',
+        outcome: 'problem',
+        problem: 'The fare is held twice.',
+      }),
+    ],
+    4,
+  );
+  assert.equal(json.findings[0].status, 'suspected', log);
+  assert.equal(json.summary.replayConfirmed, 1, log);
+  assert.match(html, /replay reached the same result<\/span>/);
+  assert.match(html, /verified in discovery · replay confirmed/);
+  assert.match(tests!, /listitem.*\.toHaveCount\(1\);/);
 });

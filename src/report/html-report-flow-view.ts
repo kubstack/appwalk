@@ -14,19 +14,20 @@ import {
   renderTarget,
   summarizeReason,
 } from './html-report-format.js';
-import { FLOW_STATE_LABEL, type FlowState, type FlowView, type ReportView } from './html-report-model.js';
+import { flowLabel, type FlowState, type FlowView, type ReportView } from './html-report-model.js';
 import { renderScenario } from './html-report-variant-view.js';
 
 export const dot = (state: FlowState): string => `<span class="dot ${state}"></span>`;
 
 /** One flow in a list, linked to its page. */
-export function renderFlowRow({ flow, state, scenarios }: FlowView): string {
+export function renderFlowRow(view: FlowView): string {
+  const { flow, state, scenarios } = view;
   const tags = [
     flow.origin === 'derived' ? 'response variant' : '',
     scenarios.length > 0 ? plural(scenarios.length, 'variant') : '',
     flow.test ? 'test' : '',
   ].filter(Boolean);
-  return `<a class="row" data-state="${state}" href="#${escapeHtml(flow.id)}">${dot(state)}<b>${escapeHtml(flow.title)}</b>${tags.map((tag) => `<span class="tag">${tag}</span>`).join('')}<span class="state ${state}">${FLOW_STATE_LABEL[state]}</span><span class="arrow" aria-hidden="true">›</span></a>`;
+  return `<a class="row" data-state="${state}" href="#${escapeHtml(flow.id)}">${dot(state)}<b>${escapeHtml(flow.title)}</b>${tags.map((tag) => `<span class="tag">${tag}</span>`).join('')}<span class="state ${state}">${flowLabel(view)}</span><span class="arrow" aria-hidden="true">›</span></a>`;
 }
 
 /** On a flow that reports a problem, a check that holds shows the problem, not that the expectation is fine. */
@@ -148,12 +149,12 @@ function renderStory({ flow, state }: FlowView): string {
   if (flow.summary && flow.summary !== 'No flow summary provided.') {
     parts.push(`<h4>What the persona did</h4><p>${escapeHtml(flow.summary)}</p>`);
   }
-  const heading =
-    state === 'bad'
-      ? 'How the replay ended'
-      : state === 'check'
-        ? 'Why it still needs a check'
-        : 'Why it is not confirmed';
+  if (state === 'bad') {
+    parts.push(
+      '<h4>How the replay ended</h4><p>Repeating the steps in a clean session showed the same evidence of the problem.</p>',
+    );
+  }
+  const heading = state === 'check' ? 'Why it still needs a check' : 'Why it is not confirmed';
   const failure = flow.finding?.failure ? summarizeReason(flow.finding.failure) : undefined;
   if (failure && failure !== (flow.replayFailure && summarizeReason(flow.replayFailure.reason))) {
     parts.push(`<h4>${heading}</h4><p>${escapeHtml(failure)}</p>`);
@@ -196,12 +197,13 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
           ? ''
           : 'not verified in discovery'
       : '',
+    flow.origin === 'discovered' && flow.replayConfirmed ? 'replay confirmed' : '',
     flow.origin === 'derived' ? 'response variant' : '',
   ].filter(Boolean);
   const similar = flow.similarTo ? report.flows.find((candidate) => candidate.flow.id === flow.similarTo) : undefined;
   return `<section class="view" id="${escapeHtml(flow.id)}" data-tab="${tab}">
     <a class="back" href="#${escapeHtml(back)}">‹ ${escapeHtml(backLabel)}</a>
-    <header class="title"><span class="badge ${state}">${FLOW_STATE_LABEL[state]}</span><h2>${escapeHtml(flow.title)}</h2>
+    <header class="title"><span class="badge ${state}">${flowLabel(view)}</span><h2>${escapeHtml(flow.title)}</h2>
       <p class="muted">${isProblem ? 'Found by' : 'Tried by'} <a href="#${escapeHtml(run.anchor)}">${escapeHtml(run.name)}</a>${run.role ? `, ${escapeHtml(run.role)}` : ''}${facts.map((fact) => ` · ${fact}`).join('')}${similar ? ` · similar to <a href="#${escapeHtml(similar.flow.id)}">${escapeHtml(similar.flow.title)}</a>` : ''}</p></header>
     <div class="columns"><div class="story">${renderStory(view)}</div>
       <div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? `<ol class="steps">${flow.steps.map((step) => renderStep(step, isProblem)).join('')}</ol>` : '<p class="muted">No recorded steps.</p>'}</div></div>

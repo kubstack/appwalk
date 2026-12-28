@@ -354,6 +354,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         fixtureBaseId: baseFlow.fixtureBaseId,
         baseResponseFixtures: baseFlow.responseFixtures,
         origin: 'derived',
+        reportsProblem: baseFlow.reportsProblem,
         sourceFlowIndex: flowIndex,
         scenarioId,
         responseVariant: variant,

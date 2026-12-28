@@ -73,7 +73,7 @@ export const REPORT_EXIT_CODES = {
 } as const satisfies Record<ExecutionOutcome, number>;
 
 /** `confirmed`: the agent reported a problem and replay reproduced the evidence for it. `suspected`: the agent reported
- * a problem that replay could not confirm; a person has to check it. */
+ * a problem that Appwalk could not settle, even if replay reached the same result; a person has to check it. */
 export interface ReportFinding {
   id: string;
   runId: string;
@@ -275,6 +275,7 @@ export interface ExecutionReport {
   summary: {
     runs: number;
     flowsFound: number;
+    /** Every discovered flow that replay confirmed, those with a suspected problem included. */
     replayConfirmed: number;
     generatedTests: number;
     confirmedFindings: number;

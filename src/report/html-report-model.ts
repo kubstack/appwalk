@@ -8,9 +8,14 @@ export const FLOW_STATES: readonly FlowState[] = ['bad', 'check', 'ok', 'open'];
 export const FLOW_STATE_LABEL: Record<FlowState, string> = {
   bad: 'Confirmed problem',
   check: 'To check',
-  ok: 'Replay confirmed',
+  ok: 'Confirmed to work',
   open: 'Not confirmed',
 };
+
+/** A variant is confirmed to change the page as planned, which says nothing about whether its flow works. */
+export function flowLabel({ flow, state }: FlowView): string {
+  return flow.origin === 'derived' && state === 'ok' ? 'Variant confirmed' : FLOW_STATE_LABEL[state];
+}
 
 export function flowState(flow: ReportFlow): FlowState {
   if (flow.finding?.status === 'confirmed') return 'bad';

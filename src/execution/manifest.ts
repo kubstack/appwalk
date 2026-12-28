@@ -101,6 +101,7 @@ export function flowsFromManifest(
         ? entry.runId === flow.runId && entry.scenarioId === flow.scenarioId
         : entry.runId === flow.runId && entry.scenarioId === undefined && entry.flowIndex === flow.runFlowIndex,
     );
+    const source = flow.origin === 'derived' ? manifest.flows.find(({ id }) => id === flow.sourceFlowId) : undefined;
     return {
       name: `${run.name}: ${flow.name}`,
       title: flow.title,
@@ -110,10 +111,8 @@ export function flowsFromManifest(
       responseFixtures: flow.responseFixtures,
       origin: flow.origin,
       fixtureBaseId: fixtureBaseId(flow.runId, flow.runFlowIndex),
-      baseResponseFixtures:
-        flow.origin === 'derived'
-          ? manifest.flows.find((candidate) => candidate.id === flow.sourceFlowId)?.responseFixtures
-          : undefined,
+      reportsProblem: (source ?? flow).finding !== undefined,
+      baseResponseFixtures: source?.responseFixtures,
       responseVariant: flow.responseVariant,
       devicePreset: run.devicePreset,
       account: run.account,

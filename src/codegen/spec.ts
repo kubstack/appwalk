@@ -71,6 +71,8 @@ export interface FlowEntries {
   /** Validated response patch that produced this derived flow. */
   responseVariant?: ResponseVariant;
   origin?: 'discovered' | 'derived';
+  /** The agent reported a problem in the flow, so a check that did not hold is what the application gets wrong. */
+  reportsProblem?: boolean;
   /** Name of a Playwright `devices` entry the flow was discovered/replayed under (e.g. "iPhone 17").
    * A device profile is only settable at context creation, so a flow that needs one gets its own
    * explicit context in the generated test instead of the shared ambient `page` fixture — otherwise
@@ -346,9 +348,28 @@ function actionToStatement(
   }
 }
 
-function expectationToStatement(entry: EvidenceEntry): string | null {
+const PROBLEM_CHECK_COMMENT = '// Did not hold when Appwalk ran this flow: the test fails until the problem is fixed.';
+
+/**
+ * The lines that repeat the check of one step. In a flow that reports a problem, a check that did not hold is written
+ * the way it should hold, so the test fails while the application has the problem. A later check of the same
+ * expectation that did hold only records the wrong result, so it is left out: it would fail once the problem is fixed.
+ */
+function checkStatements(entry: EvidenceEntry, earlier: EvidenceEntry[], reportsProblem: boolean): string[] {
   const observation = validateCodegenExpectation(entry.result?.expectation);
-  if (!observation) return null;
+  if (!observation) return [];
+  const statement = expectationToStatement(observation);
+  if (!statement) return [];
+  if (!reportsProblem) return observation.status === 'met' ? [statement] : [];
+  if (observation.status === 'violated') return [PROBLEM_CHECK_COMMENT, statement];
+  const alreadyViolated = earlier.some(({ result }) => {
+    const check = result?.expectation;
+    return check?.status === 'violated' && check.expectationIndex === observation.expectationIndex;
+  });
+  return alreadyViolated ? [] : [statement];
+}
+
+function expectationToStatement(observation: ExpectationObservation): string | null {
   if (observation.assertion === 'unknown') return null;
   const matcher = EXPECTATION_MATCHERS[observation.assertion];
   const { value, expectedCount } = observation;
@@ -389,7 +410,7 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
   }
 
   const observation = value as Record<string, unknown>;
-  if (observation.status !== 'met') return null;
+  if (observation.status !== 'met' && observation.status !== 'violated') return null;
 
   const assertions = new Set([
     'visible',
@@ -634,7 +655,7 @@ function flowToTest(
   // Preserve the original timeline: an expectation may describe an intermediate state (e.g. an
   // item is present in the cart) and must run before later actions navigate away from that state.
   const bodyLines = toolCalls
-    .flatMap((entry) => [
+    .flatMap((entry, index) => [
       actionToStatement(
         entry.toolCall!.name,
         validateCodegenToolInput(entry.toolCall!.name, entry.toolCall!.input),
@@ -642,7 +663,7 @@ function flowToTest(
         needsTabRegistry,
         flow.devicePreset,
       ),
-      expectationToStatement(entry),
+      ...checkStatements(entry, toolCalls.slice(0, index), flow.reportsProblem ?? false),
     ])
     .filter((line): line is string => line !== null)
     .map((line) => resolveCredentialReferences(line, accountName));

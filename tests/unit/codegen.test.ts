@@ -1274,3 +1274,21 @@ test('a success line the flow started on is no confirmation; the heading check s
   assert.equal(confirmationRegExp(spec), undefined);
   assert.match(spec, /getByRole\('heading', \{ name: 'Welcome back, Dana', exact: true \}\)/);
 });
+
+test('a check that did not hold is written into the test only when the flow reports a problem', () => {
+  const input = { expectationIndex: 1, assertion: 'count', locator: 'role=listitem', expectedCount: 1 };
+  const violated = {
+    index: 0,
+    flowIndex: 0,
+    timestamp: '2026-01-01T00:00:00.000Z',
+    toolCall: { name: 'verifyExpectation', input },
+    result: { url: 'https://example.test/', snapshot: '', expectation: { ...input, status: 'violated', detail: '' } },
+    network: [],
+    console: [],
+  } as EvidenceEntry;
+  const specOf = (reportsProblem: boolean): string =>
+    generateSpec([{ name: 'Hold a fare', entries: [violated], reportsProblem }], { url: 'https://example.test' });
+
+  assert.match(specOf(true), /the test fails until the problem is fixed\.\n\s+await expect\(.+\)\.toHaveCount\(1\);/);
+  assert.doesNotMatch(specOf(false), /toHaveCount/);
+});

@@ -35,6 +35,7 @@ type SuiteFlows = Array<{
   account?: string;
   responseFixtures?: ResponseFixture[];
   origin?: 'discovered' | 'derived';
+  reportsProblem?: boolean;
   baseResponseFixtures?: ResponseFixture[];
   responseVariant?: ResponseVariant;
 }>;
@@ -429,4 +430,43 @@ test('a test signed in as the wrong account fails, so the accounts above were re
   });
   assert.notEqual(run.status, 0, run.output);
   assert.match(run.output, /Welcome bob/);
+});
+
+test('the test of a flow that reports a problem fails while the application has it and passes once it is fixed', async () => {
+  const check = (status: 'met' | 'violated', expectedCount: number): EvidenceEntry => {
+    const input = { expectationIndex: 1, assertion: 'count', locator: 'role=listitem', expectedCount };
+    return {
+      ...entry('verifyExpectation', input),
+      result: { url: '', snapshot: '', expectation: { ...input, status, detail: '' } },
+    } as EvidenceEntry;
+  };
+  const flows: SuiteFlows = [
+    {
+      name: 'Hold a fare twice',
+      reportsProblem: true,
+      // The second check only records what the agent saw instead.
+      entries: [
+        entry('burst', { action: 'click', locator: '#hold', count: 2 }),
+        check('violated', 1),
+        check('met', 2),
+        // The page the flow ended on, which the test closes with.
+        { ...entry('scroll'), result: { url: '', snapshot: 'Accessibility tree:\n- heading "Fare" [level=1]' } },
+      ],
+    },
+  ];
+  const holding =
+    (onclick: string): RequestListener =>
+    (_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<!doctype html><h1>Fare</h1><button id="hold" onclick="${onclick}">Hold</button><ul></ul>`);
+    };
+  const hold = "document.querySelector('ul').innerHTML += '<li>Held fare</li>'";
+
+  const [broken, fixed] = await Promise.all([
+    runGeneratedSuite(flows, '', holding(hold)),
+    runGeneratedSuite(flows, '', holding(`if (!document.querySelector('li')) ${hold}`)),
+  ]);
+  assert.equal(broken.status, 1, broken.output);
+  assert.match(broken.output, /toHaveCount/);
+  assert.equal(fixed.status, 0, fixed.output);
 });
