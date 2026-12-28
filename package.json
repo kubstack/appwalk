@@ -4,7 +4,7 @@
     "access": "public"
   },
   "version": "0.5.2",
-  "description": "AI personas explore your web app in a real browser, report the bugs they run into and write Playwright tests.",
+  "description": "Let AI walk your app like a real user, find bugs and keep what replays as plain Playwright tests.",
   "keywords": [
     "playwright",
     "e2e-testing",
