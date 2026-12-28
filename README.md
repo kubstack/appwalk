@@ -85,3 +85,7 @@ A report to read, and Playwright tests that run without AI.
 - [Commands](https://github.com/kubstack/appwalk/blob/main/docs/commands.md)
 - [Configuration](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md)
 - [Troubleshooting](https://github.com/kubstack/appwalk/blob/main/docs/troubleshooting.md)
+
+## Contributing
+
+Found a bug or have an idea? [Open an issue](https://github.com/kubstack/appwalk/issues). To change the code, start with the [contributing guide](https://github.com/kubstack/appwalk/blob/main/.github/CONTRIBUTING.md).
