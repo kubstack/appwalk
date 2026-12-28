@@ -65,7 +65,7 @@ When a check of such an expectation fails, the assistant reports it as a problem
 
 ## When a persona fails
 
-A connection that breaks while Appwalk opens the start page is tried twice more. If a persona still ends by an error, the assistant is told so and which persona goes on, and the report lists it under **Problems**.
+A connection that breaks, or gets no answer, while Appwalk opens the start page is tried twice more. If a persona still ends by an error, the assistant is told so and which persona goes on, and the report lists it under **Problems**.
 
 ## Signing in
 

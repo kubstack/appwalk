@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { openStartPage } from '../../src/browser/open-page.js';
+import { arrive, openStartPage } from '../../src/browser/open-page.js';
 import { listen } from './scripted-model.js';
 
 test('a start page is opened again after a broken connection, but not without end', async () => {
@@ -34,5 +34,32 @@ test('a start page is opened again after a broken connection, but not without en
     await browser.close();
     app.closeAllConnections();
     if (app.listening) app.close();
+  }
+});
+
+test('a page opens although a part of it never answers, and a start page that does not answer is tried again', async () => {
+  let toIgnore = 0;
+  const app = createServer((req, res) => {
+    if (req.url !== '/' || toIgnore-- > 0) return;
+    res.setHeader('content-type', 'text/html');
+    res.end('<h1>Shop</h1><img src="/never.png">');
+  });
+  const url = `http://127.0.0.1:${await listen(app)}/`;
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultNavigationTimeout(1_000);
+    await arrive(page, (options) => page.goto(url, options), 200);
+    assert.equal(await page.locator('h1').textContent(), 'Shop');
+
+    toIgnore = 1;
+    await openStartPage(page, url, [10]);
+    assert.equal(await page.locator('h1').textContent(), 'Shop');
+    toIgnore = Infinity;
+    await assert.rejects(openStartPage(page, url, [10]), /Timeout 1000ms exceeded/);
+  } finally {
+    await browser.close();
+    app.closeAllConnections();
+    app.close();
   }
 });

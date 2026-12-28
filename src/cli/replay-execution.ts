@@ -170,7 +170,12 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     replayResult = await replay(
       replayPage,
       actions,
-      verificationModesFor(persona?.verificationMode ?? 'completion', flow.outcome, persona?.intent),
+      verificationModesFor(
+        persona?.verificationMode ?? 'completion',
+        flow.outcome,
+        persona,
+        actions.map((toolCall) => ({ toolCall })),
+      ),
       replayRecorder,
       input.expectedExpectations,
       undefined,

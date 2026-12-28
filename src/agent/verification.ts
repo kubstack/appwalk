@@ -2,7 +2,7 @@ import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import { hasNewSuccessLine, looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
 import { flowOrigins, hasSuccessfulStateChange, isFlowRequest, isSuccessfulStateChange } from './state-change.js';
 import type { FlowOutcome } from './loop-types.js';
-import type { PersonaIntent } from './personas.js';
+import type { Persona } from './personas.js';
 import type { ExpectationAssertion, ExpectationObservation } from '../types.js';
 
 export type VerificationMode =
@@ -320,14 +320,18 @@ function showsSomethingNew(expectation: ExpectationObservation, ctx: Verificatio
  *
  * When the agent reported a problem, a check that failed is what shows it. For a challenge persona such a flow stays
  * unverified, as that is what makes it a finding to confirm.
+ *
+ * A flow in which the persona's defining action was not performed says nothing about what the persona is for, so its own
+ * modes do not apply. What such a flow checked by itself still counts, as in any other flow.
  */
 export function verificationModesFor(
   mode: VerificationMode | VerificationMode[],
   outcome: FlowOutcome,
-  intent: PersonaIntent | undefined,
+  persona: Pick<Persona, 'intent' | 'coreActionTypes'> | undefined,
+  steps: ReadonlyArray<{ toolCall?: { name: string }; error?: string }>,
 ): VerificationMode[] {
-  const modes = Array.isArray(mode) ? mode : [mode];
-  if (outcome === 'problem') return intent === 'challenge' ? modes : [...modes, 'contradicted'];
+  const modes = performedCoreAction(persona?.coreActionTypes, steps) ? [mode].flat() : [];
+  if (outcome === 'problem') return persona?.intent === 'challenge' ? modes : [...modes, 'contradicted'];
   const takesNoWord = modes.some((candidate) => candidate === 'preservation' || candidate === 'recovery');
   return outcome === 'as_expected' && !takesNoWord ? [...modes, 'checked'] : modes;
 }

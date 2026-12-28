@@ -778,9 +778,14 @@ test('a duplicate created by clicks alone is still an attempt of the duplicator 
 
 test('a flow the agent judged as expected is verified by a check of something new, whatever its words', () => {
   const start = '- heading "Tasks"\n- link "Buy paint"';
-  const verify = (outcome: FlowOutcome, expectation: Partial<ExpectationObservation>, mode: VerificationMode) =>
+  const verify = (
+    outcome: FlowOutcome,
+    expectation: Partial<ExpectationObservation>,
+    mode: VerificationMode,
+    coreActionTypes?: string[],
+  ) =>
     verifyFlow(
-      verificationModesFor(mode, outcome, 'journey'),
+      verificationModesFor(mode, outcome, { intent: 'journey', coreActionTypes }, [{ toolCall: { name: 'click' } }]),
       context({
         flowStartSnapshot: start,
         expectations: [
@@ -802,14 +807,22 @@ test('a flow the agent judged as expected is verified by a check of something ne
   assert.equal(verify('not_tested', moved, 'removal'), false, 'the agent tested nothing');
   assert.equal(verify('as_expected', { value: 'Buy paint' }, 'removal'), false, 'it was there from the start');
   assert.equal(verify('as_expected', { ...moved, status: 'violated' }, 'removal'), false, 'the check did not hold');
+  assert.equal(
+    verify('as_expected', moved, 'completion', ['fill']),
+    true,
+    'also without the action the persona is for',
+  );
+  const old = { value: 'Buy paint' };
+  assert.equal(verify('as_expected', old, 'completion'), true);
+  assert.equal(verify('as_expected', old, 'completion', ['fill']), false, 'its own mode needs that action');
   assert.equal(verify('as_expected', moved, 'recovery'), false, 'no failure happened to recover from');
-  assert.deepEqual(verificationModesFor('preservation', 'as_expected', 'challenge'), ['preservation']);
+  assert.deepEqual(verificationModesFor('preservation', 'as_expected', { intent: 'challenge' }, []), ['preservation']);
 });
 
 test('a problem is shown by a check that failed, except to a challenge persona, whose finding it stays', () => {
   const verify = (outcome: FlowOutcome, status: ExpectationObservation['status'], intent: PersonaIntent) =>
     verifyFlow(
-      verificationModesFor('rejection', outcome, intent),
+      verificationModesFor('rejection', outcome, { intent }, []),
       context({ expectations: [{ expectationIndex: 1, status, assertion: 'visible', locator: 'nav', detail: '' }] }),
     );
   assert.equal(verify('problem', 'violated', 'journey'), true);

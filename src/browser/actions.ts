@@ -11,6 +11,7 @@ import { clearUnusedDialogHandler } from './dialog.js';
 import { clearUnusedRouteHandlers } from './network-simulation.js';
 import { waitForContent } from './page-faults.js';
 import { trackInFlight } from './in-flight.js';
+import { arrive } from './open-page.js';
 import { QUIET_MS, SETTLE_MS, settle } from './settle.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
 
@@ -164,7 +165,7 @@ async function withStorage(page: Page, result: StepResult): Promise<StepResult> 
 export async function navigate(page: Page, url: string): Promise<StepResult> {
   assertValidWebUrl(url, 'navigate URL');
   const open = async () => {
-    await page.goto(url).catch(explainDownload);
+    await arrive(page, (options) => page.goto(url, options)).catch(explainDownload);
     await waitForContent(page);
   };
   return actAndRead(page, open);
@@ -307,15 +308,15 @@ export async function dragAndDrop(page: Page, source: string, target: string): P
 }
 
 export async function goBack(page: Page): Promise<StepResult> {
-  return withStorage(page, await actAndRead(page, () => page.goBack()));
+  return withStorage(page, await actAndRead(page, () => arrive(page, (options) => page.goBack(options))));
 }
 
 export async function goForward(page: Page): Promise<StepResult> {
-  return withStorage(page, await actAndRead(page, () => page.goForward()));
+  return withStorage(page, await actAndRead(page, () => arrive(page, (options) => page.goForward(options))));
 }
 
 export async function reload(page: Page): Promise<StepResult> {
-  return withStorage(page, await actAndRead(page, () => page.reload()));
+  return withStorage(page, await actAndRead(page, () => arrive(page, (options) => page.reload(options))));
 }
 
 /** Removes one cookie, or all cookies when no name is supplied, so the next request can exercise
@@ -356,7 +357,7 @@ async function cloneIntoNewTab(page: Page, lifecycle: BrowserLifecycle): Promise
     await lifecycle.prepareContext(newContext);
     const newPage = await lifecycle.createPage(newContext);
     await lifecycle.preparePage(newPage);
-    await newPage.goto(url);
+    await arrive(newPage, (options) => newPage.goto(url, options));
     return newPage;
   } catch (error) {
     await newContext.close().catch(() => undefined);
@@ -384,7 +385,7 @@ export async function openTab(page: Page, lifecycle: BrowserLifecycle): Promise<
   const url = page.url();
   const newPage = await lifecycle.createPage(page.context());
   await lifecycle.preparePage(newPage);
-  await newPage.goto(url);
+  await arrive(newPage, (options) => newPage.goto(url, options));
   const result = await stepResultWithStorage(newPage);
   return { ...result, activePage: newPage };
 }
@@ -421,7 +422,7 @@ export async function reopenBrowser(
     const newPage = await lifecycle.createPage(newContext);
     await hooks?.afterRestart?.(newPage);
     await lifecycle.preparePage(newPage);
-    await newPage.goto(url);
+    await arrive(newPage, (options) => newPage.goto(url, options));
     const result = await stepResultWithStorage(newPage);
     return { ...result, activePage: newPage };
   } catch (error) {

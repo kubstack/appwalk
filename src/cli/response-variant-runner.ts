@@ -252,7 +252,12 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
       const variantResult = await replay(
         variantPage,
         actions,
-        verificationModesFor(persona?.verificationMode ?? 'completion', flow.outcome, persona?.intent),
+        verificationModesFor(
+          persona?.verificationMode ?? 'completion',
+          flow.outcome,
+          persona,
+          actions.map((toolCall) => ({ toolCall })),
+        ),
         variantRecorder,
         expectedExpectations,
         variant.expectation,

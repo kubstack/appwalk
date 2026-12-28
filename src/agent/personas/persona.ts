@@ -12,7 +12,7 @@ export interface Persona {
   intent: PersonaIntent;
   /** More than one mode means the flow is valid if it satisfies any of them (OR) — see verifyFlow. */
   verificationMode: VerificationMode | VerificationMode[];
-  /** When set, a flow can only verify if at least one of these tool calls actually occurred. This
+  /** When set, `verificationMode` applies only to a flow in which at least one of these tool calls succeeded. This
    * prevents content-based verification from accepting ordinary navigation when the persona never
    * performed the action that defines its test. */
   coreActionTypes?: string[];
