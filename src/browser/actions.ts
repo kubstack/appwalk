@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 import type { Browser, BrowserContext, BrowserContextOptions, Download, JSHandle, Page } from 'playwright';
+import { describeFileContent } from './downloaded-file.js';
 import { toStepResult } from './snapshot.js';
 import { resolveLocator } from './locator.js';
 import type { StepResult } from '../types.js';
@@ -329,6 +330,18 @@ export async function clearCookie(page: Page, name?: string): Promise<StepResult
   return stepResultWithStorage(page);
 }
 
+/** Removes one key from the page's localStorage and sessionStorage, or everything in both, where many applications keep
+ * the login instead of a cookie. */
+export async function clearStorage(page: Page, name?: string): Promise<StepResult> {
+  await page.evaluate((key) => {
+    for (const storage of [localStorage, sessionStorage]) {
+      if (key === undefined) storage.clear();
+      else storage.removeItem(key);
+    }
+  }, name);
+  return stepResultWithStorage(page);
+}
+
 /** Opens the current page's URL in a fresh context seeded from the same storageState — the closest
  * simulation of "restart the browser" / "open a bookmark fresh" this codebase can produce for a tab
  * that's meant to be abandoned. Used only by `openInNewTab`, which intentionally wants an independent
@@ -475,14 +488,14 @@ async function waitForDownload(
   }
 }
 
-/** Size of the file Playwright saved for a finished download; undefined when its path cannot be read. */
-async function savedFileSize(file: Download): Promise<number | undefined> {
-  const savedPath = await file.path().catch(() => null);
-  if (!savedPath) return undefined;
-  return stat(savedPath).then(
-    (stats) => stats.size,
-    () => undefined,
-  );
+/** Size and content of the file Playwright saved for a finished download; undefined when it cannot be read. */
+async function readSavedFile(file: Download): Promise<{ size: number; content: string } | undefined> {
+  try {
+    const savedPath = await file.path();
+    return { size: (await stat(savedPath)).size, content: await describeFileContent(savedPath) };
+  } catch {
+    return undefined;
+  }
 }
 
 /** Clicks a download control and waits until Playwright has received the file — then actually
@@ -516,14 +529,14 @@ export async function download(page: Page, locator: string, options: DownloadOpt
   }
   if (outcome.failure) throw new Error(`Download - ${filename} FAILED: ${outcome.failure}`);
 
-  const size = await savedFileSize(file);
-  if (size === 0)
+  const saved = await readSavedFile(file);
+  if (saved?.size === 0)
     throw new Error(`Download - ${filename} is empty (0 bytes): the control produced a file with no content`);
-  const sizeNote = size === undefined ? ' (could not verify the saved file)' : ` (${size} bytes)`;
+  const note = saved ? `(${saved.size} bytes). ${saved.content}` : '(could not verify the saved file)';
   return {
     ...result,
-    snapshot: `${result.snapshot}\n\nDownload - ${filename}${sizeNote}`,
-    ...(size === undefined ? {} : { download: { bytes: size } }),
+    snapshot: `${result.snapshot}\n\nDownload - ${filename} ${note}`,
+    ...(saved ? { download: { bytes: saved.size } } : {}),
   };
 }
 

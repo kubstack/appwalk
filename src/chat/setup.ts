@@ -33,7 +33,8 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
     'More logins by name, {"seller": {"email": ..., "password": ...}}, for an entry of runs that names one as its "account".',
   responses:
     '{"maxVariants": number}: how many changed server responses to try for each thing that worked, such as an empty list or another status. You propose them when asked. Default: 0.',
-  uploads: 'Files a persona may upload: {"dir": folder}. Uma needs them. Default: none.',
+  uploads:
+    'Files a persona may upload: {"dir": folder}. Default: only the sample files of Appwalk, which Uma and Dana use.',
   browser: 'Only chromium. Default: chromium.',
   trace: 'true: also save Playwright traces, for programmers. Default: false.',
   output: `The folder for the report and the tests. Default: ${output}.`,
@@ -70,12 +71,9 @@ export function planWalk(settings: Record<string, unknown>): CliArgs {
   return args;
 }
 
-/** Some personas need something from the user first. */
+/** Some personas need a login from the user first. */
 function assertPersonasReady(args: CliArgs): void {
   for (const { persona = '', account = DEFAULT_ACCOUNT } of args.runs ?? []) {
-    if (persona === 'uma' && !args.uploadsDir) {
-      throw new Error('Uma uploads files. Ask the user for some, and name their folder in "uploads".');
-    }
     if (PERSONAS[persona]?.needsLogin && resolveAuthMethod(accountsOf(args)[account] ?? {}) === 'anonymous') {
       throw new Error(`${PERSONAS[persona].name} needs a login. Ask the user for one, as the guide says.`);
     }

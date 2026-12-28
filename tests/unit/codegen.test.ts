@@ -769,6 +769,27 @@ test('refuses to generate an upload it cannot find, rather than emitting a test 
   });
 });
 
+test('clearStorage is generated for one key or for everything', () => {
+  const flow = uploadFlow([]);
+  const entries = [{ name: "user's token" }, {}].map(
+    (input, index) => ({ ...flow.entries[0]!, index, toolCall: { name: 'clearStorage', input } }) as EvidenceEntry,
+  );
+  const spec = generateSpec([{ ...flow, entries }], { url: 'https://example.test' });
+  assert.match(spec, /localStorage\.removeItem\(key\); sessionStorage\.removeItem\(key\); \}, 'user\\'s token'\)/);
+  assert.match(spec, /localStorage\.clear\(\); sessionStorage\.clear\(\);/);
+});
+
+test('a sample file a run uploaded is copied beside the spec without any upload directory of the user', () => {
+  const bundle = generateSpecBundle([uploadFlow(['appwalk-samples/valid.png'])], {
+    url: 'https://example.test',
+    uploadInputs: new UploadInputPolicy('missing'),
+  });
+  assert.deepEqual(
+    bundle.fileCopies.map((copy) => copy.relativePath),
+    ['uploads/appwalk-samples/valid.png'],
+  );
+});
+
 test('recorded upload paths are validated at generation time, not trusted from evidence', () => {
   withUploadInputs((uploads) => {
     const uploadInputs = new UploadInputPolicy(uploads);

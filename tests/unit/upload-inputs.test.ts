@@ -140,3 +140,20 @@ test('normalizes recorded upload paths to forward slashes and applies the same t
     /Cannot generate uploadFile/,
   );
 });
+
+test('the sample files are offered on request, beside the files of the user, and can be uploaded', () => {
+  withUploadDirectory((root) => {
+    writeFileSync(join(root, 'mine.txt'), 'mine');
+    for (const policy of [new UploadInputPolicy(root), new UploadInputPolicy(join(root, 'missing'))]) {
+      const { files } = policy.list({ withSamples: true });
+      const size = (name: string) =>
+        files.find(({ relativePath }) => relativePath === `appwalk-samples/${name}`)?.sizeBytes;
+      assert.equal(size('empty.png'), 0);
+      assert.equal(size('large-20-mb.png'), 20 * 1024 * 1024);
+      const samples = files.filter(({ relativePath }) => relativePath.startsWith('appwalk-samples/'));
+      assert.equal(policy.resolve(samples.slice(0, 10).map(({ relativePath }) => relativePath)).length, 10);
+    }
+    assert.ok(new UploadInputPolicy(root).list({ withSamples: true }).files.some((f) => f.relativePath === 'mine.txt'));
+    assert.throws(() => new UploadInputPolicy(root).resolve(['appwalk-samples/none.png']), /does not exist/);
+  });
+});

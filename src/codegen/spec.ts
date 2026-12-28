@@ -234,6 +234,10 @@ function actionToStatement(
       return input.name
         ? `await page.context().clearCookies({ name: '${escapeJsString(input.name as string)}' });`
         : `await page.context().clearCookies();`;
+    case 'clearStorage':
+      return input.name
+        ? `await page.evaluate((key) => { localStorage.removeItem(key); sessionStorage.removeItem(key); }, '${escapeJsString(input.name as string)}');`
+        : `await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });`;
     // `page` is reassigned in place — it's a normal (destructured) function parameter in the generated
     // test, not a const, so every later statement in the test picks up the new active page for free.
     // Goes through a fresh `browser.newContext()` seeded from the current storageState rather than

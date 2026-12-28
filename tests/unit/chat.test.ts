@@ -30,7 +30,7 @@ test('the guide tells of every persona in its group, and some ask for something 
     }
   }
   assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'rosa' }] }), /Rosa, the Regular needs a login/);
-  assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'uma' }] }), /name their folder/);
+  assert.doesNotThrow(() => planWalk({ ...minimal, runs: [{ persona: 'uma' }] }), 'the sample files are enough');
 });
 
 test('a setup without an address or personas says what to ask for', () => {

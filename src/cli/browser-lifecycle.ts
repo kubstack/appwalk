@@ -157,6 +157,19 @@ export function deviceContextOptions(persona?: Persona): Record<string, unknown>
 }
 
 /**
+ * The environment a browser starts with. On Linux without a UTF-8 locale, as in many containers, a browser cannot open a
+ * file whose name has letters outside ASCII: an upload of it chooses nothing and reports no error.
+ */
+export function browserEnvironment(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const locale = env.LC_ALL || env.LC_CTYPE || env.LANG || '';
+  if (platform !== 'linux' || /utf-?8/i.test(locale)) return env;
+  return { ...env, LC_ALL: 'C.UTF-8' };
+}
+
+/**
  * Every browser a run launches, so the run can close all of them when it ends. A browser started by
  * `reopenBrowser` is handed to the caller only inside the new page, and a step that fails afterwards loses that
  * reference; the record here does not depend on it.
@@ -171,7 +184,9 @@ export class BrowserTracker {
     // Playwright's own handlers would close the browser and end the process the moment a signal arrives (exit code
     // 130 for SIGINT, 0 for SIGTERM), before the run could stop its work, write its report and exit with a code of
     // its own. The signals are handled by `withProcessCancellation`, which closes the browsers itself.
-    return this.track(await browserType.launch({ ...this.launchOptions, handleSIGINT: false, handleSIGTERM: false }));
+    const env = browserEnvironment(this.launchOptions.env);
+    const options = { ...this.launchOptions, env, handleSIGINT: false, handleSIGTERM: false };
+    return this.track(await browserType.launch(options));
   }
 
   track(browser: Browser): Browser {

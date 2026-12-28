@@ -132,6 +132,22 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     },
   },
   {
+    name: 'clearStorage',
+    description:
+      "Delete one named key from the page's localStorage and sessionStorage, or everything in both when name is omitted. Many applications keep the login there instead of in a cookie. A page that is open may still hold it in memory, so reload afterwards. The result lists the keys that are left.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 256,
+          description: 'Key to delete; omit to delete everything.',
+        },
+      },
+    },
+  },
+  {
     name: 'goForward',
     description: 'Navigate forward to the next page in browser history (undoes a goBack).',
     inputSchema: { type: 'object', properties: {} },
@@ -198,7 +214,8 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
   {
     name: 'download',
-    description: 'Click a download control and wait for a file download to complete.',
+    description:
+      'Click a download control and wait for a file download to complete. The result says what kind of file it is and, for a text file (CSV, JSON, calendar, Markdown and others), shows its content.',
     inputSchema: { type: 'object', properties: locatorProp, required: ['locator'] },
   },
   {

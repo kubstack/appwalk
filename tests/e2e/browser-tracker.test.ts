@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { chromium } from 'playwright';
 import { reopenBrowser } from '../../src/browser/actions.js';
-import { BrowserTracker, createBrowserLifecycle } from '../../src/cli/browser-lifecycle.js';
+import { browserEnvironment, BrowserTracker, createBrowserLifecycle } from '../../src/cli/browser-lifecycle.js';
 import { Logger } from '../../src/logging/logger.js';
 
 const logger = new Logger('quiet');
@@ -45,5 +49,25 @@ test('a browser started by reopenBrowser is closed even when nobody kept hold of
     assert.equal(replacement.isConnected(), false);
   } finally {
     await replacement.close().catch(() => undefined);
+  }
+});
+
+test('on Linux the browser starts with a UTF-8 locale, so that it can open files with any name', async () => {
+  assert.equal(browserEnvironment({ LANG: '' }, 'linux').LC_ALL, 'C.UTF-8');
+  assert.equal(browserEnvironment({ LC_ALL: 'C', LANG: 'cs_CZ.UTF-8' }, 'linux').LC_ALL, 'C.UTF-8');
+  assert.deepEqual(browserEnvironment({ LANG: 'cs_CZ.UTF-8' }, 'linux'), { LANG: 'cs_CZ.UTF-8' });
+  assert.deepEqual(browserEnvironment({}, 'darwin'), {});
+
+  const directory = mkdtempSync(join(tmpdir(), 'appwalk-locale-'));
+  const browsers = new BrowserTracker({ env: { PATH: process.env.PATH, HOME: directory } });
+  try {
+    writeFileSync(join(directory, 'kůň.png'), 'x');
+    const page = await (await browsers.launch(chromium)).newPage();
+    await page.setContent('<input type="file">');
+    await page.locator('input').setInputFiles(join(directory, 'kůň.png'));
+    assert.equal(await page.locator('input').evaluate((input: HTMLInputElement) => input.files?.[0]?.name), 'kůň.png');
+  } finally {
+    await browsers.closeAll(logger);
+    rmSync(directory, { recursive: true, force: true });
   }
 });

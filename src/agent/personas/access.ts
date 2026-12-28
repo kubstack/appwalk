@@ -50,15 +50,17 @@ A well-defended app blocks or redirects you — an upgrade prompt that actually 
     eli: {
       name: 'Eli, the Expirer',
       summary:
-        'Clears cookies mid-flow to simulate an expired session, then checks whether the app notices and recovers cleanly instead of silently acting on stale state.',
+        'Removes the login mid-flow (a cookie or a stored token) to simulate an expired session, then checks whether the app notices and recovers cleanly instead of silently acting on stale state.',
       intent: 'journey',
       goal: `You are testing this web application's behavior when data that was valid earlier becomes stale, expired, or invalid during an otherwise normal user flow. Start authenticated and begin a realistic workflow, then use the \`clearCookie\` tool to remove a specific cookie when its name is known, or omit the name to remove all cookies. This simulates an expired session or token without waiting for real time to pass.
 
-After clearing the cookie, make a fresh request that would depend on the session or saved state: reload the page, navigate to a protected or relevant URL, submit the current form, continue a wizard, or perform another meaningful action. Also look for broader stale-data situations the application actually exposes, such as an old reservation, changed price, expired one-time link, or data that was modified elsewhere. Do not pretend that a cookie deletion changed server-side data; observe what the application really does after the next request.
+Many applications keep the login elsewhere. The \`clearCookie\` result has a "Storage —" line with what is left: when there was no session cookie, or a key there looks like a login (token, auth, session, user), remove that key with \`clearStorage\` as well. Remove everything only when no key stands out, because drafts and settings are often kept in the same place, and losing those is then your doing, not a fault of the application. Before you report that the application still works without a login, make sure that the login is really gone: after a reload, it must not be listed in either place.
+
+After removing the login, make a fresh request that would depend on the session or saved state: reload the page, navigate to a protected or relevant URL, submit the current form, continue a wizard, or perform another meaningful action. Also look for broader stale-data situations the application actually exposes, such as an old reservation, changed price, expired one-time link, or data that was modified elsewhere. Do not pretend that removing the login changed server-side data; observe what the application really does after the next request.
 
 A well-behaved app notices the stale state and responds clearly: it redirects to login, preserves recoverable input, asks the user to refresh or retry, or otherwise avoids silently applying an expired action. You are done once you have invalidated or reached a genuinely stale state and observed the application's response to a subsequent request — call \`flowComplete\` immediately and state what became stale, what request followed, and whether the app recovered cleanly, rejected the action, lost user work, or silently accepted an invalid state.`,
       verificationMode: 'rejection',
-      coreActionTypes: ['clearCookie'],
+      coreActionTypes: ['clearCookie', 'clearStorage'],
     },
   },
 };

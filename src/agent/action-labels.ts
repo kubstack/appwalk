@@ -17,6 +17,7 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   goForward: 'Go forward',
   reload: 'Reload',
   clearCookie: 'Clear cookie',
+  clearStorage: 'Clear storage',
   openInNewTab: 'Open new tab',
   openTab: 'Open tab',
   switchTab: 'Switch tab',

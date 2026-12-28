@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { SAMPLE_UPLOADS_DIRECTORY, sampleUploadsRoot } from './sample-uploads.js';
 
 /** Where uploads come from unless `--uploads-dir` / `uploads.dir` says otherwise, relative to the working directory. */
 export const DEFAULT_UPLOAD_INPUT_DIRECTORY = 'agent-inputs/uploads';
@@ -60,7 +61,7 @@ function assertNoSymlink(path: string, root: string): void {
 
 /**
  * The files an agent may upload into the application under test: whatever the user placed in one
- * directory. The agent can only name files relative to it, and every path is re-checked at use time
+ * directory, and the sample files of Appwalk under `appwalk-samples/`. The agent can only name files relative to it, and every path is re-checked at use time
  * (no traversal, no symlinks, regular files only) so a model cannot reach any other local file.
  */
 export class UploadInputPolicy {
@@ -81,24 +82,17 @@ export class UploadInputPolicy {
       throw new Error(`uploadFile: no more than ${MAX_UPLOAD_FILES} files may be uploaded at once.`);
     }
 
-    let realRoot: string;
-    try {
-      realRoot = realpathSync(this.root);
-    } catch {
-      throw new Error(
-        `uploadFile: the upload input directory "${this.displayName}" does not exist. Create it and add files, or point --uploads-dir at one.`,
-      );
-    }
-
     return filePaths.map((value) => {
       const relativePath = assertRelativeUploadPath(value);
-      const candidate = resolve(this.root, relativePath);
-      if (!isInside(this.root, candidate)) {
+      const root = relativePath.startsWith(`${SAMPLE_UPLOADS_DIRECTORY}/`) ? sampleUploadsRoot() : this.root;
+      const realRoot = this.realRoot(root);
+      const candidate = resolve(root, relativePath);
+      if (!isInside(root, candidate)) {
         throw new Error(`uploadFile: "${relativePath}" must be inside the upload directory.`);
       }
       let realCandidate: string;
       try {
-        assertNoSymlink(candidate, this.root);
+        assertNoSymlink(candidate, root);
         realCandidate = realpathSync(candidate);
       } catch (error) {
         if (error instanceof Error && error.message.startsWith('uploadFile:')) throw error;
@@ -114,11 +108,24 @@ export class UploadInputPolicy {
     });
   }
 
-  /** Regular files under the directory, sorted, capped — what the agent is told it can upload. A missing directory is empty. */
-  list(): UploadInputListing {
+  private realRoot(root: string): string {
+    try {
+      return realpathSync(root);
+    } catch {
+      throw new Error(
+        `uploadFile: the upload input directory "${this.displayName}" does not exist. Create it and add files, or point --uploads-dir at one.`,
+      );
+    }
+  }
+
+  /**
+   * Regular files under the directory, sorted, capped — what the agent is told it can upload. A missing directory is
+   * empty. The samples come first, when they are asked for.
+   */
+  list({ withSamples = false } = {}): UploadInputListing {
     const files: UploadInputFile[] = [];
     let omitted = 0;
-    const walk = (directory: string, depth: number): void => {
+    const walk = (root: string, directory: string, depth: number): void => {
       let names: string[];
       try {
         names = readdirSync(directory).sort();
@@ -135,7 +142,7 @@ export class UploadInputPolicy {
         }
         if (stat.isSymbolicLink()) continue;
         if (stat.isDirectory()) {
-          if (depth < MAX_LISTED_DEPTH) walk(path, depth + 1);
+          if (depth < MAX_LISTED_DEPTH) walk(root, path, depth + 1);
           continue;
         }
         if (!stat.isFile()) continue;
@@ -143,10 +150,11 @@ export class UploadInputPolicy {
           omitted += 1;
           continue;
         }
-        files.push({ relativePath: relative(this.root, path).split(sep).join('/'), sizeBytes: stat.size });
+        files.push({ relativePath: relative(root, path).split(sep).join('/'), sizeBytes: stat.size });
       }
     };
-    walk(this.root, 0);
+    if (withSamples) walk(sampleUploadsRoot(), sampleUploadsRoot(), 0);
+    walk(this.root, this.root, 0);
     return { files, omitted };
   }
 }

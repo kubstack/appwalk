@@ -56,7 +56,7 @@ Does the application do and show what it should?
 | `tara`  | journey   | **The Tweaker.** Commits to an earlier choice, lets its effect propagate (a total, a summary), then changes that choice and checks whether everything downstream updates instead of going stale.                          |
 | `casey` | journey   | **The Canceller.** Deliberately seeks out cancel, delete, remove, or unsubscribe actions and carries them through, then verifies that the removal took effect everywhere and that undo or a trash brings everything back. |
 | `della` | challenge | **The Decliner.** Gets to a real confirmation step for something consequential (delete, checkout, cancel) and backs out at the last moment, checking that nothing was committed anyway.                                   |
-| `ezra`  | journey   | **The Exporter.** Triggers a real file download or export and confirms a real, non-empty file was actually produced, not just a button that looked like it worked.                                                        |
+| `ezra`  | journey   | **The Exporter.** Triggers a real file download or export, confirms that a real, non-empty file was produced, and compares what is in it with what the page shows.                                                        |
 
 ### Input
 
@@ -68,7 +68,7 @@ What does it do with unusual, wrong or extreme data?
 | `max`     | journey   | **The Maximalist.** Pushes legitimate values and data-heavy states to their limit (long text, large numbers, big lists) looking for overflow, truncation, or broken layout.                                                                                                                                    |
 | `priya`   | journey   | **The Polyglot.** Enters legitimate international text (non-Latin scripts, right-to-left, diacritics) and locale formats (dates, decimals, currency).                                                                                                                                                          |
 | `dana`    | challenge | **The Duplicator.** Creates something that has to be unique (an account, a booking, a short name) a second time, with the same value or one that only looks the same (letter case, spaces, accents), and checks whether the app notices. Two tasks or notes of the same title are not a problem by themselves. |
-| `uma`     | challenge | **The Uploader.** Uploads deliberately problematic files (wrong type, empty, oversized, a repeat) from the files you provide and checks whether validation actually holds.                                                                                                                                     |
+| `uma`     | challenge | **The Uploader.** Uploads deliberately problematic files (wrong type, empty, damaged, oversized, an unusual name, a repeat) and checks whether validation actually holds and good files arrive whole.                                                                                                          |
 
 ### Access
 
@@ -79,7 +79,7 @@ Who can reach what, and for how long?
 | `owen`  | challenge | **The Outsider.** Never logs in and tries to reach protected pages or API endpoints directly by URL, checking that anonymous access is actually blocked, not just hidden from navigation.                                         |
 | `iris`  | challenge | **The ID Swapper.** As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR) an admin-looking URL it was never linked to (vertical/privilege escalation), or the address of a record that does not exist. |
 | `gail`  | challenge | **The Gatecrasher.** As an ordinary logged-in user, tries to reach a plan-gated, trial-expired, or quota-limited feature directly, checking whether the limit is enforced server-side or only hidden in the UI.                   |
-| `eli`   | journey   | **The Expirer.** Clears cookies mid-flow to simulate an expired session, then checks whether the app notices and recovers cleanly instead of silently acting on stale state.                                                      |
+| `eli`   | journey   | **The Expirer.** Removes the login mid-flow (a cookie or a stored token) to simulate an expired session, then checks whether the app notices and recovers cleanly instead of silently acting on stale state.                      |
 
 ### Reliability
 
@@ -93,7 +93,7 @@ Does it survive interruptions, repeated actions and failures?
 | `gabe`  | challenge | **The Glitch.** Injects a targeted network failure (500, timeout, offline, malformed) or a full connectivity drop before a real request and checks whether the app recovers cleanly or ends up broken or duplicated.               |
 | `lena`  | journey   | **The Laggard.** Injects realistic network latency before a real request and checks loading states, duplicate submissions, and whether the result lands exactly once.                                                              |
 
-`uma` can only upload what is in the upload directory (`./agent-inputs/uploads` by default, or `--uploads-dir`); Appwalk ships no files. Without any, `uma` reports that there was nothing to upload. Put in the files your upload fields should be tested with, for example a valid file, an empty file, a text file where an image is expected, and an oversized one (`truncate -s 20m agent-inputs/uploads/large.bin` creates one). The agent is told which files exist and picks by name and size, so descriptive names such as `empty.txt` or `wrong-type.txt` help.
+`uma` needs no files from you: Appwalk offers it its own [sample files](commands.md#browser-actions), valid and problematic ones. When your application expects a certain content, such as an import of its own format, put such files into the upload directory (`./agent-inputs/uploads` by default, or `--uploads-dir`). The agent is told which files exist and picks by name and size, so descriptive names such as `empty-import.csv` help.
 
 What holds for your application only, such as the right tax rate, belongs into its [expectations](#expectations), and what is wrong on any page, such as a page wider than the screen, Appwalk [confirms by itself](reports.md#faulty-pages) whichever persona comes across it.
 

@@ -7,7 +7,7 @@ const CONTEXT_LINES = 2;
 
 const UNCHANGED = 'The page is unchanged.';
 /** A note on what the action did, not on the page: it says something new even when it reads as the one before. */
-const ACTION_NOTE = 'Keyboard: ';
+const ACTION_NOTE = /^(?:Keyboard: |Download - )/;
 
 export function pageIn(text: string): string | undefined {
   return PAGE.exec(text)?.[1];
@@ -39,7 +39,7 @@ function changedParts(before: string, after: string): string {
 
 /** The lines from the first to the last one that differ, with where they are, or nothing when the part is the same. */
 function changedLines(before: string, after: string): string[] {
-  if (after.startsWith(ACTION_NOTE)) return [after];
+  if (ACTION_NOTE.test(after)) return [after];
   if (before === after) return [];
   if (before === '') return [after];
   const [old, now] = [before.split('\n'), after.split('\n')];

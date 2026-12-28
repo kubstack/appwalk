@@ -125,3 +125,5 @@ npx @kubstack/appwalk generate ./appwalk-output/<execution-id> \
 ## Generated tests fail in a different environment
 
 Generated tests preserve the discovered action sequence and may contain response fixtures. They do not provision your application, seed data, or replace the environment configuration of your Playwright project. Review URLs, credentials, storage state, fixture assumptions, and destructive-action behavior before moving them to CI.
+
+An upload of a file with letters such as `ů` or `é` in its name needs a UTF-8 locale on Linux. Without one, as in many containers, the browser chooses no file and reports no error. Appwalk starts its own browser with one; for the generated tests set `LANG=C.UTF-8` in the environment that runs them.

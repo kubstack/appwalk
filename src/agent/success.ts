@@ -67,8 +67,8 @@ export function successLines(snapshot: string): string[] {
     snapshot
       .split('\n')
       .map((line) => line.trim())
-      // Where the focus is repeats the name of a control ("Added to cart"), which reports nothing by itself.
-      .filter((line) => !line.startsWith('Keyboard: '))
+      // The name of the focused control ("Added to cart") and the text of a downloaded file report nothing.
+      .filter((line) => !/^(?:Keyboard: |Download - |> )/.test(line))
       .filter((line) => line && (lineReportsSuccess(line) || (!signInForm && WELCOME_BACK.test(line))))
   );
 }

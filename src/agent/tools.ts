@@ -422,6 +422,8 @@ async function dispatchToolCall(
       return actions.scroll(page, input.locator as string | undefined);
     case 'setViewportSize':
       return actions.setViewportSize(page, input.width as number, input.height as number);
+    case 'clearStorage':
+      return actions.clearStorage(page, input.name as string | undefined);
     case 'uploadFile':
       if (!uploadInputs) throw new Error('uploadFile: no upload input directory is configured for this run.');
       return actions.uploadFile(page, input.locator as string, input.filePaths as string[], uploadInputs);
