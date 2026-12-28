@@ -3,22 +3,20 @@ import type { BrowserContext, Request } from 'playwright';
 const POLL_MS = 25;
 
 /**
- * Counts the requests of one browser context that were sent after `trackInFlight` was called and have not yet
+ * Follows the requests of one browser context that were sent after `trackInFlight` was called and have not yet
  * finished or failed. A response is recorded when it arrives, so a caller that reads the network right after an
  * action must first wait until the requests it caused have answered.
  */
 export interface InFlightTracker {
-  /** Requests sent since tracking began that have neither finished nor failed. */
-  pending(): number;
   /**
    * Resolves once nothing is pending and nothing new has been sent for `quietMs` (a response may trigger a
-   * follow-up request), or when `timeoutMs` has passed. Returns the number still pending at that point.
+   * follow-up request), or when `timeoutMs` has passed. Returns those still pending at that point.
    */
-  waitForIdle(timeoutMs: number, quietMs: number): Promise<number>;
+  waitForIdle(timeoutMs: number, quietMs: number): Promise<Request[]>;
   dispose(): void;
 }
 
-/** `counts` narrows it to some of the requests. */
+/** `counts` narrows it to some of the requests. It is asked again while waiting, so a request can stop to count. */
 export function trackInFlight(
   context: BrowserContext,
   counts: (request: Request) => boolean = () => true,
@@ -39,14 +37,14 @@ export function trackInFlight(
   context.on('requestfailed', onDone);
 
   return {
-    pending: () => pending.size,
     async waitForIdle(timeoutMs, quietMs) {
       const deadline = Date.now() + timeoutMs;
+      const unanswered = () => [...pending].filter(counts);
       while (Date.now() < deadline) {
-        if (pending.size === 0 && Date.now() - lastActivityAt >= quietMs) break;
+        if (unanswered().length === 0 && Date.now() - lastActivityAt >= quietMs) break;
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       }
-      return pending.size;
+      return unanswered();
     },
     dispose() {
       context.off('request', onRequest);

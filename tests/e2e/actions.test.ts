@@ -90,6 +90,7 @@ test('network simulation handlers unroute even when settling the route fails', a
   await simulateLatency(latencyPage, '**/api/slow', 0);
   await assert.rejects(
     latencyHandler!({
+      request: () => ({ url: () => 'http://localhost/api/slow' }),
       fallback: async () => {
         throw new Error('fallback failed');
       },

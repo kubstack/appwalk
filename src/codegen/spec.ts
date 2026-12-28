@@ -486,7 +486,6 @@ function codegenViewportDimension(value: unknown, name: string): number {
   return dimension;
 }
 
-/** Picks the flow's confirmation assertion from the last successful step — prefers a heading (usually the clearest "this is done" signal), falls back to the final URL. */
 /**
  * A pattern for a confirmation that matches it again on a later run: numbers in it (an order number, a time, a total)
  * differ every run, so each one stands for any number.
@@ -518,15 +517,29 @@ function newConfirmationText(entries: EvidenceEntry[]): string | undefined {
     .find((text): text is string => Boolean(text) && !containsRedactedValue(text!));
 }
 
-function findConfirmationAssertion(entries: EvidenceEntry[]): string | null {
+/** The steps that only look at the page. What they saw is still so after them. */
+const LOOKING = new Set(['verifyExpectation', 'waitFor']);
+
+/** Whether the test already checks the page the flow ended on with a check of the flow itself, one after its last action. */
+function checksItsEnd(toolCalls: EvidenceEntry[], reportsProblem: boolean): boolean {
+  const lastAction = toolCalls.findLastIndex(({ toolCall }) => !LOOKING.has(toolCall!.name));
+  return toolCalls.some(
+    (entry, index) =>
+      index > lastAction && checkStatements(entry, toolCalls.slice(0, index), reportsProblem).length > 0,
+  );
+}
+
+function confirmationAssertion(entries: EvidenceEntry[]): string | null {
+  const confirmation = newConfirmationText(entries);
+  if (!confirmation) return null;
+  // The snapshot puts a space between two elements (a title and its message) that the page's own text may run together.
+  return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(confirmationPattern(confirmation).replace(/ +/g, '\\s*'))}'));`;
+}
+
+/** Where the flow ended, for a test that says nothing else about it: the heading of the last page, else its address. */
+function lastPageAssertion(entries: EvidenceEntry[]): string | null {
   const lastWithResult = [...entries].reverse().find((e) => e.result);
   if (!lastWithResult?.result) return null;
-
-  const confirmation = newConfirmationText(entries);
-  if (confirmation) {
-    // The snapshot puts a space between two elements (a title and its message) that the page's own text may run together.
-    return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(confirmationPattern(confirmation).replace(/ +/g, '\\s*'))}'));`;
-  }
 
   const headingText = firstHeadingName(lastWithResult.result.snapshot);
   // A heading that names the signed-in user is recorded with that name blanked, which the real page never shows.
@@ -686,7 +699,12 @@ function flowToTest(
     ? `// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.\n// Replace every ${REDACTED_VALUE} below (${ENCODED_REDACTED_VALUE} inside an address) with the real value, then change test.fixme to test.\ntest.fixme`
     : 'test';
   const testHeader = `${problemNote}${testCall}`;
-  const assertion = findConfirmationAssertion(entries);
+  const reportsProblem = flow.reportsProblem ?? false;
+  // The check that shows a problem is what its test is about. How the flow ended was seen with the problem there, so it
+  // may be part of it, and a test that also asked for that could fail for another reason or after the problem is fixed.
+  const assertion = bodyLines.includes(PROBLEM_CHECK_COMMENT)
+    ? null
+    : (confirmationAssertion(entries) ?? (checksItsEnd(toolCalls, reportsProblem) ? null : lastPageAssertion(entries)));
   // A recorded final expectation can already express the flow completion signal. Avoid emitting
   // the same assertion again as a generic confirmation fallback.
   const finalAssertion = assertion && bodyLines.includes(assertion) ? null : assertion;

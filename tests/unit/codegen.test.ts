@@ -1296,6 +1296,38 @@ test('a success line the flow started on is no confirmation; the heading check s
   assert.match(spec, /getByRole\('heading', \{ name: 'Welcome back, Dana', exact: true \}\)/);
 });
 
+test('a test asks for the last page as such only when the flow says nothing about it itself', () => {
+  const page = 'Accessibility tree:\n- heading "Prague to Lisbon" [level=1]';
+  const input = { expectationIndex: 1, assertion: 'count', locator: 'role=listitem', expectedCount: 1 };
+  const act = stepEntry(
+    0,
+    { name: 'click', input: { locator: '#hold' } },
+    { url: 'https://example.test/', snapshot: page },
+  );
+  const check = (status: 'met' | 'violated') =>
+    stepEntry(
+      1,
+      { name: 'verifyExpectation', input },
+      {
+        url: 'https://example.test/',
+        snapshot: page,
+        expectation: { ...input, assertion: 'count', status, detail: '' },
+      },
+    );
+  const specOf = (entries: EvidenceEntry[], reportsProblem = false): string =>
+    generateSpec([{ name: 'Hold a fare', entries, reportsProblem }], { url: 'https://example.test' });
+  const heading = /Prague to Lisbon/;
+
+  assert.match(specOf([act]), heading);
+  assert.doesNotMatch(specOf([act, check('met')]), heading, 'its own check says how it ended');
+  assert.match(specOf([check('met'), act]), heading, 'a check before the last action does not');
+
+  // What the page showed with the problem there must not decide whether the problem is fixed.
+  assert.doesNotMatch(specOf([act, check('violated')], true), heading);
+  assert.doesNotMatch(specOf([check('violated'), act], true), heading);
+  assert.match(specOf([check('violated'), act]), heading, 'without a problem the check is not in the test');
+});
+
 test('a check that did not hold is written into the test only when the flow reports a problem', () => {
   const input = { expectationIndex: 1, assertion: 'count', locator: 'role=listitem', expectedCount: 1 };
   const violated = {

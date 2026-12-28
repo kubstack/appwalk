@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 /** What stays between two commands of a chat. It is on disk because the environment of a chat may end every program
  * while the user thinks about the setup or reads the result. */
-export const CHAT_HOME = join(homedir(), '.appwalk');
+const CHAT_HOME = join(homedir(), '.appwalk');
 const WALKS = join(CHAT_HOME, 'walks');
 /** How long a walk that nobody uses is kept. Its setup may hold a login. */
 const KEPT_FOR_MS = 24 * 60 * 60_000;

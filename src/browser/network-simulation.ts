@@ -7,6 +7,7 @@ import { evaluateSafetyRequest, reportBlockedRequest, safePath, type SafetyReque
 // What the simulation tools did, so that the evidence recorder can tell a failure Appwalk staged from one the
 // application produced. A request object is the same instance in a route handler and in the context's events.
 const simulatedRequests = new WeakSet<Request>();
+const heldRequests = new WeakSet<Request>();
 // When a context was last offline through `setOffline`: Infinity while it still is.
 const offlineUntil = new WeakMap<BrowserContext, number>();
 
@@ -16,6 +17,11 @@ const SIMULATION_ECHO_MS = 2000;
 
 function markSimulated(request: Request): void {
   simulatedRequests.add(request);
+}
+
+/** Whether `simulateLatency` is keeping a request back at this moment. */
+export function isHeldBySimulation(request: Request): boolean {
+  return heldRequests.has(request);
 }
 
 function wasOfflineJustNow(context: BrowserContext, failure: string): boolean {
@@ -58,11 +64,6 @@ function forgetRouteArm(page: Page, arm: TransientRouteArm): void {
   if (!arms) return;
   arms.delete(arm);
   if (arms.size === 0) pendingRouteArms.delete(page);
-}
-
-/** Whether a delay or a failure is armed for the next matching request of this page. */
-export function hasPendingSimulation(page: Page): boolean {
-  return pendingRouteArms.has(page);
 }
 
 async function unrouteArm(page: Page, arm: TransientRouteArm): Promise<boolean> {
@@ -204,7 +205,9 @@ export async function simulateLatency(page: Page, urlPattern: string, delayMs: n
     }
     arm.consumed = true;
     try {
+      heldRequests.add(route.request());
       await new Promise((resolve) => setTimeout(resolve, delayMs));
+      heldRequests.delete(route.request());
       await route.fallback();
     } finally {
       arm.settled = true;

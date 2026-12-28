@@ -1,13 +1,21 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
-import { platform } from 'node:os';
+import { platform, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { chromium, type LaunchOptions } from 'playwright';
 import { appLogger } from '../cli/logger-state.js';
-import { CHAT_HOME } from './files.js';
 
 const INSTALLED_BROWSERS = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
 /** Chromium as an npm package, for environments that let programs reach npm but not Playwright's own download. */
@@ -55,20 +63,49 @@ async function starts(options: LaunchOptions): Promise<boolean> {
   }
 }
 
+/** Walks share this browser, and two may be the first at the same time. Each prepares it in a folder of its own, which
+ * gets the shared name only when it is complete, so that no walk starts a browser another one is still unpacking. */
 async function browserFromNpm(): Promise<string> {
-  const { resolve } = createRequire(join(CHAT_HOME, 'package.json'));
-  try {
-    resolve(NPM_BROWSER);
-  } catch {
-    appLogger.info(`Installing ${NPM_BROWSER}`);
-    execFileSync('npm', ['install', '--prefix', CHAT_HOME, '--no-audit', '--no-fund', NPM_BROWSER], {
-      stdio: ['ignore', 'inherit', 'inherit'],
-    });
+  const shared = join(tmpdir(), `appwalk-browser-${userInfo().uid}`);
+  if (!isOwnFolder(shared)) {
+    const prepared = mkdtempSync(`${shared}-`);
+    try {
+      await installBrowser(prepared);
+      renameSync(prepared, shared);
+    } catch (error) {
+      rmSync(prepared, { recursive: true, force: true });
+      // Another walk may have been faster.
+      if (!isOwnFolder(shared)) throw error;
+    }
   }
+  return join(shared, 'chromium');
+}
+
+/** Others can write to the folder for temporary files too, and what they put there is not to be run. */
+function isOwnFolder(path: string): boolean {
+  const found = lstatSync(path, { throwIfNoEntry: false });
+  return found !== undefined && found.isDirectory() && found.uid === userInfo().uid;
+}
+
+async function installBrowser(folder: string): Promise<void> {
+  appLogger.info(`Installing ${NPM_BROWSER}`);
+  execFileSync('npm', ['install', '--prefix', folder, '--no-audit', '--no-fund', NPM_BROWSER], {
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  const { resolve } = createRequire(join(folder, 'package.json'));
   const { default: npmChromium } = (await import(resolve(NPM_BROWSER))) as {
     default: { executablePath(): Promise<string> };
   };
-  return npmChromium.executablePath();
+  // The package unpacks into the folder for temporary files, and only there.
+  const { TMPDIR } = process.env;
+  process.env.TMPDIR = folder;
+  try {
+    await npmChromium.executablePath();
+  } finally {
+    if (TMPDIR === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = TMPDIR;
+  }
+  rmSync(join(folder, 'node_modules'), { recursive: true });
 }
 
 function onPath(name: string): string | undefined {

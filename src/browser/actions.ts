@@ -1,5 +1,5 @@
 import { stat } from 'node:fs/promises';
-import type { Browser, BrowserContext, BrowserContextOptions, Download, JSHandle, Page, Request } from 'playwright';
+import type { Browser, BrowserContext, BrowserContextOptions, Download, JSHandle, Page } from 'playwright';
 import { describeFileContent } from './downloaded-file.js';
 import { toStepResult } from './snapshot.js';
 import { resolveLocator } from './locator.js';
@@ -8,21 +8,15 @@ import { assertValidBurstCount } from '../limits.js';
 import { assertValidWebUrl } from '../url.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { clearUnusedDialogHandler } from './dialog.js';
-import { clearUnusedRouteHandlers, hasPendingSimulation } from './network-simulation.js';
+import { clearUnusedRouteHandlers } from './network-simulation.js';
 import { waitForContent } from './page-faults.js';
 import { trackInFlight } from './in-flight.js';
+import { QUIET_MS, SETTLE_MS, settle } from './settle.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
 
 export * from './dialog.js';
 export * from './network-simulation.js';
 
-/** How long to let a page answer an action before the page is read: a request, a debounce, a transition. */
-const SETTLE_MS = 500;
-/** How much longer to wait when the application has not answered yet. Until then the page often still shows what was
- * there before the action, such as the page a link leads away from. */
-const ANSWER_TIMEOUT_MS = 2500;
-/** No new request for this long counts as answered, so one that a response leads to is still caught. */
-const QUIET_MS = 100;
 export const ACTION_TIMEOUT_MS = 5000;
 export const NAVIGATION_TIMEOUT_MS = 20000;
 /** How long a clicked download control may take to start the download. Longer than a normal action: exports are
@@ -169,18 +163,20 @@ async function withStorage(page: Page, result: StepResult): Promise<StepResult> 
 
 export async function navigate(page: Page, url: string): Promise<StepResult> {
   assertValidWebUrl(url, 'navigate URL');
-  try {
-    await page.goto(url);
-  } catch (err) {
+  const open = async () => {
+    await page.goto(url).catch(explainDownload);
+    await waitForContent(page);
+  };
+  return actAndRead(page, open);
+
+  function explainDownload(err: Error): never {
     // A response the browser saves as a file never becomes a page, so the page stays where it was.
-    if (!/^page\.goto: Download is starting/.test((err as Error).message)) throw err;
+    if (!/^page\.goto: Download is starting/.test(err.message)) throw err;
     throw new Error(
       `navigate: ${url} starts a file download instead of opening a page, so the page did not change. To check the file, use the download action on the link or button that starts it.`,
       { cause: err },
     );
   }
-  await waitForContent(page);
-  return toStepResult(page);
 }
 
 export function isPointerInterceptionError(error: unknown): boolean {
@@ -190,29 +186,13 @@ export function isPointerInterceptionError(error: unknown): boolean {
   );
 }
 
-/** Carries out an action and reads the page once the application has answered what the action sent. A simulated delay or
- * failure is not waited for: the persona wants to see the page meanwhile. */
+/** Carries out an action and reads the page once it has what it asked for. */
 async function actAndRead(page: Page, act: () => Promise<unknown>): Promise<StepResult> {
-  const simulated = hasPendingSimulation(page);
-  const inFlight = trackInFlight(page.context(), (request) => asksTheApplication(request, page));
-  let unanswered = 0;
-  try {
-    await act();
-    await page.waitForTimeout(SETTLE_MS);
-    if (!simulated && inFlight.pending() > 0) unanswered = await inFlight.waitForIdle(ANSWER_TIMEOUT_MS, QUIET_MS);
-  } finally {
-    inFlight.dispose();
-  }
+  const unanswered = await settle(page, act);
   const result = await toStepResult(page);
-  if (unanswered === 0) return result;
-  const note = `Still loading: the application has not answered ${unanswered} request${unanswered === 1 ? '' : 's'} yet, so the page may still change. Use waitFor on what should come before you judge it.`;
+  if (unanswered.length === 0) return result;
+  const note = `Still loading: no answer yet from ${unanswered.join(', ')}, so the page may still change. Use waitFor on what should come before you judge it.`;
   return { ...result, snapshot: `${result.snapshot}\n\n${note}` };
-}
-
-/** Whether the answer to a request can change what a page shows: a script or a navigation asked the page's own site. */
-function asksTheApplication(request: Request, page: Page): boolean {
-  if (!['document', 'fetch', 'xhr'].includes(request.resourceType())) return false;
-  return new URL(request.url()).origin === new URL(page.url()).origin;
 }
 
 export async function click(
@@ -316,8 +296,7 @@ export async function uncheck(page: Page, locator: string): Promise<StepResult> 
 }
 
 export async function hover(page: Page, locator: string): Promise<StepResult> {
-  await resolveLocator(page, locator).hover();
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).hover());
 }
 
 export async function dragAndDrop(page: Page, source: string, target: string): Promise<StepResult> {
@@ -450,18 +429,14 @@ export async function reopenBrowser(
 
 /** Scrolls a specific element into view, or one screen further down when no locator is given (infinite-scroll pages). */
 export async function scroll(page: Page, locator?: string): Promise<StepResult> {
-  if (locator) {
-    await resolveLocator(page, locator).scrollIntoViewIfNeeded();
-  } else {
-    await page.evaluate(`(${SCROLL_ONE_SCREEN_SOURCE})()`);
-    await page.waitForTimeout(SETTLE_MS);
-  }
-  return toStepResult(page);
+  return actAndRead(page, () =>
+    locator ? resolveLocator(page, locator).scrollIntoViewIfNeeded() : page.evaluate(`(${SCROLL_ONE_SCREEN_SOURCE})()`),
+  );
 }
 
 export async function setViewportSize(page: Page, width: unknown, height: unknown): Promise<StepResult> {
-  await page.setViewportSize({ width: viewportDimension(width, 'width'), height: viewportDimension(height, 'height') });
-  return toStepResult(page);
+  const size = { width: viewportDimension(width, 'width'), height: viewportDimension(height, 'height') };
+  return actAndRead(page, () => page.setViewportSize(size));
 }
 
 export async function uploadFile(
@@ -471,8 +446,8 @@ export async function uploadFile(
   inputPolicy: UploadInputPolicy,
 ): Promise<StepResult> {
   const approved = inputPolicy.resolve(filePaths);
-  await resolveLocator(page, locator).setInputFiles(approved.map((file) => file.absolutePath));
-  return toStepResult(page);
+  const files = approved.map((file) => file.absolutePath);
+  return actAndRead(page, () => resolveLocator(page, locator).setInputFiles(files));
 }
 
 export interface DownloadOptions {
@@ -647,7 +622,7 @@ export async function burst(
       throw new Error(`burst: no repetition could be performed: ${stoppedReason}.`);
     }
     await page.waitForTimeout(SETTLE_MS);
-    unanswered = await inFlight.waitForIdle(BURST_RESPONSE_TIMEOUT_MS, QUIET_MS);
+    unanswered = (await inFlight.waitForIdle(BURST_RESPONSE_TIMEOUT_MS, QUIET_MS)).length;
   } finally {
     inFlight.dispose();
   }

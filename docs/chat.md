@@ -79,6 +79,6 @@ An assistant that runs on your computer, such as Claude Code, can test `localhos
 
 ## The browser
 
-Appwalk uses the browser of Playwright or an installed Chrome or Chromium, whichever starts first. Where none does, on Linux, it installs the npm package `@sparticuz/chromium` into `~/.appwalk`. When `HTTPS_PROXY` is set, the browser goes through that proxy and trusts the certificates that the environment trusts, as other programs there do. Certificates are still checked.
+Appwalk uses the browser of Playwright or an installed Chrome or Chromium, whichever starts first. Where none does, on Linux, it installs the npm package `@sparticuz/chromium` into a folder for temporary files, which all walks of the same user share. When `HTTPS_PROXY` is set, the browser goes through that proxy and trusts the certificates that the environment trusts, as other programs there do. Certificates are still checked.
 
 What a page says reaches the assistant between markers, with the instruction to treat it as data. That lowers the risk of a page misleading it but does not remove it.
