@@ -66,6 +66,17 @@ test('a name around an earlier name is not listed: it changes with that one', ()
   assert.equal(replayed(steps, ['Trip'])[2]!.value, 'Tripbcdfg to Rome');
 });
 
+test('a look-alike of an own name changes with it, also when the application refused it', () => {
+  const refused = add('- alert: already exists', [{ ...write, status: 409 }]);
+  for (const lookAlike of ['WATER PLANTS', 'Water  plants', 'Wáter plants']) {
+    const steps = [fill('Water plants'), add('- link "Water plants"'), fill(lookAlike), refused];
+    assert.deepEqual(findOwnNames(steps, start), ['Water plants', lookAlike]);
+    assert.equal(replayed(steps, ['Water plants', lookAlike])[2]!.value, `${lookAlike} bcdfg`);
+  }
+  const same = [fill('Water plants'), add('- link "Water plants"'), fill('Water plants'), refused];
+  assert.deepEqual(findOwnNames(same, start), ['Water plants']);
+});
+
 /** The inputs of the steps as a replay would run them. */
 const replayed = (steps: NamedStep[], names: string[]) =>
   fillFreshNames(withFreshNames(steps, names), 'bcdfg').map((item) => item.toolCall!.input);

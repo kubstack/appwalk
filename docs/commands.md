@@ -48,7 +48,7 @@ Locators use Appwalk syntax such as `role=button[name="Submit"]`, `text="Continu
 
 `uploadFile` sends files from one upload directory, `./agent-inputs/uploads` in the working directory unless `--uploads-dir` points elsewhere. The agent is shown the files that exist there and names them relative to that directory (for example `images/avatar.png`). The runtime rejects absolute paths, traversal segments, missing or non-regular files, symbolic links, and anything outside the directory, so the model cannot upload arbitrary local files. Appwalk ships no upload files: put in it the files your application's upload fields should be tested with (a valid file, an empty file, a file of the wrong type, an oversized one). When a generated test uploads, the files it uses are copied into `uploads/` beside the spec, so the suite runs from any directory. `generate` needs the same directory to find them again.
 
-`pressKey` focuses its element first; when the element cannot take keyboard focus (a clickable `div`, a link without `href`), the result says so, since the key then never reaches it.
+`pressKey` focuses its element first; when the element cannot take keyboard focus (a clickable `div`, a link without `href`), the result says so, since the key then never reaches it. Otherwise it says where the focus is after the key, which the page itself does not tell the model.
 
 When an action's locator or address names a number of three or more digits that first appeared after the flow's own change (the order it just placed, the ticket it just opened), its result says so: that record gets another number on the next run, so the step would find an old one when the flow is replayed. The action still runs.
 

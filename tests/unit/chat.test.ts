@@ -127,6 +127,9 @@ test('a page is sent again only where it changed', () => {
   assert.doesNotMatch(noted, /Row/);
   assert.match(shortenPage(answer(before), withNote), /^The page is unchanged\./);
 
+  const stayed = `${before}\n\nKeyboard: the focus stayed on textbox "Note".`;
+  assert.match(shortenPage(answer(stayed), stayed), /Keyboard: the focus stayed on textbox "Note"/);
+
   const shorter = shortenPage(answer(page(rows.slice(0, 39))), before);
   assert.match(shorter, /replaces 1 line\(s\), the first was: - listitem: Row 39/);
 

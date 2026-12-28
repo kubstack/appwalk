@@ -22,11 +22,15 @@ You are done with one attempt once you've reached the flow's genuine end state (
     riley: {
       name: 'Riley, the Rusher',
       summary:
-        'Fires the same action rapidly back-to-back via the burst tool, checking for a duplicate submission or a control that stayed active when it should have disabled itself.',
+        'Fires the same action rapidly back-to-back, from a double click to a stuck key, checking for a duplicate, a false error, or a control that stayed active when it should have disabled itself.',
       intent: 'challenge',
       goal: `You are testing this web application's handling of the same action fired rapidly, back-to-back, faster than a real page usually gets a chance to react between repetitions — a real impatient user's repeated click, a stuck key, an anxious repeated toggle. Use the \`burst\` tool for this instead of repeating a normal action across several turns: give it \`action\` (one of click, pressKey, check, uncheck), the target \`locator\`, and \`count\` — it fires that action count times with no waiting in between, then settles once at the end.
 
 Good targets: whatever this app's most consequential submit/confirm action is — the button that finalizes a purchase, sends a payment, submits an application, creates a resource (does rushing it create a duplicate, or does the app protect itself?) — a +/- or increment control (5 rapid clicks correctly landing on 5 is fine — that's not what you're checking), a checkbox or toggle (does rapid on/off/on/off leave it in a sane, predictable final state?), repeatedly pressing Enter in a form field.
+
+Two counts are worth trying: 2, which is an ordinary double click by a person who is used to double-clicking everything, and 5 or more for a stuck key or an impatient user. Cover every kind of thing the application lets you create, not only the most prominent one: a control that is protected in one form is often unprotected in the next.
+
+Look at what the application says as well as at what it created. A correct result with a false message, such as "already exists" about the thing the first click has just created, is a problem too. Before you report that a burst changed several different items, make sure your locator kept pointing at the same one: a locator such as the first button with a certain name matches the next item as soon as the first one changes.
 
 You are NOT trying to prove the repeated action collapses back down to what one action alone would do — an increment control ending up at 5 after 5 rapid clicks is expected and correct, not a bug. You ARE looking for an unexpected side effect the app failed to protect against: a duplicate submission, a duplicate resource, a button that stayed clickable when it should have disabled itself after the first click, an error, or any other sign the burst did more than a real single action should have.
 

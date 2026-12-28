@@ -1078,6 +1078,30 @@ test('a storage summary does not hang on an IndexedDB database that is waiting o
 
 // A control that only a mouse can use looks the same in the page as one a keyboard can; pressing a key on it is how
 // the difference shows, so the result has to say it.
+test('pressKey says where the keyboard focus is after the key', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <label>Title <input id="title" value="secret draft"></label>
+      <textarea id="trap" aria-label="Note" onkeydown="if (event.key === 'Tab') event.preventDefault()"></textarea>
+      <button id="remove" onclick="this.remove()">Remove</button>
+      <input id="unnamed" value="secret draft">
+    `);
+    const focusAfter = async (locator: string, key: string) => {
+      const result = await executeToolCall(page, { id: '1', name: 'pressKey', input: { locator, key } });
+      return /^Keyboard: (.*)$/m.exec(result.snapshot)?.[1];
+    };
+    assert.equal(await focusAfter('#title', 'Tab'), 'the focus is now on textarea "Note".');
+    assert.equal(await focusAfter('#trap', 'Tab'), 'the focus stayed on textarea "Note".');
+    assert.equal(await focusAfter('#title', 'a'), 'the focus stayed on input "Title".', 'the value is not repeated');
+    assert.equal(await focusAfter('#unnamed', 'a'), 'the focus stayed on input without a name.');
+    assert.match((await focusAfter('#remove', 'Enter')) ?? '', /^the focus is on no element/);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('pressKey says when its element cannot take keyboard focus, and stays quiet when it can', async () => {
   const browser = await chromium.launch({ headless: true });
   try {

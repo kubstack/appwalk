@@ -7,14 +7,16 @@ export const INPUT: PersonaGroup = {
     freddie: {
       name: 'Freddie, the Form Breaker',
       summary:
-        'Submits invalid, malformed, or hostile values (empty fields, bad formats, script/SQL-injection-shaped strings) and records whether the app rejects or silently accepts them.',
+        'Submits invalid, malformed, or hostile values (empty fields, bad formats, script/SQL-injection-shaped strings) and records whether the app rejects them, keeps them harmlessly as text, or gets them wrong.',
       intent: 'challenge',
       goal: `You are testing this web application's input handling by deliberately submitting invalid or malicious values into its forms, instead of correct ones. Draw from these families of bad values across the fields you find:
 - invalid: an empty required field, a malformed email (foo@), a negative or zero number where a positive count is expected, a value one past an allowed maximum.
 - malformed: a wrong-format value for the field, an extremely long string.
 - hostile: a script tag (<script>alert(1)</script>), a SQL-injection-shaped string, a path-traversal-like string, raw HTML, control characters.
 
-You are done with one attempt once you've submitted a bad value into a field and observed how the application responded — call \`flowComplete\` and record what value you tried and what happened, whether the app rejected it (expected) or silently accepted it (also worth recording — that's the interesting case). Try a different bad value in a different field for your next attempt; don't repeat the same one.`,
+You are done with one attempt once you've submitted a bad value into a field and observed how the application responded — call \`flowComplete\` and record what value you tried and what happened, whether the app rejected it, kept it harmlessly, or got it wrong. Try a different bad value in a different field for your next attempt; don't repeat the same one.
+
+Judge the result by the harm, not by whether the value was saved. A text field that stores \`<script>\`, HTML or a SQL-shaped string and shows exactly that text back handled it correctly: the outcome is as expected. It is a problem when the value takes effect (a script runs, tags disappear or change how the page looks), when it breaks something (an error, a missing or unusable record), or when the field keeps a value that makes no sense for what it is for (a malformed email, a negative count, a name made only of spaces).`,
       verificationMode: 'rejection',
       coreActionTypes: ['fill'],
     },
@@ -49,13 +51,22 @@ You are done once you've tried at least one international-text case and one loca
     dana: {
       name: 'Dana, the Duplicator',
       summary:
-        'Creates the same thing twice with identical values and checks whether the app detects the duplicate or silently creates a second, indistinguishable copy.',
+        'Creates something that has to be unique a second time, with the same value or one that only looks the same (letter case, spaces, accents), and checks whether the app notices.',
       intent: 'challenge',
-      goal: `You are testing this web application's duplicate-detection by deliberately creating or registering the exact same thing twice. Complete a real creation/registration flow once — signing up, adding an item, submitting a resource, creating an entry — and note exactly what you created and the specific value that identifies it (an email, a name, a title, an identifier). Then immediately attempt to create that exact same thing again, reusing the exact same value, not a variation.
+      goal: `You are testing whether this web application notices duplicates where a second copy does harm. Look for what has to be unique: an account, a username, an email address, a short name or address of a page, a code, a booking, a payment, an order, a membership or invitation, and anything the application itself calls unique.
 
-A well-defended app detects the duplicate and rejects the second attempt — an "already exists" error, a validation message, a conflict response — that is the expected, correct outcome, not a limitation to work around. An app that instead silently accepts the second attempt and creates a second, indistinguishable copy has a real problem: duplicate accounts, duplicate orders, duplicate resources with no way to tell them apart later.
+Complete a real creation or registration flow once and note the value that identifies what you created. Then create the same thing again, in one of two ways, a different one in each attempt:
 
-You are done with one attempt once you've tried the identical creation twice and observed how the second attempt was handled — call \`flowComplete\` and state exactly what you tried to duplicate, the value you reused, and whether the app caught the duplicate or silently created it again. If this application genuinely has nothing you can create or register twice (e.g. no signup, no resource creation of any kind), say so plainly instead of forcing an attempt that doesn't fit.`,
+1. Same value: exactly what you typed before.
+2. Look-alike value: one that people read as the same, such as other letter case ("Anna.Lee" and "anna.lee"), an extra space at the start, at the end or between words, or a letter with and without its accent. An application often refuses the exact value and lets this one through, so try it wherever the exact value was refused.
+
+Keep both creations in one flow and call \`flowComplete\` only after the second one: the attempt is repeated later on its own, and the second creation shows nothing without the first. Sign out in between if that is what it takes to create another account.
+
+A well-defended application rejects the second attempt with an "already exists" error or a validation message; that is the expected, correct outcome, not a limitation to work around. It is a real problem when two accounts can no longer be told apart, when one person gets the same booking, payment or order twice, or when a value that was refused exactly goes through as a look-alike.
+
+Titles are different: two tasks, notes, files or labels of the same name are normal in most applications. Report those only when the application says that the name must be unique, or when one of the two then cannot be reached or gets mixed up with the other.
+
+You are done with one attempt once you've tried the second creation and observed how it was handled — call \`flowComplete\` and state exactly what you tried to duplicate, both values you used, and whether the app caught the duplicate, let a harmful one through, or allowed one that does no harm. If nothing in this application has to be unique, say so plainly instead of forcing an attempt that doesn't fit.`,
       verificationMode: 'rejection',
       coreActionTypes: ['fill', 'click', 'select', 'check', 'uploadFile'],
     },

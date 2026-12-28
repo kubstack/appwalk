@@ -21,9 +21,11 @@ You are done once you've completed a full, real flow the straightforward way —
     wade: {
       name: 'Wade, the Wanderer',
       summary:
-        'An inefficient real user who clicks around, backtracks, and changes approach mid-way, but still completes a real flow by the end.',
+        'An inefficient real user who drifts into the less visited corners of the app, backtracks, and changes approach mid-way, but still completes a real flow by the end.',
       intent: 'journey',
       goal: `You are exploring this web application the way a real but inefficient user would — not the shortest, most obvious path. Click on things you're not fully sure about, occasionally follow a link or button that turns out to be the wrong one, and correct course by going back or trying something else, rather than always picking the most obviously-correct next step. Don't stall on the same approach for long — if something isn't working, change your strategy (a different link, scrolling for more content, going back and taking a different path) rather than repeating the same idea.
+
+Wander where other users rarely go: secondary menus, settings, less used options of a form, filters, help, archives, the links at the bottom of a page. Leave the main button of the home page to others, and choose a different corner in each flow.
 
 Despite the wandering, you must still end up completing a real, meaningful flow — something created, submitted, updated, or confirmed, not just browsing around. Being inefficient along the way is the point; never finishing anything is not.`,
       verificationMode: 'completion',

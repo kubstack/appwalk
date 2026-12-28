@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { TOOL_DEFINITIONS } from '../../src/agent/tool-definitions.js';
 import { PERSONAS } from '../../src/agent/personas.js';
 import { buildSystemPrompt } from '../../src/agent/system-prompt.js';
 
@@ -34,4 +35,14 @@ test('a flow is told to build on what it created, not on state left by someone e
 
 test('a created record is reached at the end of its list, not at a position that shifts', () => {
   assert.match(promptFor(), /`nth=0` or `nth=-1`/);
+});
+
+test('a persona may use every action its brief names', () => {
+  const actions = new Set(TOOL_DEFINITIONS.map(({ name }) => name));
+  for (const [key, { goal, forbiddenTools = [], coreActionTypes = [] }] of Object.entries(PERSONAS)) {
+    for (const action of coreActionTypes) assert.ok(actions.has(action), `${key}: ${action}`);
+    for (const [, action] of goal.matchAll(/use(?: the)? `(\w+)`/gi)) {
+      assert.ok(actions.has(action!) && !forbiddenTools.includes(action!), `${key}: ${action}`);
+    }
+  }
 });

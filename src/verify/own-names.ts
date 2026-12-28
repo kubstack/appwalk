@@ -147,6 +147,9 @@ const MAX_PIECES = 5;
  * tag beside it, or a line of it in each paragraph. Steps then look for the pieces, so each of them is a name.
  *
  * A name around an earlier one ("Trip" changed to "Trip to Rome") is new with it: only the earlier one is listed.
+ *
+ * A look-alike of an earlier name ("TRIP" after "Trip") is one too, even when the application refused it: typed as it
+ * stands next to a renamed record, it would no longer look like that record.
  */
 export function findOwnNames(steps: readonly NamedStep[], flow: { startUrl: string; startSnapshot: string }): string[] {
   const names: string[] = [];
@@ -157,11 +160,22 @@ export function findOwnNames(steps: readonly NamedStep[], flow: { startUrl: stri
       const typed = typeof value === 'string' ? value.trim() : '';
       const isNew = (name: string): boolean =>
         canBeName(name) && !seen.includes(name.toLowerCase()) && !names.some((own) => wholeWords([own]).test(name));
-      names.push(...shownAfterWrite(typed, steps.slice(index), flow.startUrl).filter(isNew));
+      if (canBeName(typed) && !names.includes(typed) && names.some((own) => looksAlike(own, typed))) names.push(typed);
+      else names.push(...shownAfterWrite(typed, steps.slice(index), flow.startUrl).filter(isNew));
     }
     if (step.result) seen += `\n${pageTextOf(step.result.snapshot).toLowerCase()}`;
   });
   return names;
+}
+
+/** Whether two names differ only in letter case, accents or spaces, so that people read them as the same. */
+function looksAlike(one: string, other: string): boolean {
+  const plain = (name: string): string =>
+    name
+      .normalize('NFKD')
+      .replace(/[\p{M}\s]/gu, '')
+      .toLowerCase();
+  return plain(one) === plain(other);
 }
 
 /** How the application showed a typed value after a write went through: as it stands, in pieces, or not at all. */

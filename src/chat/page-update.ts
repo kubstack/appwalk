@@ -6,6 +6,8 @@ const WORTH_SHORTENING = 0.6;
 const CONTEXT_LINES = 2;
 
 const UNCHANGED = 'The page is unchanged.';
+/** A note on what the action did, not on the page: it says something new even when it reads as the one before. */
+const ACTION_NOTE = 'Keyboard: ';
 
 export function pageIn(text: string): string | undefined {
   return PAGE.exec(text)?.[1];
@@ -18,7 +20,6 @@ export function pageIn(text: string): string | undefined {
 export function shortenPage(text: string, previousPage: string | undefined): string {
   const page = pageIn(text);
   if (page === undefined || previousPage === undefined) return text;
-  if (page === previousPage) return text.replace(PAGE, () => UNCHANGED);
   const changes = changedParts(previousPage, page);
   if (changes === '') return text.replace(PAGE, () => UNCHANGED);
   if (changes.length > page.length * WORTH_SHORTENING) return text;
@@ -38,6 +39,7 @@ function changedParts(before: string, after: string): string {
 
 /** The lines from the first to the last one that differ, with where they are, or nothing when the part is the same. */
 function changedLines(before: string, after: string): string[] {
+  if (after.startsWith(ACTION_NOTE)) return [after];
   if (before === after) return [];
   if (before === '') return [after];
   const [old, now] = [before.split('\n'), after.split('\n')];

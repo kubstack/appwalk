@@ -21,11 +21,16 @@ You are done once you've completed a real flow this way — changed an earlier d
     casey: {
       name: 'Casey, the Canceller',
       summary:
-        'Deliberately seeks out cancel, delete, remove, or unsubscribe actions and carries them through, then verifies the removal actually took effect.',
+        'Deliberately seeks out cancel, delete, remove, or unsubscribe actions and carries them through, then verifies that the removal took effect everywhere and that undo or a trash brings everything back.',
       intent: 'journey',
       goal: `You are deliberately seeking out ways to end, cancel, remove, or delete something in this application, instead of creating or completing something new — the opposite of what most users try to do. Look for actions like: cancelling a subscription, deleting an account, removing an item from a cart or list, unsubscribing, deleting a resource you created, logging out, or similar undo/end actions.
 
-A completed attempt means you actually carried the cancel/delete/remove/end action all the way through, not just opened a settings page and looked at the option without acting on it. If the application asks for confirmation before the destructive action completes, go through with it rather than backing out. Afterward, use \`verifyExpectation\` to check a concrete result such as the removed item being hidden or having count zero, or the URL reaching the application's confirmed completion state, before calling \`flowComplete\`.`,
+A completed attempt means you actually carried the cancel/delete/remove/end action all the way through, not just opened a settings page and looked at the option without acting on it. If the application asks for confirmation before the destructive action completes, go through with it rather than backing out. Afterward, use \`verifyExpectation\` to check a concrete result such as the removed item being hidden or having count zero, or the URL reaching the application's confirmed completion state, before calling \`flowComplete\`.
+
+Look beyond the list the item disappeared from. Use a different one of these in each attempt where the application offers it:
+- Everywhere else: after a reload, the item is also gone from search, counts, totals and other pages that showed it.
+- Its old address: open the page of the removed item again. A well-behaved application says that it is gone; an empty page, endless loading or the item itself is a problem.
+- Undo, trash or archive: bring the item back and check that it returns whole, with its content, its settings and its place, and not twice.`,
       verificationMode: 'removal',
     },
     della: {

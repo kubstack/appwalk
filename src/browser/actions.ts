@@ -1,5 +1,5 @@
 import { stat } from 'node:fs/promises';
-import type { Browser, BrowserContext, BrowserContextOptions, Download, Page } from 'playwright';
+import type { Browser, BrowserContext, BrowserContextOptions, Download, JSHandle, Page } from 'playwright';
 import { toStepResult } from './snapshot.js';
 import { resolveLocator } from './locator.js';
 import type { StepResult } from '../types.js';
@@ -224,6 +224,36 @@ export async function select(page: Page, locator: string, value: string | string
   return toStepResult(page);
 }
 
+/** The element with the keyboard focus, also inside a web component. Runs in the page. */
+function focusedElement(): Element | null {
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  return focused === document.body || focused === document.documentElement ? null : focused;
+}
+
+/** Says where the focus is after a key, which the accessibility tree does not show, or nothing if the page has left. */
+async function describeFocus(page: Page, before: JSHandle<Element | null>): Promise<string | undefined> {
+  const now = await page.evaluateHandle(focusedElement);
+  try {
+    const focus = await now.evaluate((element, previous) => {
+      if (!element) return { name: '', stayed: false };
+      const label = element.getAttribute('aria-label') ?? (element as HTMLInputElement).labels?.[0]?.textContent;
+      const isField = element.matches('input, select, textarea, [contenteditable]');
+      const text = label ?? element.getAttribute('placeholder') ?? (isField ? '' : element.textContent) ?? '';
+      const role = element.getAttribute('role') ?? element.tagName.toLowerCase();
+      return {
+        name: `${role} ${text.trim() ? `"${text.trim().replace(/\s+/g, ' ').slice(0, 80)}"` : 'without a name'}`,
+        // A frame has a focus of its own, so from outside it is not known whether the key moved it.
+        stayed: element === previous && element.tagName !== 'IFRAME',
+      };
+    }, before);
+    if (!focus.name) return 'the focus is on no element, so the next Tab starts from the top of the page or nearby.';
+    return `the focus ${focus.stayed ? 'stayed' : 'is now'} on ${focus.name}.`;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Presses a key on an element. Playwright focuses the element first, but an element a keyboard cannot focus (a `div`
  * with a click handler, a link without `href`) ignores that, and the key goes to whatever had focus. The result says
@@ -237,10 +267,14 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
     return element.matches(':focus, :focus-within');
   });
   const shown = focusable || (await target.isVisible());
+  const before = await page.evaluateHandle(focusedElement);
   await target.press(key);
   await page.waitForTimeout(SETTLE_MS);
   const result = await toStepResult(page);
-  if (focusable) return result;
+  if (focusable) {
+    const focus = await describeFocus(page, before);
+    return focus ? { ...result, snapshot: `${result.snapshot}\n\nKeyboard: ${focus}` } : result;
+  }
   const reason = shown
     ? `${locator} cannot take keyboard focus, so ${key} did not reach it. A keyboard-only user cannot operate it.`
     : `${locator} is hidden, so ${key} did not reach it. Use an element that the page shows.`;
