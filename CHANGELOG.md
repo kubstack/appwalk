@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.6.0](https://github.com/kubstack/appwalk/compare/v0.5.2...v0.6.0) (2026-12-28)
+
+
+### Features
+
+* explore from a chat without an API key ([#66](https://github.com/kubstack/appwalk/issues/66)) ([233dbf8](https://github.com/kubstack/appwalk/commit/233dbf83b08915cc5fb63ea48173bfc0d66d2213))
+
 ## [0.5.2](https://github.com/kubstack/appwalk/compare/v0.5.1...v0.5.2) (2026-12-27)
 
 
