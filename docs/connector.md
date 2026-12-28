@@ -15,7 +15,7 @@ Nobody has to know Appwalk or write a configuration file. Claude reads a guide w
 | `save_settings`  | Keeps a setup as the settings of its site until the server restarts, and returns it as a configuration file.                    |
 | `start_walk`     | Starts a prepared setup.                                                                                                        |
 | `act`            | One browser action. Returns the page, or only what changed on it.                                                               |
-| `finish_persona` | Ends the current persona, replays what it found, and goes on to the next one or to the result.                                  |
+| `finish_persona` | Ends the current persona early, replays what it found, and goes on to the next one or to the result.                            |
 | `stop_walk`      | Stops the whole walk. Personas that are already finished stay in the result.                                                    |
 | `get_walk`       | Where a walk stands. With `full`, everything needed to go on with it in another conversation.                                   |
 | `get_tests`      | The generated Playwright tests.                                                                                                 |

@@ -46,18 +46,34 @@ function onPath(name) {
   }
 }
 
-/** A browser that is there already, or the one that npm can deliver where Playwright's own download is closed. */
+/** The first browser that really starts: one that is there already, or the one that npm can deliver where Playwright's own
+ * download is closed. */
 async function findBrowser() {
-  const installed = process.env.APPWALK_BROWSER ?? BROWSERS.map(onPath).find(Boolean);
-  if (installed) return installed;
   const installedHere = createRequire(join(HOME, 'package.json'));
+  const { chromium: playwright } = installedHere('playwright');
+  const starts = async (executablePath) => {
+    try {
+      const browser = await playwright.launch({ executablePath, timeout: 20_000 });
+      const page = await browser.newPage();
+      await page.goto('data:text/html,ready');
+      await browser.close();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (const candidate of [process.env.APPWALK_BROWSER, ...BROWSERS.map(onPath)]) {
+    if (candidate && (await starts(candidate))) return candidate;
+  }
   try {
     installedHere.resolve('@sparticuz/chromium');
   } catch {
     npmInstall('@sparticuz/chromium');
   }
   const { default: chromium } = await import(installedHere.resolve('@sparticuz/chromium'));
-  return chromium.executablePath();
+  const delivered = await chromium.executablePath();
+  if (await starts(delivered)) return delivered;
+  throw new Error('No browser starts in this environment, so Appwalk cannot run here. Tell the user.');
 }
 
 /** The certificates this environment adds to the public ones, for a proxy of its own that opens encrypted traffic. */

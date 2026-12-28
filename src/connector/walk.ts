@@ -84,6 +84,12 @@ export class Walk {
   /** Ends the current persona's exploration and goes on to its replay. A walk that is busy or over is left alone. */
   finishPersona(): void {
     if (this.state.status !== 'waiting') return;
+    // A persona that used up its actions has ended by itself, and a host that ends it once more would skip the next one.
+    if (!this.agent.hasActed) {
+      throw new Error(
+        'Nothing was ended: the persona before has already ended by itself, and the current one has not done anything yet. Explore as the current one with act. get_walk with full repeats its instructions.',
+      );
+    }
     this.agent.finish();
     clearTimeout(this.idleTimer);
   }

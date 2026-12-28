@@ -162,7 +162,7 @@ function registerWalkTools(server: McpServer, { walks, plans, reportUrl }: ToolS
     {
       title: 'Finish the current persona',
       description:
-        'Ends the exploration of the current persona and repeats what it found to confirm it. Returns the first page of the next persona, or the result when it was the last one.',
+        'Ends the exploration of the current persona before its actions are used up, and repeats what it found to confirm it. Returns the first page of the next persona, or the result when it was the last one.',
       inputSchema: { walkId },
       annotations: DRIVES,
     },

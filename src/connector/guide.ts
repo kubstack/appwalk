@@ -18,7 +18,7 @@ Appwalk opens a web application in a browser on this server. You explore it as o
 4. Offer personas that fit, each with what it does. Say that there are others, and list all of them, or all settings, whenever they ask.
 5. Do not decide for them silently: a setting they did not mention stays at its default, and prepare_walk shows it to them.
 6. Call prepare_walk. It checks everything, says what is missing and returns the complete setup. Show the whole setup to the user and wait for their yes. If they want something else, call it again.
-7. After their yes, call start_walk and explore with act until the actions of the persona are used up, then finish_persona. Do not ask the user in between.
+7. After their yes, call start_walk and explore with act. Call finish_persona when nothing worth trying is left; a persona whose actions are used up ends by itself, and the next one starts in the same answer. Do not ask the user in between.
 8. Tell them about the problems first, in plain words with the steps to repeat them. Keep confirmed problems apart from those they should check themselves. Give the link to the report. Mention tests only if they ask, or if you are working in their code.
 
 # Sites this server may open

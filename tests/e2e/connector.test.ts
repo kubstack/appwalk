@@ -162,11 +162,27 @@ test('personas take turns in one walk, and a problem comes with the steps that s
     await act('flowComplete', problem);
 
     const second = await call('finish_persona', { walkId });
-    assert.match(second.text, /next persona starts[\s\S]*Orders on a phone[\s\S]*Open order[\s\S]*\[image\]/);
+    assert.match(second.text, /next one starts[\s\S]*Orders on a phone[\s\S]*Open order[\s\S]*\[image\]/);
     const stopped = await call('stop_walk', { walkId });
     assert.match(stopped.text, /to check by hand\n1\. The order has no way back\.\n\s+Found by: Noah, the Newcomer/);
     assert.match(stopped.text, /start at http:\S+\n\s+1\) Click role=link\[name="Open order"\]/);
     assert.match(stopped.text, /stopped before the end/);
+  });
+});
+
+test('a persona that used up its actions ends by itself, and ending it again does not skip the next one', async () => {
+  await withServer(async ({ site, call }) => {
+    const runs = [{ persona: 'noah', maxSteps: 1 }, { persona: 'mia' }];
+    const { walkId, act } = await start(call, { url: `${site}/`, runs });
+    await act('click', openOrder);
+    const next = await act('flowComplete', asExpected);
+    assert.match(next.text, /next one starts/);
+
+    const again = await call('finish_persona', { walkId });
+    assert.equal(again.failed, true);
+    assert.match(again.text, /has already ended by itself/);
+    await act('click', openOrder);
+    assert.match((await call('finish_persona', { walkId })).text, /The walk is over/);
   });
 });
 

@@ -21,7 +21,7 @@ The first command installs Appwalk, which can take a minute. The browser keeps r
 2. `prepare_walk '{"settings":{"url":"https://shop.example","runs":[{"persona":"noah"}]}}'` checks a setup and returns it in full. Show it to the user and wait for their yes.
 3. `start_walk` opens the browser with that setup.
 4. `act '{"action":"click","input":{"locator":"text=\"Buy\""}}'` takes one action and returns the page. The actions and their input come with `start_walk`.
-5. `finish_persona` ends the current persona, and after the last one returns the result.
+5. `finish_persona` ends the current persona early, when nothing worth trying is left. A persona whose actions are used up ends by itself, and the answer shows the next one, or the result after the last.
 6. `get_walk` shows where the walk stands; with `'{"full":true}'` it repeats everything. `stop_walk` ends it early. `get_tests` returns Playwright tests, only when the user asks.
 
 Ids of the setup and the walk are remembered, so leave them out.

@@ -248,7 +248,7 @@ test('a second persona gets its own instructions but not the actions again', () 
   agent.act('click', {});
   begin('You are Kai.\n\nGeneral rules.', 'fill');
   const { text } = agent.pendingQuestion!;
-  assert.match(text, /next persona starts[\s\S]*You are Kai\.[\s\S]*Not available to this persona: click\./);
+  assert.match(text, /next one starts[\s\S]*You are Kai\.[\s\S]*Not available to this persona: click\./);
   assert.doesNotMatch(text, /Does fill|General rules\./);
   assert.match(agent.pendingQuestionInFull!.text, /You are Kai\.\n\nGeneral rules\.[\s\S]*Does fill/);
   agent.leave();
