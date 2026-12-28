@@ -3,7 +3,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Let AI personas walk your web app, find the bugs before your users do and turn the journeys that hold up into plain Playwright tests.",
   "keywords": [
     "playwright",

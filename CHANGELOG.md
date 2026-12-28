@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.6.2](https://github.com/kubstack/appwalk/compare/v0.6.1...v0.6.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* let copy buttons work in runs and generated tests ([1ffbc43](https://github.com/kubstack/appwalk/commit/1ffbc436b5889c180cb9749f751a9d0029500258))
+* repeat problems shown by a failed check and keep their steps apart ([1ffbc43](https://github.com/kubstack/appwalk/commit/1ffbc436b5889c180cb9749f751a9d0029500258))
+
 ## [0.6.1](https://github.com/kubstack/appwalk/compare/v0.6.0...v0.6.1) (2026-12-28)
 
 
