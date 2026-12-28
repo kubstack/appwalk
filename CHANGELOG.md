@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.7.0](https://github.com/kubstack/appwalk/compare/v0.6.2...v0.7.0) (2026-12-28)
+
+
+### Features
+
+* confirm pages that show NaN, [object Object] or Invalid Date ([#76](https://github.com/kubstack/appwalk/issues/76)) ([668b11a](https://github.com/kubstack/appwalk/commit/668b11a664b99d7d4b5ab6ac7f81fac0f4091a54))
+* confirm results that break an expectation of the user ([#77](https://github.com/kubstack/appwalk/issues/77)) ([f6446ab](https://github.com/kubstack/appwalk/commit/f6446ab4120bcf9fda46100e62e9c908389f234d))
+* group the personas by the question they answer and sharpen their briefs ([#78](https://github.com/kubstack/appwalk/issues/78)) ([5d93ddb](https://github.com/kubstack/appwalk/commit/5d93ddb82828de3bb93e570447ba30311d7ce00c))
+
+
+### Bug Fixes
+
+* confirm pages that are too wide or empty and make generated tests hold on a fresh app ([#73](https://github.com/kubstack/appwalk/issues/73)) ([e45ec01](https://github.com/kubstack/appwalk/commit/e45ec017f0aff69f8405ac8b3846040f3978ba19))
+* repeat flows across slow logins, sign-outs and texts shown in pieces ([#75](https://github.com/kubstack/appwalk/issues/75)) ([d8f9682](https://github.com/kubstack/appwalk/commit/d8f9682549c64a696e5da6df649a29ef8759c238))
+
 ## [0.6.2](https://github.com/kubstack/appwalk/compare/v0.6.1...v0.6.2) (2026-12-28)
 
 
