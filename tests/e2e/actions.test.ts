@@ -1087,7 +1087,15 @@ test('pressKey says when its element cannot take keyboard focus, and stays quiet
       <div id="fake" onclick="this.textContent='clicked'">Contact support</div>
       <a id="nohref" onclick="this.textContent='opened'">Cart</a>
       <div id="custom" role="button" tabindex="0">Menu</div>
+      <details><summary>More</summary><a id="folded" href="#more">Details</a></details>
     `);
+    const folded = await executeToolCall(page, {
+      id: '1',
+      name: 'pressKey',
+      input: { locator: '#folded', key: 'Enter' },
+    });
+    assert.match(folded.snapshot, /Keyboard: #folded is hidden/);
+    assert.doesNotMatch(folded.snapshot, /cannot operate it/);
     for (const locator of ['#real', '#custom']) {
       const result = await executeToolCall(page, { id: '1', name: 'pressKey', input: { locator, key: 'Enter' } });
       assert.doesNotMatch(result.snapshot, /cannot take keyboard focus/, locator);

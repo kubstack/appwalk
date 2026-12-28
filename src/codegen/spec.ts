@@ -348,6 +348,8 @@ function actionToStatement(
   }
 }
 
+const PROBLEM_UNCHECKED_COMMENT =
+  '// Appwalk saw a problem in this flow, but no check failed: the test repeats what happened and does not catch the problem.';
 const PROBLEM_CHECK_COMMENT = '// Did not hold when Appwalk ran this flow: the test fails until the problem is fixed.';
 
 /**
@@ -668,11 +670,14 @@ function flowToTest(
     .filter((line): line is string => line !== null)
     .map((line) => resolveCredentialReferences(line, accountName));
 
+  const problemNote =
+    flow.reportsProblem && !bodyLines.includes(PROBLEM_CHECK_COMMENT) ? `${PROBLEM_UNCHECKED_COMMENT}\n` : '';
   // `test.fixme` keeps the flow in the suite, visibly skipped, instead of dropping it or emitting a test that
   // types the placeholder; the comment says what to do about it.
-  const testHeader = usesRedactedValue(flow)
+  const testCall = usesRedactedValue(flow)
     ? `// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.\n// Replace every ${REDACTED_VALUE} below (${ENCODED_REDACTED_VALUE} inside an address) with the real value, then change test.fixme to test.\ntest.fixme`
     : 'test';
+  const testHeader = `${problemNote}${testCall}`;
   const assertion = findConfirmationAssertion(entries);
   // A recorded final expectation can already express the flow completion signal. Avoid emitting
   // the same assertion again as a generic confirmation fallback.

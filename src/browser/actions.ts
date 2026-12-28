@@ -225,7 +225,8 @@ export async function select(page: Page, locator: string, value: string | string
 /**
  * Presses a key on an element. Playwright focuses the element first, but an element a keyboard cannot focus (a `div`
  * with a click handler, a link without `href`) ignores that, and the key goes to whatever had focus. The result says
- * so: it is what a keyboard-only user meets on such a control, on any site.
+ * so: it is what a keyboard-only user meets on such a control, on any site. A hidden element is no such control: nobody
+ * can use it at all.
  */
 export async function pressKey(page: Page, locator: string, key: string): Promise<StepResult> {
   const target = resolveLocator(page, locator);
@@ -233,14 +234,15 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
     (element as HTMLElement).focus();
     return element.matches(':focus, :focus-within');
   });
+  const shown = focusable || (await target.isVisible());
   await target.press(key);
   await page.waitForTimeout(SETTLE_MS);
   const result = await toStepResult(page);
   if (focusable) return result;
-  return {
-    ...result,
-    snapshot: `${result.snapshot}\n\nKeyboard: ${locator} cannot take keyboard focus, so ${key} did not reach it. A keyboard-only user cannot operate it.`,
-  };
+  const reason = shown
+    ? `${locator} cannot take keyboard focus, so ${key} did not reach it. A keyboard-only user cannot operate it.`
+    : `${locator} is hidden, so ${key} did not reach it. Use an element that the page shows.`;
+  return { ...result, snapshot: `${result.snapshot}\n\nKeyboard: ${reason}` };
 }
 
 export async function check(page: Page, locator: string): Promise<StepResult> {

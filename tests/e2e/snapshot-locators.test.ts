@@ -19,6 +19,8 @@ test('every locator the snapshot offers finds exactly its own control', async ()
         <input type="image" alt="Search site" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="20" height="20">
         <span role="button" aria-label="Open menu" tabindex="0">≡</span>
         <input type="text" aria-label="Postal code">
+        <details><summary><b>First test</b><span aria-hidden="true">›</span></summary></details>
+        <details><summary><b>Second test</b><span aria-hidden="true">›</span></summary></details>
       </main>
     `);
     const snapshot = await captureSnapshot(page);
@@ -32,6 +34,7 @@ test('every locator the snapshot offers finds exactly its own control', async ()
       [/button "Search site"/, 'input type=image'],
       [/button "Open menu"/, 'role=button with aria-label'],
       [/textbox "Postal code"/, 'input with aria-label'],
+      [/button "Second test›"/, 'summary with its text split over two elements'],
     ];
     for (const [identity, what] of wanted) {
       const line = interactive.split('\n').find((candidate) => identity.test(candidate));

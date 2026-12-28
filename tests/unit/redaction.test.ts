@@ -242,3 +242,16 @@ test('the short parameter names are sensitive only as a whole name', () => {
     assert.equal(redactor.text(`https://x.test/cb?${name}=v1`), `https://x.test/cb?${name}=v1`);
   }
 });
+
+test('an address without a secret stays as it was written', () => {
+  const redactor = new Redactor([]);
+  for (const text of [
+    '- text: "Address \\"https://trips.example/\\""',
+    'Open https://trips.example.',
+    '(https://trips.example)',
+    'new RegExp("^https://trips\\.example/")',
+    '`https://trips.example/`, next',
+  ]) {
+    assert.equal(redactor.text(text), text);
+  }
+});

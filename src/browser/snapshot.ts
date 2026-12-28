@@ -339,7 +339,7 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         // An id made up on each load finds nothing in the replay, so it is offered only when nothing else names the control.
         element.locator =
           attributeLocators.find(({ id }) => id === undefined || !looksGeneratedId(id))?.locator ??
-          (await ownLocator(page, locatorCandidates, nodes, index)) ??
+          (await ownLocator(page, locatorCandidates, element.tag, nodes, index)) ??
           attributeLocators[0]?.locator;
         delete element.attributeLocators;
         delete element.locatorCandidates;
@@ -355,16 +355,20 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
 /**
  * The first candidate that finds this control alone, by Playwright's own matching, which the step the agent takes
  * uses too. When every candidate also finds other controls (an "Add" button on every card), the first one that finds
- * this control is narrowed to its position among them.
+ * this control is narrowed to its position among them. When none finds it (its text is split over several elements),
+ * its position among the elements of its kind has to do: a locator that finds nothing would only cost a step.
  */
 async function ownLocator(
   page: Page,
   candidates: readonly string[],
+  tag: string,
   nodes: JSHandle<HTMLElement[]>,
   index: number,
 ): Promise<string | undefined> {
+  if (candidates.length === 0) return undefined;
   let shared: { candidate: string; position: number } | undefined;
-  for (const candidate of candidates) {
+  for (const candidate of [...candidates, tag]) {
+    if (candidate === tag && shared) break;
     const match = await page
       .locator(candidate)
       .evaluateAll((matches, [all, own]) => ({ count: matches.length, position: matches.indexOf(all[own]!) }), [

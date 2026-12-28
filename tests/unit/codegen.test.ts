@@ -1291,4 +1291,15 @@ test('a check that did not hold is written into the test only when the flow repo
 
   assert.match(specOf(true), /the test fails until the problem is fixed\.\n\s+await expect\(.+\)\.toHaveCount\(1\);/);
   assert.doesNotMatch(specOf(false), /toHaveCount/);
+  assert.doesNotMatch(specOf(true), /no check failed/);
+
+  // The missing links were checked as hidden, which holds for as long as the problem is there.
+  const held = {
+    ...violated,
+    result: { ...violated.result!, expectation: { ...violated.result!.expectation!, status: 'met' } },
+  };
+  const passing = generateSpec([{ name: 'Menu', entries: [held as EvidenceEntry], reportsProblem: true }], {
+    url: 'https://example.test',
+  });
+  assert.match(passing, /no check failed: [^\n]*does not catch the problem\.\ntest\(/);
 });

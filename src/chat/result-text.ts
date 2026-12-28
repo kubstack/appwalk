@@ -34,10 +34,21 @@ export function describeResult(report: ExecutionReport, directory: string): stri
 
 function describeTests({ summary, runs }: ExecutionReport, directory: string): string[] {
   if (summary.generatedTests === 0) return [];
-  const problems = runs.flatMap(({ flows }) => flows).filter((flow) => flow.test && flow.finding);
-  const titles = problems.map((flow) => `"${flow.test!.title}"`).join(', ');
+  const ofProblems = runs.flatMap(({ flows }) => flows).filter((flow) => flow.test && flow.finding);
+  const catchesIt = (flow: ReportFlow) => flow.steps.some(({ expectation }) => expectation?.status === 'violated');
+  const titles = (flows: ReportFlow[]) => flows.map((flow) => `"${flow.test!.title}"`).join(', ');
+  const failing = titles(ofProblems.filter(catchesIt));
+  const passing = titles(ofProblems.filter((flow) => !catchesIt(flow)));
   return [
-    `If the user wants tests: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}.${titles ? ` These show a problem that was seen, so they fail until it is fixed: ${titles}.` : ''}`,
+    [
+      `If the user wants tests: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}.`,
+      ...(failing ? [`These show a problem that was seen, so they fail until it is fixed: ${failing}.`] : []),
+      ...(passing
+        ? [
+            `These only repeat what happened, so they pass although there is a problem, and may fail once it is fixed: ${passing}.`,
+          ]
+        : []),
+    ].join(' '),
   ];
 }
 

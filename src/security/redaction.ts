@@ -85,21 +85,34 @@ function replaceLiteral(value: string, secret: string): string {
 }
 
 function redactUrlValue(value: string, options: RedactOptions): string {
+  let blanked = false;
   const absolute = isAbsoluteUrl(value);
   if (!absolute && !/^(?:\/|\?)/.test(value)) return value;
   try {
     const parsed = new URL(value, 'https://redactor.invalid');
-    if (options.stripUrlQuery) {
+    if (options.stripUrlQuery && parsed.search) {
       parsed.search = '';
+      blanked = true;
     } else {
       for (const name of [...parsed.searchParams.keys()]) {
-        if (SENSITIVE_QUERY.test(name)) parsed.searchParams.set(name, REDACTED_VALUE);
+        if (!SENSITIVE_QUERY.test(name)) continue;
+        parsed.searchParams.set(name, REDACTED_VALUE);
+        blanked = true;
       }
     }
     // A login written into the address is a secret whatever the query holds; the host and path stay readable.
-    if (parsed.username) parsed.username = REDACTED_VALUE;
-    if (parsed.password) parsed.password = REDACTED_VALUE;
-    if (parsed.hash && /(token|secret|auth|session|state)/i.test(parsed.hash)) parsed.hash = REDACTED_VALUE;
+    if (parsed.username || parsed.password) {
+      if (parsed.username) parsed.username = REDACTED_VALUE;
+      if (parsed.password) parsed.password = REDACTED_VALUE;
+      blanked = true;
+    }
+    if (parsed.hash && /(token|secret|auth|session|state)/i.test(parsed.hash)) {
+      parsed.hash = REDACTED_VALUE;
+      blanked = true;
+    }
+    // Parsing rewrites an address (a slash at its end, a backslash turned round), so one without a secret stays as the
+    // page wrote it.
+    if (!blanked) return value;
     return absolute ? parsed.toString() : `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return value;
