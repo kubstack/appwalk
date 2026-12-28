@@ -33,7 +33,7 @@ Run each as \`npx -y @kubstack/appwalk chat <command>\`, in the same folder and 
 # If something does not work
 - Use only this browser for the walk, not another browser tool.
 - If the site cannot be opened because the network where you run does not allow it, say so and do not look for a way around it. In Claude the user can allow the site under Settings > Capabilities on a paid plan, and then has to start a new chat.
-- If a command says that the walk is gone, the browser was ended together with the terminal session. Start again and keep one session open for the whole walk.
+- If a command says that the walk is gone, the browser was ended together with the terminal session. Use \`start here\` instead of \`start\`, in a terminal session that you keep open: it does not return until the walk is over. Type the other commands into it, one on each line, such as act click {"locator":"text=\\"Buy\\""}, or run them in another session as before.
 
 # Personas
 ${list(personas)}

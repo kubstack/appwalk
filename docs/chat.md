@@ -19,18 +19,19 @@ It reads from the package how to go on, offers personas, shows the whole setup a
 
 You do not need these; the assistant does. Each is `appwalk chat <command>`.
 
-| Command                 | What it does                                                                                         |
-| ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| none                    | Prints the guide for the assistant: how to work with the user, every persona and every setting.      |
-| `prepare <json>`        | Checks the settings and returns the complete setup, or what is missing. Starts nothing.              |
-| `start`                 | Opens the browser with the setup prepared last. It stays open in the background.                     |
-| `act <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.     |
-| `act propose <json>`    | Sends response scenarios, when Appwalk asks for them.                                                |
-| `finish`                | Ends the current persona early, replays what it found, and goes on to the next one or to the result. |
-| `look [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation.      |
-| `stop`                  | Ends the walk. Personas that are already finished stay in the result.                                |
+| Command                 | What it does                                                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| none                    | Prints the guide for the assistant: how to work with the user, every persona and every setting.                                           |
+| `prepare <json>`        | Checks the settings and returns the complete setup, or what is missing. Starts nothing.                                                   |
+| `start`                 | Opens the browser with the setup prepared last. It stays open in the background.                                                          |
+| `start here`            | The same, but does not return until the walk is over, and takes further commands as lines. For environments that end background programs. |
+| `act <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.                                          |
+| `act propose <json>`    | Sends response scenarios, when Appwalk asks for them.                                                                                     |
+| `finish`                | Ends the current persona early, replays what it found, and goes on to the next one or to the result.                                      |
+| `look [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation.                                           |
+| `stop`                  | Ends the walk. Personas that are already finished stay in the result.                                                                     |
 
-`-` in place of the JSON reads it from the standard input. One walk runs at a time, and one that gets no command for 30 minutes ends by itself. Its setup, log and last result are kept in `~/.appwalk`.
+`-` in place of the JSON reads it from the standard input. One walk runs at a time, and one that gets no command for 30 minutes ends by itself. Its setup, log and last result are kept in `~/.appwalk`. The commands reach it through files there, so nothing has to connect to anything.
 
 ## Settings
 

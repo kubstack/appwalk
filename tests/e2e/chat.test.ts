@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -18,6 +18,8 @@ interface Chat {
   /** One command, run as a program of its own, as an assistant runs it. */
   run: (...command: string[]) => Promise<{ text: string; failed: boolean }>;
   act: (action: string, input?: Record<string, unknown>) => Promise<string>;
+  /** One program that stays open and gets its commands as lines. Returns all it printed. */
+  type: (command: string, lines: string[]) => Promise<string>;
 }
 
 /** An area behind a login, with a page that shows what its API answers. */
@@ -76,8 +78,20 @@ async function withChat(use: (chat: Chat) => Promise<void>): Promise<void> {
       );
     });
   const act: Chat['act'] = async (action, input = {}) => (await run('act', action, JSON.stringify(input))).text;
+  const type: Chat['type'] = (command, lines) =>
+    new Promise((done) => {
+      const env = { ...process.env, HOME: home, USERPROFILE: home };
+      const program = spawn(process.execPath, ['--import', TSX, CLI, 'chat', ...command.split(' ')], {
+        cwd: home,
+        env,
+      });
+      let printed = '';
+      program.stdout.on('data', (chunk) => (printed += chunk));
+      program.on('exit', () => done(printed));
+      program.stdin.write(`${lines.join('\n')}\n`);
+    });
   try {
-    await use({ site, writes, run, act });
+    await use({ site, writes, run, act, type });
   } finally {
     await run('stop');
     app.closeAllConnections();
@@ -146,6 +160,19 @@ describe('appwalk chat', { concurrency: true }, () => {
       assert.match(text, /to check by hand\n1\. The order has no way back\.\n\s+Found by: Noah, the Newcomer/);
       assert.match(text, /start at http:\S+\n\s+1\) Click role=link\[name="Open order"\]/);
       assert.match(text, /stopped before the end/);
+    });
+  });
+
+  test('one program can take all commands and ends together with the walk', async () => {
+    await withChat(async ({ site, run, type }) => {
+      await run('prepare', JSON.stringify({ url: `${site}/`, runs: [{ persona: 'noah' }] }));
+      const printed = await type('start here', [
+        `act click ${JSON.stringify(openOrder)}`,
+        `act verifyExpectation ${JSON.stringify(paid)}`,
+        `act flowComplete ${JSON.stringify(asExpected)}`,
+        'finish',
+      ]);
+      assert.match(printed, /Order 1[\s\S]*Expectation 1: met[\s\S]*Open an order: works, and worked again/);
     });
   });
 
