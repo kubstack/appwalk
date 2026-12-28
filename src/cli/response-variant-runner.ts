@@ -45,9 +45,7 @@ export interface ResponseVariantRunnerInput {
   responseVariantAudit: ReportResponseVariantAudit;
   args: CliArgs;
   persona?: Persona;
-  provider: Parameters<typeof proposeResponseVariants>[0];
-  model: string;
-  apiKey: string | undefined;
+  createPlanner: Parameters<typeof proposeResponseVariants>[0];
   redactor: Redactor;
   flowLogger: Logger;
   guardOptions: SafetyRequestOptions;
@@ -95,9 +93,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
     responseVariantAudit,
     args,
     persona,
-    provider,
-    model,
-    apiKey,
+    createPlanner,
     redactor,
     flowLogger,
     guardOptions,
@@ -121,9 +117,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
   try {
     flowLogger.verbose(`Flow ${flowIndex + 1}: planning response scenarios`);
     const planning = await proposeResponseVariants(
-      provider,
-      model,
-      apiKey,
+      createPlanner,
       baseFlow.name,
       baseFlow.responseFixtures!,
       args.responseVariantMax!,
@@ -133,7 +127,6 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         snapshot: step.snapshot,
       })),
       expectedExpectations,
-      redactor,
       flowLogger,
       signal,
     );

@@ -13,6 +13,7 @@ import { appLogger, setAppLogger } from './logger-state.js';
 import { runWithConcurrencyLimit } from './concurrency.js';
 import { createProvider } from './provider-factory.js';
 import type { LaunchOptions } from 'playwright';
+import type { Logger } from '../logging/logger.js';
 import type { LlmProvider } from '../providers/provider.js';
 import { RedactingProvider } from '../providers/redacting.js';
 import { RunSession } from './run-session.js';
@@ -50,12 +51,14 @@ export interface ExplorationRun {
   cancelled?: true;
 }
 
-/** Takes the place of the model when a chat assistant decides the steps. The options then need no provider or model, and
- * response scenarios, which ask a model, are off. */
+/** Takes the place of the model when a chat assistant decides the steps. The options then need no provider or
+ * model. */
 export interface RunDriver {
   /** The agent for the run that is about to start. It keeps the whole conversation itself, so the exploration does not
    * start it again to save context. */
   nextAgent: () => LlmProvider;
+  /** Proposes response scenarios in place of the model. */
+  planner: LlmProvider;
   launchOptions?: LaunchOptions;
 }
 
@@ -89,10 +92,12 @@ export function redactorForArgs(args: CliArgs): Redactor {
   ]);
 }
 
-function configuredPlanner({ provider, model }: CliArgs): ScenarioPlanner {
+/** Creates the configured model, for the run and for each planning of response scenarios. */
+function configuredModel({ provider, model }: CliArgs, redactor: Redactor): (logger: Logger) => LlmProvider {
   if (!provider || !model) throw new Error('Provider and model must be configured before starting an exploration run.');
   // Presence was checked once, before the execution started (`main`); here the key is only read.
-  return { provider, model, apiKey: providerApiKey(provider) };
+  const apiKey = providerApiKey(provider);
+  return (logger) => createProvider(provider, model, apiKey, redactor, logger);
 }
 
 async function exploreAndVerify(
@@ -105,15 +110,13 @@ async function exploreAndVerify(
   driver?: RunDriver,
 ): Promise<ExplorationRun> {
   const logger = appLogger.child({ runId, persona: args.personaName ?? runName });
-  const planner = driver ? undefined : configuredPlanner(args);
+  const createModel = driver ? undefined : configuredModel(args, redactor);
   const session = new RunSession(runId, args, redactor, logger, driver?.launchOptions);
   try {
     const browser = await logger.task('Launching browser', () => session.lifecycle.launchBrowser());
     const application = await session.prepareApplication(browser);
     const record = new RunRecord(session, evidenceLog);
-    const agent = planner
-      ? createProvider(planner.provider, planner.model, planner.apiKey, redactor, logger)
-      : new RedactingProvider(driver!.nextAgent(), redactor);
+    const agent = createModel?.(logger) ?? new RedactingProvider(driver!.nextAgent(), redactor);
     const discovery = await exploreApplication(session, application, agent, record, {
       signal,
       contextCheckpointActions: driver ? 0 : undefined,
@@ -123,6 +126,7 @@ async function exploreAndVerify(
       phase: 'exploration',
     }));
 
+    const planner: ScenarioPlanner = createModel ?? (() => new RedactingProvider(driver!.planner, redactor));
     const verification = new FlowVerification(session, record, application.baselineStorageState, planner, signal);
     const { runtimeErrors: replayErrors, error, cancelled, ...results } = await verification.run(discovery);
 

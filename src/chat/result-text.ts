@@ -20,6 +20,7 @@ export function describeResult(report: ExecutionReport, directory: string): stri
     ['Problems to check by hand', problems(of('suspected'))],
     ['What the user wanted verified', report.runs.flatMap(describeExpectations).join('\n')],
     ['What was tried', report.runs.map(describeRun).join('\n')],
+    ['Changed server responses', report.runs.flatMap(describeScenarios).join('\n')],
     ['Errors the application reported by itself', describeErrors(report)],
     ['Limits of this walk', describeLimits(report).join('\n')],
   ];
@@ -86,6 +87,17 @@ function describeRun(run: ReportRun): string {
   const flows = run.flows.filter(({ origin }) => origin === 'discovered');
   const tried = flows.map((flow) => `  - ${flow.title}: ${flowOutcome(flow)}`);
   return [`- ${run.personaTitle ?? run.name}${flows.length === 0 ? ': completed nothing' : ''}`, ...tried].join('\n');
+}
+
+/** What the pages made of the responses that were changed on purpose. */
+function describeScenarios({ responseVariants }: ReportRun): string[] {
+  return responseVariants
+    .flatMap(({ scenarios }) => scenarios)
+    .map(({ name, status, reason }) =>
+      status === 'confirmed'
+        ? `- ${name}: the page showed what was expected`
+        : `- ${name}: not as expected, or not to be tried${reason ? ` (${pageContent(reason)})` : ''}`,
+    );
 }
 
 function flowOutcome(flow: ReportFlow): string {

@@ -1,5 +1,4 @@
 import type { ToolCallResult } from '../agent/tools.js';
-import type { ProviderName } from '../config.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import {
   RESPONSE_VARIANT_MAX_OUTPUT_TOKENS,
@@ -8,25 +7,19 @@ import {
   type ResponseFixture,
   type ResponseVariantParseResult,
 } from '../response/variants.js';
-import { createProvider } from './provider-factory.js';
-import { appLogger } from './logger-state.js';
-import { Redactor } from '../security/redaction.js';
 import type { Logger } from '../logging/logger.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
-import type { ToolCall } from '../providers/provider.js';
+import type { LlmProvider, ToolCall } from '../providers/provider.js';
 
 export async function proposeResponseVariants(
-  provider: ProviderName,
-  model: string,
-  apiKey: string | undefined,
+  createPlanner: (logger: Logger) => LlmProvider,
   flowName: string,
   fixtures: ResponseFixture[],
   maxVariants: number,
   finalSnapshot: string,
   replayTimeline: Array<{ url: string; snapshot: string }>,
   flowChecks: readonly ExpectationObservation[],
-  redactor: Redactor,
-  logger: Logger = appLogger,
+  logger: Logger,
   signal?: AbortSignal,
 ): Promise<ResponseVariantParseResult> {
   const plannerLogger = logger.child({ operation: 'response_variant_planner' });
@@ -37,8 +30,7 @@ export async function proposeResponseVariants(
     maxOutputTokens: RESPONSE_VARIANT_MAX_OUTPUT_TOKENS,
     replaySteps: replayTimeline.length,
   });
-  const planner = createProvider(provider, model, apiKey, redactor, plannerLogger);
-  const turn = await planner.start({
+  const turn = await createPlanner(plannerLogger).start({
     systemPrompt:
       'You are a conservative response-variant planner for browser test generation. Return only the JSON requested by the user. Never invent application behavior or fields.',
     tools: [],

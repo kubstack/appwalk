@@ -25,6 +25,7 @@ You do not need these; the assistant does. Each is `appwalk chat <command>`.
 | `prepare <json>`        | Checks the settings and returns the complete setup, or what is missing. Starts nothing.              |
 | `start`                 | Opens the browser with the setup prepared last. It stays open in the background.                     |
 | `act <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.     |
+| `act propose <json>`    | Sends response scenarios, when Appwalk asks for them.                                                |
 | `finish`                | Ends the current persona early, replays what it found, and goes on to the next one or to the result. |
 | `look [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation.      |
 | `stop`                  | Ends the walk. Personas that are already finished stay in the result.                                |
@@ -33,14 +34,23 @@ You do not need these; the assistant does. Each is `appwalk chat <command>`.
 
 ## Settings
 
-The settings are the fields of the [configuration file](configuration.md), checked by the same code. These are missing in a chat:
+The settings are the fields of the [configuration file](configuration.md), checked by the same code. Three differ in a chat:
 
-- `auth`, `accounts`: signing in is not possible yet, so the personas Rosa, Iris and Gail cannot be sent. Do not write a password into a conversation.
-- `responses`: scenarios of changed responses need a model of their own.
 - `maxConcurrentPersonas`: personas take turns, because one conversation leads them all.
 - `browser`: Chromium only.
+- `responses.maxVariants`: the assistant proposes the scenarios, so no model of their own is needed.
 
 By default Appwalk only reads. `safety.allow` in a chat takes only addresses of the tested application.
+
+## Signing in
+
+Rosa, Iris and Gail explore as a signed-in user, and any other persona can. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**. Where the assistant runs on your own computer, put the password into an environment variable instead and tell it the name; it then writes `${NAME}` in the settings. A stored Playwright session (`auth.storageState`) works too.
+
+The password does not appear in the report or in what Appwalk prints. It is in `~/.appwalk/setup.json`, readable only by you, until the next setup replaces it, and in the file `.secrets.json` beside the generated tests.
+
+## An application on your computer
+
+An assistant that runs on your computer, such as Claude Code, can test `localhost`. One on the web or on a phone runs elsewhere and needs an address on the internet.
 
 ## The browser
 

@@ -5,7 +5,7 @@ import { PERSONAS } from '../../src/agent/personas.js';
 import { ChatAgent } from '../../src/chat/chat-agent.js';
 import { guideText } from '../../src/chat/guide.js';
 import { shortenPage } from '../../src/chat/page-update.js';
-import { describeSetup, planWalk, SETTINGS, UNAVAILABLE_PERSONAS, UNAVAILABLE_SETTINGS } from '../../src/chat/setup.js';
+import { describeSetup, planWalk, SETTINGS, UNAVAILABLE_SETTINGS } from '../../src/chat/setup.js';
 import { CONFIG_KEYS } from '../../src/config.js';
 
 const SHOP = 'https://shop.test';
@@ -19,13 +19,12 @@ test('every setting of the configuration file is either offered or refused with 
   }
 });
 
-test('the guide tells of every persona, and which of them a chat cannot send', () => {
+test('the guide tells of every persona, and some ask for something first', () => {
   const guide = guideText();
   for (const [key, { name, summary }] of Object.entries(PERSONAS)) {
-    assert.ok(guide.includes(name), key);
-    assert.equal(guide.includes(summary), !(key in UNAVAILABLE_PERSONAS), key);
+    assert.ok(guide.includes(`- ${key}: ${name}. ${summary}`), key);
   }
-  assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'rosa' }] }), /needs an account/);
+  assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'rosa' }] }), /Rosa, the Regular needs a login/);
   assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'uma' }] }), /name their folder/);
 });
 
@@ -40,6 +39,32 @@ test('the setup shows every setting, with what was not chosen marked as a defaul
   assert.match(shown, /Actions for each persona: 200\n/);
   assert.match(shown, /Actions together: up to 400,/);
   assert.match(shown, /1\. Noah, the Newcomer[\s\S]*2\. No persona: general exploration\./);
+});
+
+test('a login is used, taken from the environment when it is there, and never shown', () => {
+  process.env.CHAT_TEST_PASSWORD = 'hunter-two';
+  const settings = {
+    url: SHOP,
+    auth: { email: 'buyer@shop.test', password: '${CHAT_TEST_PASSWORD}' },
+    accounts: { seller: { email: 'seller@shop.test', password: 'other-secret' } },
+    runs: [{ persona: 'rosa' }, { persona: 'iris', account: 'seller' }],
+  };
+  const args = planWalk(settings);
+  assert.equal(args.password, 'hunter-two');
+  const shown = describeSetup(args, settings);
+  assert.match(shown, /Signs in as: buyer@shop\.test\n[\s\S]*Iris[^\n]*signed in as seller@shop\.test/);
+  assert.doesNotMatch(shown, /hunter-two|other-secret/);
+  assert.throws(() => planWalk({ ...settings, auth: { email: 'x', password: '${NOT_SET_HERE}' } }), /is not set/);
+});
+
+test('response scenarios are answered by their own name, not by an action', async () => {
+  const agent = new ChatAgent(() => undefined);
+  const asked = agent.planner.start({ systemPrompt: 'Plan.', tools: [], initialInput: 'Responses' });
+  assert.throws(() => agent.act('click', {}), /waits for response scenarios/);
+  agent.act('propose', { variants: [] });
+  assert.deepEqual(await asked, { type: 'text', text: '{"variants":[]}' });
+  void agent.nextRun().start({ systemPrompt: 'You are Noah.', tools: [], initialInput: 'Page' });
+  assert.throws(() => agent.act('propose', {}), /does not ask/);
 });
 
 test('only addresses of the tested application can be allowed to receive data', () => {

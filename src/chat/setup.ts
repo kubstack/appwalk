@@ -1,24 +1,17 @@
+import { accountsOf, DEFAULT_ACCOUNT } from '../accounts.js';
 import { PERSONAS } from '../agent/personas.js';
+import { resolveAuthMethod } from '../auth-method.js';
 import type { CliArgs } from '../cli/args.js';
 import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../cli/run-options.js';
-import { CONFIG_KEYS, validateConfig, type AppwalkConfig } from '../config.js';
+import { CONFIG_KEYS, expandStrings, validateConfig, type AppwalkConfig } from '../config.js';
 
-const NEEDS_ACCOUNT = 'needs an account on the tested site, and signing in is not possible in a chat yet';
-
-/** Personas a chat cannot send, with the reason to give the user. */
-export const UNAVAILABLE_PERSONAS: Readonly<Record<string, string>> = {
-  rosa: NEEDS_ACCOUNT,
-  iris: NEEDS_ACCOUNT,
-  gail: NEEDS_ACCOUNT,
-};
+/** Personas that explore as a signed-in user, so without a login they have nothing to do. */
+export const SIGNED_IN_PERSONAS: readonly string[] = ['rosa', 'iris', 'gail'];
 
 type Setting = Exclude<(typeof CONFIG_KEYS)[number], 'version'>;
 
 /** Settings of the configuration file that a chat does not take, with the reason. */
 export const UNAVAILABLE_SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
-  auth: 'signing in to the tested site is not possible in a chat yet; never ask for a password in the conversation',
-  accounts: 'signing in to the tested site is not possible in a chat yet',
-  responses: 'variants of server responses need a model of their own, which only the command line has',
   persona: 'said for each entry of runs',
   maxConcurrentPersonas: 'personas take turns, because one conversation leads them all',
   provider: 'not needed: you decide the steps',
@@ -30,7 +23,7 @@ const { maxSteps, output } = defaultRunOptions();
 /** Everything about a walk that is up to the user, as the guide explains it. */
 export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
   url: 'Required. The address every persona starts at.',
-  runs: 'Required. Who explores, one after another: a list of {"persona": key}, as many as the user wants. An entry may have its own "maxSteps", "scope" and "expect". An entry without a persona, {}, is a general exploration.',
+  runs: 'Required. Who explores, one after another: a list of {"persona": key}, as many as the user wants. An entry may have its own "maxSteps", "scope", "expect" and "account". An entry without a persona, {}, is a general exploration.',
   scope: 'What to look at, in the words of the user, such as "search and booking". Default: the whole application.',
   expect:
     'A list of statements to verify, such as "The cart shows the selected item". They need a scope. Default: none.',
@@ -38,6 +31,11 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
   screenshots: 'true: also save a picture of the page after each action, for layout and graphics. Default: false.',
   safety:
     'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API]}. Default: change nothing.',
+  auth: 'The login for the tested site, see below: {"email": user name or e-mail, "password": password}, or {"storageState": file with a stored Playwright session}. Default: visit without signing in.',
+  accounts:
+    'More logins by name, {"seller": {"email": ..., "password": ...}}, for an entry of runs that names one as its "account".',
+  responses:
+    '{"maxVariants": number}: how many changed server responses to try for each thing that worked, such as an empty list or another status. You propose them when asked. Default: 0.',
   uploads: 'Files a persona may upload: {"dir": folder}. Uma needs them. Default: none.',
   browser: 'Only chromium. Default: chromium.',
   trace: 'true: also save Playwright traces, for programmers. Default: false.',
@@ -60,7 +58,7 @@ export function planWalk(settings: Record<string, unknown>): CliArgs {
       ? { name: (run as { persona?: string }).persona ?? 'general', ...run }
       : run,
   );
-  const config = validateConfig({ version: 1, ...settings, runs: named }, 'the settings');
+  const config = validateConfig(expandStrings({ version: 1, ...settings, runs: named }), 'the settings');
   const args: CliArgs = {
     command: 'run',
     url: '',
@@ -70,19 +68,24 @@ export function planWalk(settings: Record<string, unknown>): CliArgs {
     logLevel: 'normal',
   };
   assertRunnable(args);
+  assertPersonasReady(args);
   assertPossibleInChat(args, config);
   return args;
 }
 
-function assertPossibleInChat({ url, allowOrigins }: CliArgs, { browser, runs, safety, uploads }: AppwalkConfig): void {
-  for (const { persona = '', account } of runs ?? []) {
-    const reason = UNAVAILABLE_PERSONAS[persona];
-    if (reason) throw new Error(`${PERSONAS[persona]!.name} cannot be sent: ${reason}.`);
-    if (account !== undefined) throw new Error(`"account" cannot be set: ${UNAVAILABLE_SETTINGS.accounts}.`);
-    if (persona === 'uma' && !uploads?.dir) {
+/** Some personas need something from the user first. */
+function assertPersonasReady(args: CliArgs): void {
+  for (const { persona = '', account = DEFAULT_ACCOUNT } of args.runs ?? []) {
+    if (persona === 'uma' && !args.uploadsDir) {
       throw new Error('Uma uploads files. Ask the user for some, and name their folder in "uploads".');
     }
+    if (SIGNED_IN_PERSONAS.includes(persona) && resolveAuthMethod(accountsOf(args)[account] ?? {}) === 'anonymous') {
+      throw new Error(`${PERSONAS[persona]!.name} needs a login. Ask the user for one, as the guide says.`);
+    }
   }
+}
+
+function assertPossibleInChat({ url, allowOrigins }: CliArgs, { browser, safety }: AppwalkConfig): void {
   if (browser !== undefined && browser !== 'chromium') throw new Error('Only chromium can be used in a chat.');
   if (safety?.config !== undefined) throw new Error('Write the rules into safety.allow and safety.block.');
   const origins = [new URL(url).origin, ...allowOrigins];
@@ -102,17 +105,20 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
     `Address: ${args.url}`,
     line('May change on the site', describeChanges(args), 'safety'),
     ...(args.allowOrigins.length > 0 ? [`Other addresses of the application: ${args.allowOrigins.join(', ')}`] : []),
+    line('Signs in as', describeLogin(args, DEFAULT_ACCOUNT), 'auth'),
     line('Scope', args.scope ?? 'the whole application', 'scope'),
     line('To verify', args.expectations.join('; ') || 'nothing in particular', 'expect'),
     line('Actions for each persona', String(args.maxSteps), 'maxSteps'),
     `Actions together: up to ${actions}, each of them a step of this conversation`,
     line('Screenshots', args.screenshots ? 'on' : 'off', 'screenshots'),
+    line('Changed server responses for each thing that worked', String(args.responseVariantMax ?? 0), 'responses'),
     ...(args.trace ? ['Playwright traces: on'] : []),
     ...(args.uploadsDir ? [`Files to upload: ${args.uploadsDir}`] : []),
     line('Report and tests', args.output, 'output'),
     'Personas, in this order:',
     ...runs.map((run, index) => {
       const own = [
+        ...(run.account === undefined ? [] : [`signed in as ${describeLogin(args, run.account)}`]),
         ...(run.maxSteps === undefined ? [] : [`${run.maxSteps} actions`]),
         ...(run.scope === undefined ? [] : [`scope: ${run.scope}`]),
         ...(run.expect === undefined ? [] : [`to verify: ${run.expect.join('; ') || 'nothing in particular'}`]),
@@ -123,6 +129,14 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
     }),
   ];
   return lines.join('\n');
+}
+
+/** Who a persona is on the site, without the password. */
+function describeLogin(args: CliArgs, account: string): string {
+  const login = accountsOf(args)[account] ?? {};
+  const method = resolveAuthMethod(login);
+  if (method === 'anonymous') return 'nobody';
+  return method === 'credentials' ? login.email! : `the session stored in ${login.storageState}`;
 }
 
 function describeChanges({ allowDestructive, safetyRules }: CliArgs): string {

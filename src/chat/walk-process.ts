@@ -3,7 +3,9 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { platform } from 'node:os';
 import { text as readText } from 'node:stream/consumers';
 import type { CliArgs } from '../cli/args.js';
-import { appLogger } from '../cli/logger-state.js';
+import { appLogger, setAppLogger } from '../cli/logger-state.js';
+import { redactorForArgs } from '../cli/orchestrate.js';
+import { Logger } from '../logging/logger.js';
 import { findBrowser } from './browser.js';
 import { RESULT_FILE, WALK_ADDRESS } from './files.js';
 import { Walk, type Answer } from './walk.js';
@@ -23,7 +25,9 @@ export interface WalkRequest {
 /** Keeps the browser and the walk between the commands of a chat, each of which is a program of its own. Ends with the
  * walk, and leaves its result on disk. */
 export async function runWalkProcess(args: CliArgs): Promise<void> {
-  const walk = new Walk(args, findBrowser, IDLE_MS);
+  const redactor = redactorForArgs(args);
+  setAppLogger(new Logger(args.logLevel, undefined, {}, { redactor }));
+  const walk = new Walk(args, findBrowser, redactor, IDLE_MS);
   process.once('SIGTERM', () => walk.stop('The environment ended the walk.'));
 
   const server = createServer((request, response) => {

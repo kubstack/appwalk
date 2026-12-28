@@ -5,8 +5,9 @@ import type { CliArgs } from '../cli/args.js';
 import { createExecutionDirectory } from '../cli/execution.js';
 import { finishExecution } from '../cli/finish-execution.js';
 import { appLogger } from '../cli/logger-state.js';
-import { exploreRuns, redactorForArgs } from '../cli/orchestrate.js';
+import { exploreRuns } from '../cli/orchestrate.js';
 import { logError } from '../logging/logger.js';
+import type { Redactor } from '../security/redaction.js';
 import { ChatAgent, type Question } from './chat-agent.js';
 import { describeResult } from './result-text.js';
 
@@ -33,12 +34,16 @@ export class Walk {
   constructor(
     args: CliArgs,
     findBrowser: () => Promise<LaunchOptions>,
+    redactor: Redactor,
     private readonly idleMs: number,
   ) {
-    this.result = this.run(args, findBrowser)
+    this.result = this.run(args, findBrowser, redactor)
       .catch((error: unknown): Answer => {
         appLogger.error(logError(error));
-        return { text: `The walk failed: ${error instanceof Error ? error.message : String(error)}`, failed: true };
+        return {
+          text: `The walk failed: ${redactor.text(error instanceof Error ? error.message : String(error))}`,
+          failed: true,
+        };
       })
       .then((answer) => {
         this.over = answer;
@@ -109,13 +114,13 @@ export class Walk {
     for (const listener of [...this.listeners]) listener();
   }
 
-  private async run(planned: CliArgs, findBrowser: () => Promise<LaunchOptions>): Promise<Answer> {
+  private async run(planned: CliArgs, findBrowser: () => Promise<LaunchOptions>, redactor: Redactor): Promise<Answer> {
     const launchOptions = await findBrowser();
     const execution = createExecutionDirectory(planned.output);
     const args = { ...planned, output: execution.path };
     this.directory = resolve(execution.path);
-    const driver = { nextAgent: () => this.agent.nextRun(), launchOptions };
-    const batch = await exploreRuns(args, execution.id, this.cancellation.signal, redactorForArgs(args), driver);
+    const driver = { nextAgent: () => this.agent.nextRun(), planner: this.agent.planner, launchOptions };
+    const batch = await exploreRuns(args, execution.id, this.cancellation.signal, redactor, driver);
     const { report } = finishExecution(batch, args, execution);
     return { text: describeResult(report, this.directory) };
   }

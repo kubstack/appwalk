@@ -1,11 +1,14 @@
 import { PERSONAS } from '../agent/personas.js';
-import { SETTINGS, UNAVAILABLE_PERSONAS, UNAVAILABLE_SETTINGS } from './setup.js';
+import { SETTINGS, SIGNED_IN_PERSONAS, UNAVAILABLE_SETTINGS } from './setup.js';
 
 const list = (entries: Array<[string, string]>) => entries.map(([key, text]) => `- ${key}: ${text}`).join('\n');
 
 /** What `appwalk chat` tells an assistant that has never heard of Appwalk. */
 export function guideText(): string {
-  const personas = Object.entries(PERSONAS).filter(([key]) => !(key in UNAVAILABLE_PERSONAS));
+  const personas = Object.entries(PERSONAS).map(([key, { name, summary }]): [string, string] => [
+    key,
+    `${name}. ${summary}${SIGNED_IN_PERSONAS.includes(key) ? ' Needs a login.' : ''}`,
+  ]);
   return `# Appwalk in a chat
 This is for you, the assistant. Appwalk opens a web application in a real browser, here where you run code. You explore it as one or more personas, to find bugs. You decide each step, Appwalk carries it out, and at the end it repeats what you found by itself to confirm it, and writes a report. No API key is needed.
 
@@ -33,14 +36,18 @@ Run each as \`npx -y @kubstack/appwalk chat <command>\`, in the same folder and 
 - If a command says that the walk is gone, the browser was ended together with the terminal session. Start again and keep one session open for the whole walk.
 
 # Personas
-${list(personas.map(([key, { name, summary }]) => [key, `${name}. ${summary}`]))}
-Not in a chat yet. Name them with the reason when the user asks for all personas:
-${list(Object.entries(UNAVAILABLE_PERSONAS).map(([key, reason]) => [PERSONAS[key]!.name, reason]))}
+${list(personas)}
 
 # Settings
 ${list(Object.entries(SETTINGS))}
 Not in a chat:
 ${list(Object.entries(UNAVAILABLE_SETTINGS))}
+
+# Signing in to the tested site
+Ask for a login only when the user wants to test what is behind it, or a persona needs one. Before they send it, tell them once that a password written here stays in the conversation, and recommend an account made only for testing. Then it is their decision. Safer ways:
+- Where you run on the computer of the user, they can put the password into an environment variable, and you write "\${SHOP_PASSWORD}" in its place.
+- A file with a stored Playwright session, for logins that a form cannot do (a code by phone, sign-in with Google). It is as secret as a password until it expires.
+Do not repeat the password in your answers. Appwalk leaves it out of the report. The tests of a signed-in walk have it in a file .secrets.json next to them: say so if you hand them over.
 
 # What Appwalk may change on a site
 - Only read (default): anything that would send data to the site is stopped. Personas that submit forms then see only how the page itself reacts.

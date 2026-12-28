@@ -74,7 +74,9 @@ const readSettings = () => JSON.parse(readFileSync(SETUP_FILE, 'utf8')) as Recor
 function prepare(settings: Record<string, unknown>): Answer {
   const setup = describeSetup(planWalk(settings), settings);
   mkdirSync(CHAT_HOME, { recursive: true });
-  writeFileSync(SETUP_FILE, JSON.stringify(settings));
+  // The settings may hold a login. An existing file would keep the mode it was made with.
+  rmSync(SETUP_FILE, { force: true });
+  writeFileSync(SETUP_FILE, JSON.stringify(settings), { mode: 0o600 });
   return {
     text: `Nothing has started. Show the user this whole setup in their language, say that all of it can be changed, and wait for their yes. Then use \`start\`.\n\n${setup}`,
   };

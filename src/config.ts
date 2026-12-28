@@ -88,7 +88,8 @@ function expandEnv(value: string): string {
   });
 }
 
-function expandStrings(value: unknown): unknown {
+/** Replaces the references to environment variables in every text of a config. */
+export function expandStrings(value: unknown): unknown {
   if (typeof value === 'string') return expandEnv(value);
   if (Array.isArray(value)) return value.map(expandStrings);
   if (value && typeof value === 'object') {
