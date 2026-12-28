@@ -27,6 +27,24 @@ function application() {
         `<main><h1>Share</h1><button onclick="navigator.clipboard.writeText('link').then(() => (this.textContent = 'Copied'), () => (this.textContent = 'Not copied'))">Copy</button></main>`,
       );
     }
+    if (req.url === '/labels') {
+      return res.end(
+        `<main><h1>Labels</h1><button onclick="document.querySelector('p').textContent = 'long'.repeat(900)">Add</button><p></p></main>`,
+      );
+    }
+    if (req.url === '/api/projects/9') {
+      res.statusCode = 404;
+      return res.end('{}');
+    }
+    if (req.url === '/projects/9' || req.url === '/projects/8') {
+      // Both answer a project that does not exist with a notification; only the first leaves nothing behind it.
+      const explains =
+        req.url === '/projects/8' ? `document.querySelector('main').textContent = 'No such project.';` : '';
+      return res.end(
+        `<nav>Projects</nav><main></main><div role="status">The project does not exist.</div>
+        <script>fetch('/api/projects/9').then(() => { ${explains} setTimeout(() => document.querySelector('[role=status]').remove(), 1500); });</script>`,
+      );
+    }
     loads += 1;
     const id = `note-${(0x5f3a9c1b7 + loads * 7919).toString(36)}q7x`;
     return res.end(
@@ -199,4 +217,41 @@ test('a copy button works in the run as it does for a user', async () => {
     4,
   );
   assert.equal(json.summary.replayConfirmed, 1, log);
+});
+
+test('a page the flow made wider than the screen is a confirmed problem, and the flow keeps its test', async () => {
+  const { json, tests, code, log } = await report(
+    'noah',
+    (base) => [
+      call('navigate', { url: `${base}/labels` }),
+      call('click', { locator: 'role=button[name="Add"]' }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'containsText', locator: 'p', value: 'longlong' }),
+      call('flowComplete', { title: 'Add a label', summary: 'Added a long label.', outcome: 'as_expected' }),
+    ],
+    3,
+  );
+  assert.deepEqual(
+    json.findings.map(({ status, summary }: { status: string; summary: string }) => ({ status, summary })),
+    [
+      {
+        status: 'confirmed',
+        summary: 'The page /labels is wider than the screen: its content runs past the right edge.',
+      },
+    ],
+    log,
+  );
+  assert.equal(json.summary.replayConfirmed, 1, log);
+  assert.ok(tests, log);
+  assert.equal(code, 1, log);
+});
+
+test('a page left empty by a failed request is a confirmed problem, and one that says why is not', async () => {
+  const opened = (id: number) => (base: string) => [
+    call('navigate', { url: `${base}/projects/${id}` }),
+    call('flowComplete', { summary: 'Opened a project that does not exist.', outcome: 'as_expected' }),
+  ];
+  const [empty, explained] = await Promise.all([report('iris', opened(9), 1), report('iris', opened(8), 1)]);
+  assert.equal(empty.json.findings[0]?.status, 'confirmed', empty.log);
+  assert.match(empty.json.findings[0].summary, /^The page \/projects\/9 stays empty after an error/);
+  assert.deepEqual(explained.json.findings, [], explained.log);
 });

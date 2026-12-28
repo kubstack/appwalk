@@ -14,6 +14,7 @@ const PAGE = `
     <img alt="Company logo" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="10" height="10">
     <button title="Close dialog" aria-label="close">x</button>
     <button title="Open the &quot;quoted&quot; menu" aria-label="menu">y</button>
+    <p>This list is empty. <button>Create a label</button></p>
   </main>`;
 
 const LOCATORS = [
@@ -29,6 +30,7 @@ const LOCATORS = [
   'title=/quoted/',
   'role=button[name="close"]',
   'text="Order note"',
+  'text="This list is empty."',
   '#note',
   'frame=iframe#missing >> label="x"',
 ];
@@ -48,7 +50,7 @@ test('a label, placeholder, alt or title locator finds the same elements in the 
       const atRuntime = await resolveLocator(page, locator).count();
       const generated = await evaluateGenerated(page, locator);
       assert.equal(generated, atRuntime, `${locator} → ${toLocatorExpression(locator)}`);
-      if (!locator.startsWith('text=')) assert.ok(atRuntime >= 1, `${locator} should find something on the page`);
+      assert.ok(atRuntime >= 1, `${locator} should find something on the page`);
     }
   } finally {
     await browser.close();

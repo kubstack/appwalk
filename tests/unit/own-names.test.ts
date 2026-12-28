@@ -72,7 +72,7 @@ test('a link found by the address of the explored record is found by its name in
   const steps = [
     fill('Water plants'),
     add(page),
-    step('click', { locator: 'a[href="/tasks/7"]' }),
+    step('click', { locator: 'a[href="/tasks/7"] >> nth=0' }),
     step('click', { locator: 'a[href="/tasks/1"]' }),
   ];
   assert.deepEqual(replayed(steps, ['Water plants']).slice(2), [

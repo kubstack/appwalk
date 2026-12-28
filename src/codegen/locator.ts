@@ -1,7 +1,6 @@
 import { parseTextFilter, parseTextLocator } from '../locator-syntax.js';
 
 const ROLE_PATTERN = /^role=([a-z]+)\[name="([^"]*)"\](?:\s*>>\s*nth=(\d+))?$/i;
-const TEXT_EXACT_PATTERN = /^text="([^"]*)"$/;
 const TEXT_REGEX_PATTERN = /^text=\/(.+)\/([a-z]*)$/;
 
 export function escapeJsString(value: string): string {
@@ -66,11 +65,6 @@ function toLocatorExpressionFromRoot(locator: string, root: string): string {
     return `${root}.${textLocator.method}(new RegExp(${serializeJsValue(text.pattern)}, ${serializeJsValue(text.flags)}))`;
   }
 
-  const textExactMatch = locator.match(TEXT_EXACT_PATTERN);
-  if (textExactMatch) {
-    return `${root}.getByText('${escapeJsString(textExactMatch[1]!)}', { exact: true })`;
-  }
-
   const textRegexMatch = locator.match(TEXT_REGEX_PATTERN);
   if (textRegexMatch) {
     const pattern = textRegexMatch[1]!;
@@ -79,6 +73,8 @@ function toLocatorExpressionFromRoot(locator: string, root: string): string {
     return `${root}.getByText(new RegExp(${serializeJsValue(pattern)}, ${serializeJsValue(flags)}))`;
   }
 
+  // A quoted `text=` stays as it is too: it also finds an element that holds other elements beside that text, which
+  // `getByText` with `exact` does not.
   // Not a shape we constrain the agent to (e.g. a raw [data-test="..."] fallback) — pass through as-is.
   return `${root}.locator('${escapeJsString(locator)}')`;
 }

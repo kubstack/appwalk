@@ -15,6 +15,7 @@ function fakePage(evaluateResults: Array<(() => unknown) | Error>): { page: Page
   let call = 0;
   const page = {
     locator: () => ({ ariaSnapshot: async () => '- generic' }),
+    evaluate: async () => [],
     evaluateHandle: async () => {
       const result = evaluateResults[call++]!;
       if (result instanceof Error) throw result;
@@ -38,7 +39,6 @@ const EMPTY_DOM_OBSERVATION = () => ({
   interactiveOmitted: 0,
   frames: [],
   framesOmitted: 0,
-  hasHorizontalOverflow: false,
 });
 
 test('captureSnapshot retries once after "Execution context was destroyed", the transient error any navigating action can trigger', async () => {

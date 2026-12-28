@@ -5,11 +5,15 @@ import type { VerificationMode } from '../agent/verification.js';
 import { FinalPageMarks, verifyFlow } from '../agent/verification.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { captureSnapshot } from '../browser/snapshot.js';
+import { lastingEmptyFault } from '../browser/page-faults.js';
+import { isApplicationError } from '../evidence/application-error.js';
 import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
 import type { ToolCall } from '../providers/provider.js';
 import type { ResponseExpectation, ResponseFixtureSelector } from '../response/variants.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
 import type { Logger } from '../logging/logger.js';
+import { flowOrigins, isFlowRequest } from '../agent/state-change.js';
+import { pageFaultSightings, type PageFaultSighting } from './page-fault-sightings.js';
 
 export interface ReplayResult {
   reproduced: boolean;
@@ -23,6 +27,8 @@ export interface ReplayResult {
   /** Number of requests intentionally blocked by Appwalk safety during this replay. */
   safetyBlocked: number;
   finalSnapshot: string;
+  /** What is wrong with the pages this replay went through, whatever the flow was about. */
+  pageFaults: PageFaultSighting[];
   /** The first successful observation of a derived scenario expectation, if one was supplied. */
   variantExpectationResult?: import('../agent/tools.js').ToolCallResult;
   variantExpectationStep?: number;
@@ -128,6 +134,12 @@ export async function replay(
   let finalUrl = flowStartUrl;
   const safetyCountBefore = getSafetyBlockCount?.() ?? 0;
 
+  const pageFaults = (emptyFault?: PageFaultSighting): PageFaultSighting[] => [
+    ...pageFaultSightings({ url: flowStartUrl, snapshot: flowStartSnapshot }, steps).filter(
+      ({ fault }) => fault === 'wide',
+    ),
+    ...(emptyFault ? [emptyFault] : []),
+  ];
   const sourceMatched = () => variantSource?.isMatched() ?? true;
   // Evaluated directly, not through the `verifyExpectation` tool: that goes through the tool dispatcher, which
   // discards any handler a recorded step armed for the next one (a dialog answer, a simulated failure) and so
@@ -197,6 +209,7 @@ export async function replay(
         steps,
         expectationsReproduced: false,
         finalSnapshot: steps[steps.length - 1]?.snapshot ?? flowStartSnapshot,
+        pageFaults: pageFaults(),
         failedAt: { step: index + 1, action: action.name, error: (err as Error).message },
         safetyBlocked: Math.max(0, (getSafetyBlockCount?.() ?? safetyCountBefore) - safetyCountBefore),
         finalPage: page,
@@ -258,6 +271,12 @@ export async function replay(
       occurrence: variantSource.selector.occurrence,
     });
   }
+  // Only the page the flow ended on is looked at for this long: waiting between steps would change how they run. A page
+  // of a scenario is left out, because Appwalk changed what the server answered.
+  const emptyFault =
+    recorder && !variantSource && safetyBlocked === 0
+      ? await emptyFinalPage(page, flowStartUrl, () => finalPage.of(recorder.network, recorder.runtimeErrors))
+      : undefined;
   logger?.debug('replay.completed', 'Replay verification completed', {
     reproduced,
     verificationPassed,
@@ -275,12 +294,34 @@ export async function replay(
     steps,
     expectationsReproduced,
     finalSnapshot,
+    pageFaults: pageFaults(emptyFault),
     finalPage: page,
     safetyBlocked,
     variantExpectationResult,
     variantExpectationStep,
     variantSourceMatched,
   };
+}
+
+/**
+ * The fault of a final page that shows nothing and keeps showing nothing. An empty main area next to a menu can be
+ * meant (nothing is selected yet), so it counts only when the application failed on the way to this page.
+ */
+async function emptyFinalPage(
+  page: Page,
+  flowStartUrl: string,
+  finalPageRecords: () => ReturnType<FinalPageMarks['of']>,
+): Promise<PageFaultSighting | undefined> {
+  const url = page.url();
+  const origins = flowOrigins(flowStartUrl, flowStartUrl);
+  if (!isFlowRequest(url, origins)) return undefined;
+  const fault = await lastingEmptyFault(page);
+  if (!fault) return undefined;
+  const { network, runtimeErrors } = finalPageRecords();
+  const failed =
+    network.some((entry) => !entry.simulated && (entry.status ?? 0) >= 400 && isFlowRequest(entry.url, origins)) ||
+    runtimeErrors.some((error) => error.kind === 'page_error' && isApplicationError(error));
+  return fault === 'blank' || failed ? { fault, url } : undefined;
 }
 
 /** Detects a response variant that changed an observable intermediate page, even if the flow ends on the same screen. */

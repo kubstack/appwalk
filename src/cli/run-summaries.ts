@@ -247,7 +247,8 @@ export function suspectedFindings(
 
 /**
  * The discovered flows worth replaying: verified ones, plus unverified ones for a challenge persona that
- * performed its defining action, since a condition the application did not meet can itself be a finding.
+ * performed its defining action, since a condition the application did not meet can itself be a finding, and any flow
+ * that came across a faulty page.
  * A flow in which no action succeeded is never replayed, and neither is an unverified one that lacks the
  * persona's defining action: there is nothing to reproduce, and replay (which applies no gate of its own)
  * could only "confirm" it on the strength of nothing having been tested.
@@ -256,13 +257,14 @@ export function selectFlowsForReplay(
   flows: FlowResult[],
   persona: Persona | undefined,
   entriesOfFlow: (flowIndex: number) => ReadonlyArray<{ toolCall?: { name: string }; error?: string }>,
+  hasPageFault: (flowIndex: number) => boolean = () => false,
 ): Array<{ flow: FlowResult; index: number }> {
   return flows
     .map((flow, index) => ({ flow, index }))
     .filter(({ flow, index }) => {
       const entries = entriesOfFlow(index);
       if (!performedAnyAction(entries)) return false;
-      if (flow.verified) return true;
+      if (flow.verified || hasPageFault(index)) return true;
       return persona?.intent === 'challenge' && performedCoreAction(persona.coreActionTypes, entries);
     });
 }

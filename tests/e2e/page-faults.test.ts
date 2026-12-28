@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { chromium } from 'playwright';
+import { detectPageFaults, lastingEmptyFault, type PageFault } from '../../src/browser/page-faults.js';
+
+// A fault counts as a confirmed bug, so a page that is fine must never have one.
+const PAGES: Array<{ what: string; html: string; faults: PageFault[] }> = [
+  { what: 'an ordinary page', html: '<nav>Menu</nav><main><h1>Labels</h1></main>', faults: [] },
+  { what: 'a page wider than the screen', html: '<p style="width: 3000px">Wide</p>', faults: ['wide'] },
+  {
+    what: 'a long name cut off by a page that cannot scroll',
+    html: `<style>html { overflow-x: hidden }</style><p>${'long'.repeat(900)}</p>`,
+    faults: ['wide'],
+  },
+  {
+    what: 'a decoration and a closed menu beyond the edge of a page that cannot scroll',
+    html: `<style>body { overflow-x: hidden }</style><h1>Shop</h1><div style="width: 3000px; height: 9px"></div>
+      <nav style="position: absolute; left: 100%; width: 300px">Menu</nav>`,
+    faults: [],
+  },
+  {
+    what: 'a carousel on a page that cannot scroll',
+    html: `<style>body { overflow-x: hidden }</style><h1>Shop</h1><div style="width: 3000px; height: 9px"></div>
+      <div style="overflow: hidden"><p style="width: 3000px">${'long'.repeat(900)}</p></div>`,
+    faults: [],
+  },
+  {
+    what: 'a wide table that scrolls in its own box',
+    html: '<div style="overflow-x: auto"><p style="width: 3000px">Wide</p></div>',
+    faults: [],
+  },
+  { what: 'nothing at all', html: '<div id="app"></div>', faults: ['blank'] },
+  {
+    what: 'a menu and a floating help button around nothing',
+    html: `<nav>Menu</nav><main><button style="position: fixed; right: 0; bottom: 0">?</button></main>`,
+    faults: ['no-content'],
+  },
+  { what: 'a page without landmarks', html: '<div>Menu</div><div></div>', faults: [] },
+  { what: 'an application in a fixed box', html: '<div style="position: fixed; inset: 0">Shop</div>', faults: [] },
+  { what: 'only a picture', html: '<main><canvas width="50" height="50"></canvas></main>', faults: [] },
+  { what: 'only a form', html: '<nav>Menu</nav><main><input></main>', faults: [] },
+  {
+    what: 'a spinner',
+    html: `<style>@keyframes turn { to { rotate: 360deg } } i { display: block; width: 20px; height: 20px; animation: turn 1s infinite }</style><main><i></i></main>`,
+    faults: [],
+  },
+  {
+    what: 'content in a shadow root',
+    html: `<main><my-app></my-app></main><script>document.querySelector('my-app').attachShadow({ mode: 'open' }).innerHTML = '<p>Shop</p>'</script>`,
+    faults: [],
+  },
+  {
+    what: 'text only a screen reader gets',
+    html: `<nav>Menu</nav><main><p style="position: absolute; width: 1px; height: 1px; overflow: hidden">Page loaded</p></main>`,
+    faults: ['no-content'],
+  },
+];
+
+test('a page has a fault only when a user would see it', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    for (const { what, html, faults } of PAGES) {
+      await page.setContent(html);
+      assert.deepEqual(await detectPageFaults(page), faults, what);
+    }
+    await page.goto(`data:text/plain,${'long'.repeat(900)}`);
+    assert.deepEqual(await detectPageFaults(page), [], 'a text file is not a page');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('an empty page is a fault once content does not come and no message stays', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const later = (script: string) => `<script>setTimeout(() => { ${script} }, 800)</script>`;
+    await page.setContent(
+      `<nav>Menu</nav><main></main>${later(`document.querySelector('main').textContent = 'Shop'`)}`,
+    );
+    assert.equal(await lastingEmptyFault(page), undefined, 'content that comes late');
+    await page.setContent(
+      `<nav>Menu</nav><main></main><p role="alert">Not found</p>${later(`document.querySelector('p').remove()`)}`,
+    );
+    assert.equal(await lastingEmptyFault(page), 'no-content', 'a notification that closes itself');
+  } finally {
+    await browser.close();
+  }
+});

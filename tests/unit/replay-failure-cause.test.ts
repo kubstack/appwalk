@@ -13,6 +13,7 @@ function result(overrides: Partial<ReplayResult> = {}): ReplayResult {
     expectationsReproduced: true,
     safetyBlocked: 0,
     finalSnapshot: '- main\n  - heading "Products"',
+    pageFaults: [],
     finalPage: undefined as never,
     failedAt: { step: 3, action: 'click', error: 'locator not found' },
     ...overrides,

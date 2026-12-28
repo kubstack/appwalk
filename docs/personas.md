@@ -76,11 +76,11 @@ Challenge personas that feed the application data it shouldn't accept, or should
 
 Challenge personas that test who can reach what, not whether they can log in.
 
-| Persona | Intent    | Focus                                                                                                                                                                                                           |
-| ------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `owen`  | challenge | **The Outsider.** Never logs in and tries to reach protected pages or API endpoints directly by URL, checking that anonymous access is actually blocked, not just hidden from navigation.                       |
-| `iris`  | challenge | **The ID Swapper.** As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR) or an admin-looking URL it was never linked to (vertical/privilege escalation).                            |
-| `gail`  | challenge | **The Gatecrasher.** As an ordinary logged-in user, tries to reach a plan-gated, trial-expired, or quota-limited feature directly, checking whether the limit is enforced server-side or only hidden in the UI. |
+| Persona | Intent    | Focus                                                                                                                                                                                                                             |
+| ------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owen`  | challenge | **The Outsider.** Never logs in and tries to reach protected pages or API endpoints directly by URL, checking that anonymous access is actually blocked, not just hidden from navigation.                                         |
+| `iris`  | challenge | **The ID Swapper.** As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR) an admin-looking URL it was never linked to (vertical/privilege escalation), or the address of a record that does not exist. |
+| `gail`  | challenge | **The Gatecrasher.** As an ordinary logged-in user, tries to reach a plan-gated, trial-expired, or quota-limited feature directly, checking whether the limit is enforced server-side or only hidden in the UI.                   |
 
 ### Concurrency and timing
 

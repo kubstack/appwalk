@@ -8,6 +8,7 @@ import { assertValidWebUrl } from '../url.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { clearUnusedDialogHandler } from './dialog.js';
 import { clearUnusedRouteHandlers } from './network-simulation.js';
+import { waitForContent } from './page-faults.js';
 import { trackInFlight } from './in-flight.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
 
@@ -169,6 +170,7 @@ export async function navigate(page: Page, url: string): Promise<StepResult> {
       { cause: err },
     );
   }
+  await waitForContent(page);
   return toStepResult(page);
 }
 

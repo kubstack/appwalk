@@ -223,7 +223,7 @@ export function withFreshNames<Step extends NamedStep>(steps: readonly Step[], n
 
 /** `a[href="/tasks/7"]` as the link the last page that had it called by one of the flow's own names. */
 function linkByName(locator: string, snapshots: readonly string[]): string {
-  const href = /^a\[href="([^"]+)"\]$/.exec(locator)?.[1];
+  const href = /^a\[href="([^"]+)"\](?: >> nth=0)?$/.exec(locator)?.[1];
   if (!href) return locator;
   for (const snapshot of [...snapshots].reverse()) {
     const links = linksOf(snapshot);

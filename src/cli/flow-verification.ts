@@ -11,6 +11,12 @@ import type { ReportFlow, ReportResponseVariantAudit } from '../report/contract.
 import { extractResponseFixtures } from '../response/variants.js';
 import { renameForReplay, type RenamedReplay } from '../verify/own-names.js';
 import { expectedObservations, extractActions, type ReplayableStep, type ReplayResult } from '../verify/replay.js';
+import {
+  describePageFault,
+  pageFaultSightings,
+  samePage,
+  type PageFaultSighting,
+} from '../verify/page-fault-sightings.js';
 import type { RunRecord } from './application-exploration.js';
 import { closeBrowserWithTimeout, closeTrackedContexts, type FlowBaselineState } from './browser-lifecycle.js';
 import { endsSession, executeReplay } from './replay-execution.js';
@@ -73,6 +79,8 @@ export class FlowVerification {
   };
   /** Why replay did not confirm the problem the agent reported, by flow. */
   private readonly unconfirmedReasons: Record<number, string> = {};
+  /** The faulty pages that already have a finding. */
+  private readonly reportedFaults: PageFaultSighting[] = [];
   private readonly contexts = new Set<BrowserContext>();
   private browser: Browser | undefined;
 
@@ -87,7 +95,12 @@ export class FlowVerification {
   async run(discovery: LoopResult): Promise<VerificationResults> {
     const { logger, persona, args } = this.session;
     const found = discovery.flows.length;
-    const selected = selectFlowsForReplay(discovery.flows, persona, (index) => this.record.ofFlow(index).steps);
+    const selected = selectFlowsForReplay(
+      discovery.flows,
+      persona,
+      (index) => this.record.ofFlow(index).steps,
+      (index) => this.exploredFaults(discovery.flows[index]!, index).length > 0,
+    );
     if (discovery.stopReason === 'cancelled') {
       this.results.cancelled = true;
       logger.warn(`Cancelled: ${found} discovered flow(s) were not verified by replay, so none become tests`);
@@ -143,16 +156,19 @@ export class FlowVerification {
     const replay: FlowReplay = { flow, index, logger, entries, steps, renamed };
 
     const { result, recorder } = await this.replay(replay);
-    // Only an unverified challenge flow that performed its defining action reaches this point
-    // (see selectFlowsForReplay), so being unverified here is itself the candidate finding.
+    // An unverified challenge flow is replayed for the problem it may show: the application did not meet its condition.
     const findingCandidate = this.session.persona?.intent === 'challenge' && !flow.verified;
-    if (findingCandidate && this.confirmsFinding(replay, result, recorder)) return;
+    const problemConfirmed = findingCandidate && this.confirmsFinding(replay, result, recorder);
+    const faults = this.repeatedFaults(flow, index, result);
+    if (problemConfirmed || faults.length > 0) this.addConfirmedFinding(replay, faults, problemConfirmed);
+    if (problemConfirmed) return;
     if (!result.reproduced) {
+      if (faults.length > 0) return;
       this.results.replayFailures[index] = replayFailureOf(result, recorder.runtimeErrors);
       logger.warn(`Flow ${index + 1} not confirmed: ${unconfirmedFlowReason(result)}`);
       return;
     }
-    if (findingCandidate) {
+    if (!flow.verified) {
       // Only the replay verified this flow, not its discovery, so it is no regression coverage either.
       logger.warn(`Flow ${index + 1} not confirmed: it verified in the replay but not when it was discovered`);
       return;
@@ -209,7 +225,7 @@ export class FlowVerification {
 
   /** Whether the replay shows the problem the agent reported. If not, the reason is kept for the report. */
   private confirmsFinding(
-    { flow, index, logger, renamed }: FlowReplay,
+    { flow, index, renamed }: FlowReplay,
     result: ReplayResult,
     recorder: EvidenceRecorder,
   ): boolean {
@@ -225,9 +241,36 @@ export class FlowVerification {
       this.unconfirmedReasons[index] = unconfirmed;
       return false;
     }
-    this.results.findings.push({ flowIndex: index, status: 'confirmed', summary: flow.problem });
-    logger.warn(`Flow ${index + 1}: finding confirmed`);
     return true;
+  }
+
+  /** The faulty pages the persona came across in a flow that have no finding yet. */
+  private exploredFaults(flow: FlowResult, index: number): PageFaultSighting[] {
+    const pages = this.record.ofFlow(index).entries.flatMap(({ result }) => (result ? [result] : []));
+    return pageFaultSightings({ url: flow.startUrl, snapshot: flow.startSnapshot }, pages).filter(
+      (sighting) => !this.reportedFaults.some((reported) => samePage(reported, sighting)),
+    );
+  }
+
+  /** The ones among them that the replay came across too. */
+  private repeatedFaults(flow: FlowResult, index: number, result: ReplayResult): PageFaultSighting[] {
+    return this.exploredFaults(flow, index).flatMap(({ url, ...explored }) => {
+      const repeated = result.pageFaults.find((sighting) => samePage({ url, ...explored }, sighting));
+      return repeated ? [{ fault: repeated.fault, url }] : [];
+    });
+  }
+
+  /** One finding per flow: what is wrong with its pages, then what the persona reported, marked when only it says so. */
+  private addConfirmedFinding(
+    { flow, index, logger }: FlowReplay,
+    faults: readonly PageFaultSighting[],
+    problemConfirmed: boolean,
+  ): void {
+    this.reportedFaults.push(...faults);
+    const reported = flow.problem && (problemConfirmed ? flow.problem : `The persona reported: ${flow.problem}`);
+    const summary = [...faults.map(describePageFault), ...(reported ? [reported] : [])].join(' ');
+    this.results.findings.push({ flowIndex: index, status: 'confirmed', summary });
+    logger.warn(`Flow ${index + 1}: finding confirmed`);
   }
 
   private confirmedFlow({ flow, index, entries, renamed }: FlowReplay): ConfirmedFlow {
@@ -245,7 +288,8 @@ export class FlowVerification {
         redactor,
       ),
       origin: 'discovered',
-      reportsProblem: flow.problem !== undefined,
+      reportsProblem:
+        flow.problem !== undefined || this.results.findings.some((finding) => finding.flowIndex === index),
       sourceFlowIndex: index,
       fixtureBaseId: fixtureBaseId(runId, index),
       devicePreset: persona?.devicePreset,

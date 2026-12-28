@@ -2,6 +2,7 @@ import type { JSHandle, Page } from 'playwright';
 import type { StepResult } from '../types.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 import { looksGeneratedId } from './generated-id.js';
+import { detectPageFaults, formatPageFaults, type PageFault } from './page-faults.js';
 
 interface InteractiveElementObservation {
   tag: string;
@@ -41,10 +42,8 @@ interface PageObservation {
    * a control that is not there. */
   interactiveOmitted: number;
   framesOmitted: number;
-  /** document.documentElement.scrollWidth exceeding its clientWidth — the page has real horizontal
-   * scroll, which is almost always unintentional on the open web. A cheap, deterministic signal for
-   * personas like Mia/Max that ask about this explicitly, whether or not screenshots are enabled. */
-  hasHorizontalOverflow: boolean;
+  /** Objective signals for the agent and for replay, whether or not screenshots are enabled. */
+  faults: PageFault[];
 }
 
 export async function captureSnapshot(page: Page, redactor: Redactor = defaultRedactor): Promise<string> {
@@ -91,8 +90,9 @@ async function capturePageObservation(page: Page): Promise<PageObservation> {
 }
 
 async function capturePageObservationOnce(page: Page): Promise<PageObservation> {
-  const [accessibilityTree, domHandle] = await Promise.all([
+  const [accessibilityTree, faults, domHandle] = await Promise.all([
     page.locator('body').ariaSnapshot(),
+    detectPageFaults(page),
     page.evaluateHandle(() => {
       const selector = [
         'a',
@@ -172,13 +172,22 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
           testId ? { locator: `[data-testid=${JSON.stringify(testId)}]` } : undefined,
           id ? { locator: `[id=${JSON.stringify(id)}]`, id } : undefined,
           nameAttribute ? { locator: `${tag}[name=${JSON.stringify(nameAttribute)}]` } : undefined,
-          rawHref && tag === 'a' && !/[?#]/.test(rawHref) && rawHref.length <= 200
-            ? { locator: `a[href=${JSON.stringify(rawHref)}]` }
-            : undefined,
         ].filter((candidate) => candidate !== undefined && matchesOnlyOneElement(candidate.locator)) as Array<{
           locator: string;
           id?: string;
         }>;
+        const linkLocator = `a[href=${JSON.stringify(rawHref)}]`;
+        if (
+          rawHref &&
+          tag === 'a' &&
+          !/[?#]/.test(rawHref) &&
+          rawHref.length <= 200 &&
+          matchesOnlyOneElement(linkLocator)
+        ) {
+          // The page may show a second link to this address in another state, such as the "Create a label" of an empty
+          // list. Either leads there, so the step takes the first instead of failing.
+          attributeLocators.push({ locator: `${linkLocator} >> nth=0` });
+        }
         // The other ways to name the control, in order of preference: used when no attribute will do, and Playwright
         // decides below which of them finds this control alone.
         const locatorCandidates = [
@@ -251,16 +260,12 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
                 : undefined,
         };
       });
-      const PAGE_OVERFLOW_TOLERANCE_PX = 2;
-      const hasHorizontalOverflow =
-        document.documentElement.scrollWidth > document.documentElement.clientWidth + PAGE_OVERFLOW_TOLERANCE_PX;
       return {
         observation: {
           interactiveElements: interactiveElements.slice(0, 80),
           interactiveOmitted: Math.max(0, interactiveElements.length - 80),
           frames,
           framesOmitted: Math.max(0, allFrames.length - 20),
-          hasHorizontalOverflow,
         },
         nodes: interactiveNodes.slice(0, 80),
       };
@@ -345,7 +350,7 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         delete element.locatorCandidates;
       }),
     );
-    return { accessibilityTree: truncateAccessibilityTree(accessibilityTree), ...domObservation };
+    return { accessibilityTree: truncateAccessibilityTree(accessibilityTree), faults, ...domObservation };
   } finally {
     // A navigation that destroyed the page's context has released the handle already.
     await domHandle.dispose().catch(() => undefined);
@@ -414,10 +419,7 @@ function formatPageObservation(observation: PageObservation): string {
   const framesNote = observation.framesOmitted
     ? `\n... ${observation.framesOmitted} more frames are on the page and not listed`
     : '';
-  const layoutNote = observation.hasHorizontalOverflow
-    ? 'Layout: the page is wider than its own viewport (unexpected horizontal scroll).\n\n'
-    : '';
-  return `${layoutNote}Accessibility tree:\n${observation.accessibilityTree}\n\nInteractive elements:\n${interactive}${interactiveNote}\n\nFrames:\n${frames}${framesNote}`;
+  return `${formatPageFaults(observation.faults)}Accessibility tree:\n${observation.accessibilityTree}\n\nInteractive elements:\n${interactive}${interactiveNote}\n\nFrames:\n${frames}${framesNote}`;
 }
 
 export async function captureScreenshot(page: Page, options: { maskInputs?: boolean } = {}): Promise<string> {

@@ -172,3 +172,19 @@ test('a text or role locator several controls share is narrowed until it finds i
     await browser.close();
   }
 });
+
+// An empty list often repeats the link of its toolbar ("New label" and "Create a label"), which a filled one does not.
+test('the locator of a link still finds one element when another link to the same address appears', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<main><a href="/labels/new">New label</a></main>');
+    const locator = /\| locator: (.+?)(?: \||$)/m.exec(await captureSnapshot(page))?.[1];
+    await page.setContent(
+      '<main><a href="/labels/new">New label</a><p>No labels. <a href="/labels/new">Create a label</a></p></main>',
+    );
+    assert.equal(await page.locator(locator!).count(), 1, locator);
+  } finally {
+    await browser.close();
+  }
+});

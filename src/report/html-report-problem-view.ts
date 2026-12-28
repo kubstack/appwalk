@@ -61,7 +61,11 @@ export function renderProblemsView(view: ReportView): string {
     return `<h2>${heading} (${flows.length})</h2><p class="lead">${note}</p>${flows.map(renderProblemRow).join('')}`;
   };
   const groups = [
-    group('bad', 'Confirmed problems', 'A persona reported a problem and replay reproduced the evidence for it.'),
+    group(
+      'bad',
+      'Confirmed problems',
+      'Replay ran the same steps in a clean session and came across the problem again.',
+    ),
     group(
       'check',
       'To check by hand',
