@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
 import type { FlowResult, LoopResult } from '../agent/loop.js';
+import { BROKEN_VALUE_TEXT } from '../browser/page-faults.js';
 import { flowOrigins } from '../agent/state-change.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import type { EvidenceRecorder } from '../evidence/recorder.js';
@@ -268,7 +269,16 @@ export class FlowVerification {
   private exploredFaults(flow: FlowResult, index: number): PageFaultSighting[] {
     const pages = this.record.ofFlow(index).entries.flatMap(({ result }) => (result ? [result] : []));
     return pageFaultSightings({ url: flow.startUrl, snapshot: flow.startSnapshot }, pages).filter(
-      (sighting) => !this.reportedFaults.some((reported) => samePage(reported, sighting)),
+      (sighting) =>
+        !this.reportedFaults.some((reported) => samePage(reported, sighting)) &&
+        !(sighting.fault === 'broken-value' && this.typedBrokenValue()),
+    );
+  }
+
+  /** Whether the persona itself typed such a text, which the application then only shows back. */
+  private typedBrokenValue(): boolean {
+    return this.record.entries.some(
+      ({ toolCall }) => toolCall?.name === 'fill' && BROKEN_VALUE_TEXT.test(String(toolCall.input.value)),
     );
   }
 

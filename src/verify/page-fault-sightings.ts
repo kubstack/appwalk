@@ -12,7 +12,8 @@ type SeenPage = Pick<StepResult, 'url' | 'snapshot'>;
 /** One page of the application, whichever record it shows: `/tasks/7` and `/tasks/8` have one layout to repair. */
 function pageKey({ fault, url }: PageFaultSighting): string {
   const page = URL.canParse(url) ? new URL(url).origin + new URL(url).pathname : url;
-  return `${fault === 'wide' ? 'wide' : 'empty'} ${page.replace(/\d+/g, '#')}`;
+  const kind = fault === 'blank' || fault === 'no-content' ? 'empty' : fault;
+  return `${kind} ${page.replace(/\d+/g, '#')}`;
 }
 
 export function samePage(left: PageFaultSighting, right: PageFaultSighting): boolean {
@@ -45,6 +46,8 @@ export function describePageFault({ fault, url }: PageFaultSighting): string {
   switch (fault) {
     case 'wide':
       return `The page ${page} is wider than the screen: its content runs past the right edge.`;
+    case 'broken-value':
+      return `The page ${page} shows NaN, [object Object] or Invalid Date where a value belongs.`;
     case 'blank':
       return `The page ${page} stays blank, without a message that says why.`;
     case 'no-content':

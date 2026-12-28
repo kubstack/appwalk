@@ -133,10 +133,11 @@ Supporting facts shown on a flow are:
 
 ## Faulty pages
 
-Two things are wrong with a page whatever the application is for, so Appwalk confirms them by itself, also when the persona did not mention them. Both have to be there while exploring and again in the replay:
+Three things are wrong with a page whatever the application is for, so Appwalk confirms them by itself, also when the persona did not mention them. Both have to be there while exploring and again in the replay:
 
 - **A page wider than the screen**: it scrolls sideways as a whole, or cannot and cuts a text off at the edge. A table that scrolls in its own box, or a menu waiting beyond the edge, does not count.
 - **An empty page**: one that shows nothing at all, or one with a menu but nothing in its main area after a failed request or a script error. Replay checks the page the flow ended on, and waits for late content and for notifications that close themselves. A page that keeps a message on the screen is not empty.
+- **A broken value**: `NaN` where a number belongs (`$NaN`, `NaN %`), `[object Object]`, or `Invalid Date`. It has to stay for a second. Code samples, texts about programming, a form that calls a date invalid, and a text the persona typed itself do not count.
 
 Each page is reported once per run, whichever record it shows (`/tasks/7` and `/tasks/8` are one page). When the page a flow starts on is already too wide, the pages after it are not reported for the same reason. A flow with such a finding still gets its test when replay confirms the flow; the test does not check the faulty page.
 

@@ -32,6 +32,11 @@ function application() {
         `<main><h1>Labels</h1><button onclick="document.querySelector('p').textContent = 'long'.repeat(900)">Add</button><p></p></main>`,
       );
     }
+    if (req.url === '/benefit') {
+      return res.end(
+        `<main><h1>Benefit</h1><input aria-label="Income"><button onclick="document.querySelector('p').textContent = '$' + parseFloat(document.querySelector('input').value)">Calculate</button><p></p></main>`,
+      );
+    }
     if (req.url === '/api/projects/9') {
       res.statusCode = 404;
       return res.end('{}');
@@ -254,4 +259,38 @@ test('a page left empty by a failed request is a confirmed problem, and one that
   assert.equal(empty.json.findings[0]?.status, 'confirmed', empty.log);
   assert.match(empty.json.findings[0].summary, /^The page \/projects\/9 stays empty after an error/);
   assert.deepEqual(explained.json.findings, [], explained.log);
+});
+
+test('a value the page failed to make is a confirmed problem, and one the persona typed is not', async () => {
+  const [failed, typed] = await Promise.all([
+    report(
+      'freddie',
+      (base) => [
+        call('navigate', { url: `${base}/benefit` }),
+        call('click', { locator: 'role=button[name="Calculate"]' }),
+        call('flowComplete', { summary: 'Left the income empty.', outcome: 'as_expected' }),
+      ],
+      2,
+    ),
+    report(
+      'freddie',
+      () => [
+        call('fill', { locator: 'role=textbox', value: '[object Object]' }),
+        call('click', { locator: 'role=button[name="Add"]' }),
+        call('flowComplete', { summary: 'Added a note about an object.', outcome: 'as_expected' }),
+      ],
+      2,
+    ),
+  ]);
+  assert.deepEqual(
+    failed.json.findings.map(({ status, summary }: { status: string; summary: string }) => ({ status, summary })),
+    [
+      {
+        status: 'confirmed',
+        summary: 'The page /benefit shows NaN, [object Object] or Invalid Date where a value belongs.',
+      },
+    ],
+    failed.log,
+  );
+  assert.deepEqual(typed.json.findings, [], typed.log);
 });

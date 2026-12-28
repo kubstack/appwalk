@@ -2,15 +2,17 @@ import type { Page } from 'playwright';
 
 /**
  * What is wrong with a page whatever the application is for: it is wider than the screen (`wide`), it shows nothing at all
- * (`blank`), or its header and menus are there but nothing where its content belongs (`no-content`).
+ * (`blank`), its header and menus are there but nothing where its content belongs (`no-content`), or it shows what is
+ * left when its code fails to make a value, such as "$NaN" (`broken-value`).
  */
-export type PageFault = 'wide' | 'blank' | 'no-content';
+export type PageFault = 'wide' | 'blank' | 'no-content' | 'broken-value';
 
 /** The line that opens the observation of a page with a fault. The agent reads it, and so does `pageFaultsOf`. */
 const FAULT_NOTES: Record<PageFault, string> = {
   wide: 'Layout: the page is wider than its own viewport (its content runs past the right edge).',
   blank: 'Content: the page shows nothing at all.',
   'no-content': 'Content: the main area of the page shows nothing.',
+  'broken-value': 'Value: the page shows NaN, [object Object] or Invalid Date where a value belongs.',
 };
 
 const PAGE_FAULTS = Object.keys(FAULT_NOTES) as PageFault[];
@@ -25,15 +27,29 @@ export function pageFaultsOf(snapshot: string): PageFault[] {
   return PAGE_FAULTS.filter((fault) => head.includes(FAULT_NOTES[fault]));
 }
 
+const BROKEN_VALUE_SETTLE_MS = 1000;
+
+/** Whether a text has the form of a value that failed. Someone who typed it is not shown a fault of the page. */
+export const BROKEN_VALUE_TEXT = /\bNaN\b|\[object Object\]|Invalid Date/;
+
 export async function detectPageFaults(page: Page): Promise<PageFault[]> {
+  const faults = await readPageFaults(page);
+  if (!faults.includes('broken-value')) return faults;
+  // A page may show such a value for a moment, until the data it is counted from has come.
+  await page.waitForTimeout(BROKEN_VALUE_SETTLE_MS);
+  return readPageFaults(page);
+}
+
+function readPageFaults(page: Page): Promise<PageFault[]> {
   return page.evaluate(() => {
     // An image, a text file or a JSON answer opened by its address is not a page anyone laid out.
     if (document.contentType !== 'text/html') return [];
-    const faults: Array<'wide' | 'blank' | 'no-content'> = [];
+    const faults: Array<'wide' | 'blank' | 'no-content' | 'broken-value'> = [];
     if (runsPastTheEdge()) faults.push('wide');
     const mains = Array.from(document.querySelectorAll('main, [role="main"]'));
     if (!document.body || !showsSomething(document.body)) faults.push('blank');
     else if (mains.length > 0 && !mains.some(showsSomething)) faults.push('no-content');
+    if (document.body && showsBrokenValue()) faults.push('broken-value');
     return faults;
 
     // Helpers are declared below the return: the TypeScript loader marks each named function with a call to a helper
@@ -49,6 +65,32 @@ export async function detectPageFaults(page: Page): Promise<PageFault[]> {
       // A page that cannot scroll there cuts its content off. That is only wrong when a text is cut: a decoration or a
       // closed menu often waits beyond the edge.
       return (overflow !== 'hidden' && overflow !== 'clip') || cutsOffText(root.clientWidth, TOLERANCE_PX);
+    }
+
+    function showsBrokenValue(): boolean {
+      const fields = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="password"])'));
+      if (fields.some((field) => field.checkVisibility() && isBrokenValue((field as HTMLInputElement).value, field)))
+        return true;
+      const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const element = texts.currentNode.parentElement;
+        if (!element || !isBrokenValue(texts.currentNode.nodeValue ?? '', element)) continue;
+        if (element.checkVisibility({ visibilityProperty: true })) return true;
+      }
+      return false;
+    }
+
+    /** A text that speaks about such a value, as a programming guide does, is not one. */
+    function isBrokenValue(text: string, element: Element): boolean {
+      const value = text.trim();
+      const written = 'code, pre, samp, kbd, script, style, noscript, textarea, [contenteditable]';
+      if (element.closest(written)) return false;
+      if (value.includes('[object Object]')) return true;
+      // "Invalid Date" is also what a form says about a date it refuses.
+      if (value === 'Invalid Date')
+        return !element.closest('form, label, dialog, [role], [aria-live], [class*="error" i], [class*="invalid" i]');
+      // Alone, with a currency, a unit or a separator: "NaN", "$NaN", "NaN %", "NaN:NaN", "NaN years".
+      return /\p{Sc}\s?-?NaN\b|\bNaN\s?(?:\p{Sc}|%)|\bNaN[:/.-]NaN\b|^[-+]?NaN(?: \p{L}{1,12})?$/u.test(value);
     }
 
     function cutsOffText(edge: number, tolerance: number): boolean {
@@ -121,7 +163,8 @@ const CONTENT_TIMEOUT_MS = 3000;
 /** Longer than notifications stay on screen before they close themselves. */
 const MESSAGE_TIMEOUT_MS = 15000;
 
-const isEmpty = (faults: readonly PageFault[]): boolean => faults.some((fault) => fault !== 'wide');
+const isEmptyFault = (fault: PageFault): boolean => fault === 'blank' || fault === 'no-content';
+const isEmpty = (faults: readonly PageFault[]): boolean => faults.some(isEmptyFault);
 
 /** Gives a page that shows nothing yet the time to show its content. */
 export async function waitForContent(page: Page): Promise<void> {
@@ -137,7 +180,7 @@ export async function lastingEmptyFault(page: Page): Promise<PageFault | undefin
   await waitForContent(page);
   const deadline = Date.now() + MESSAGE_TIMEOUT_MS;
   for (;;) {
-    const fault = (await readFaults(page)).find((candidate) => candidate !== 'wide');
+    const fault = (await readFaults(page)).find(isEmptyFault);
     if (!fault || !(await showsMessage(page))) return fault;
     if (Date.now() >= deadline) return undefined;
     await page.waitForTimeout(POLL_MS);
@@ -146,7 +189,7 @@ export async function lastingEmptyFault(page: Page): Promise<PageFault | undefin
 
 /** A page that is navigating away, crashed or closed cannot be read, and so has no fault to report. */
 async function readFaults(page: Page): Promise<PageFault[]> {
-  return detectPageFaults(page).catch(() => []);
+  return readPageFaults(page).catch(() => []);
 }
 
 async function showsMessage(page: Page): Promise<boolean> {

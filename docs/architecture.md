@@ -78,7 +78,7 @@ The loop executes one tool call at a time. Provider adapters normalize the respo
 
 Each browser result contains an accessibility tree from Playwright's `ariaSnapshot()` plus a bounded DOM-lite inventory of visible interactive elements and embedded frames. The accessibility tree is the primary semantic signal. The inventory supplies stable locator hints for applications that use non-semantic elements such as clickable `div`s, each one checked with Playwright to find its own element alone (a name several controls share falls back to the role, a class, and last to the element's position); it deliberately excludes the full HTML document to keep provider context useful and bounded.
 
-A page that is wider than the screen or shows nothing is announced on the first line of the observation (`src/browser/page-faults.ts`). Replay looks for the same fault and confirms it as a finding (see [Faulty pages](reports.md#faulty-pages)).
+A page that is wider than the screen, shows nothing or shows a broken value such as `$NaN` is announced on the first line of the observation (`src/browser/page-faults.ts`). Replay looks for the same fault and confirms it as a finding (see [Faulty pages](reports.md#faulty-pages)).
 
 Locator selection follows this order: `data-testid`, stable `id` or app-owned attribute, role and accessible name, stable visible text, then a CSS structure selector. The address of a link counts as an attribute and is offered with `nth=0`: when another state of the page has a second link to the same place, either will do. Screenshots remain an optional visual supplement rather than the primary page representation.
 

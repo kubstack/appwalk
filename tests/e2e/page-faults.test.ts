@@ -29,6 +29,27 @@ const PAGES: Array<{ what: string; html: string; faults: PageFault[] }> = [
     html: '<div style="overflow-x: auto"><p style="width: 3000px">Wide</p></div>',
     faults: [],
   },
+  {
+    what: 'an amount that is not a number',
+    html: '<p>Your benefit is <b>$NaN</b> a month</p>',
+    faults: ['broken-value'],
+  },
+  { what: 'an amount within a sentence', html: '<p>You save $NaN in NaN years.</p>', faults: ['broken-value'] },
+  { what: 'a share and a time', html: '<p>NaN %</p><p>NaN:NaN</p>', faults: ['broken-value'] },
+  { what: 'an object put into a text', html: '<p>Hello [object Object]!</p>', faults: ['broken-value'] },
+  { what: 'a date that failed', html: '<td>Due</td><span>Invalid Date</span>', faults: ['broken-value'] },
+  { what: 'a failed value in a field', html: '<input readonly value="NaN">', faults: ['broken-value'] },
+  {
+    what: 'texts about such values, and a form that refuses a date',
+    html: `<p>In JavaScript, NaN is a number and Nan is a name.</p><code>NaN</code><pre>[object Object]</pre>
+      <form><input value="31.2."><span>Invalid Date</span></form><p hidden>$NaN</p>`,
+    faults: [],
+  },
+  {
+    what: 'a value that fails only until its data come',
+    html: '<p>$NaN</p><script>setTimeout(() => { document.querySelector("p").textContent = "$12" }, 400)</script>',
+    faults: [],
+  },
   { what: 'nothing at all', html: '<div id="app"></div>', faults: ['blank'] },
   {
     what: 'a menu and a floating help button around nothing',

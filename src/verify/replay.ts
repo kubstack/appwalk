@@ -136,7 +136,7 @@ export async function replay(
 
   const pageFaults = (emptyFault?: PageFaultSighting): PageFaultSighting[] => [
     ...pageFaultSightings({ url: flowStartUrl, snapshot: flowStartSnapshot }, steps).filter(
-      ({ fault }) => fault === 'wide',
+      ({ fault }) => fault === 'wide' || fault === 'broken-value',
     ),
     ...(emptyFault ? [emptyFault] : []),
   ];
