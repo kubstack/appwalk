@@ -41,6 +41,36 @@ npx @kubstack/appwalk run https://your-app.example \
 
 <a href="https://github.com/kubstack/appwalk/blob/main/docs/personas.md"><img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/personas.png" width="900" alt="The 24 personas, among them noah the Newcomer, mia the Mobile Baseline, kai the Keyboard-only, freddie the Form Breaker, iris the ID Swapper and riley the Rusher."></a>
 
+## Put it in a config
+
+Pick the personas, tell each one where to look and what should be true:
+
+```yaml
+# appwalk.config.yaml
+version: 1
+url: https://your-app.example
+provider: openai
+model: your-model
+
+runs:
+  - name: First visit
+    persona: noah
+    scope: Find a product and put it in the cart
+    expect:
+      - The cart shows the chosen product
+  - name: On a phone
+    persona: mia
+  - name: Broken forms
+    persona: freddie
+    scope: The contact form
+```
+
+```bash
+npx @kubstack/appwalk run --config ./appwalk.config.yaml
+```
+
+Logins, safety rules and everything else are in [Configuration](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md).
+
 ## What a run leaves behind
 
 <img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/report.png" width="900" alt="An Appwalk report: one confirmed problem, a booking that another user can open, and one problem to check by hand, a fare held twice after a double click.">
