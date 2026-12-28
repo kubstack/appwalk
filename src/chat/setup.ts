@@ -5,9 +5,6 @@ import type { CliArgs } from '../cli/args.js';
 import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../cli/run-options.js';
 import { CONFIG_KEYS, expandStrings, validateConfig, type AppwalkConfig } from '../config.js';
 
-/** Personas that explore as a signed-in user, so without a login they have nothing to do. */
-export const SIGNED_IN_PERSONAS: readonly string[] = ['rosa', 'iris', 'gail'];
-
 type Setting = Exclude<(typeof CONFIG_KEYS)[number], 'version'>;
 
 /** Settings of the configuration file that a chat does not take, with the reason. */
@@ -79,8 +76,8 @@ function assertPersonasReady(args: CliArgs): void {
     if (persona === 'uma' && !args.uploadsDir) {
       throw new Error('Uma uploads files. Ask the user for some, and name their folder in "uploads".');
     }
-    if (SIGNED_IN_PERSONAS.includes(persona) && resolveAuthMethod(accountsOf(args)[account] ?? {}) === 'anonymous') {
-      throw new Error(`${PERSONAS[persona]!.name} needs a login. Ask the user for one, as the guide says.`);
+    if (PERSONAS[persona]?.needsLogin && resolveAuthMethod(accountsOf(args)[account] ?? {}) === 'anonymous') {
+      throw new Error(`${PERSONAS[persona].name} needs a login. Ask the user for one, as the guide says.`);
     }
   }
 }

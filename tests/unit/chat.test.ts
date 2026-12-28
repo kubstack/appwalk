@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pageContent } from '../../src/agent/page-content.js';
-import { PERSONAS } from '../../src/agent/personas.js';
+import { PERSONA_GROUPS } from '../../src/agent/personas.js';
 import { ChatAgent } from '../../src/chat/chat-agent.js';
 import { guideText } from '../../src/chat/guide.js';
 import { shortenPage } from '../../src/chat/page-update.js';
@@ -19,10 +19,15 @@ test('every setting of the configuration file is either offered or refused with 
   }
 });
 
-test('the guide tells of every persona, and some ask for something first', () => {
+test('the guide tells of every persona in its group, and some ask for something first', () => {
   const guide = guideText();
-  for (const [key, { name, summary }] of Object.entries(PERSONAS)) {
-    assert.ok(guide.includes(`- ${key}: ${name}. ${summary}`), key);
+  for (const { title, question, personas } of PERSONA_GROUPS) {
+    const [, group] = guide.split(`${title}: ${question}\n`);
+    assert.ok(group, title);
+    const listed = group.split('\n\n')[0]!;
+    for (const [key, { name, summary }] of Object.entries(personas)) {
+      assert.ok(listed.includes(`- ${key}: ${name}. ${summary}`), key);
+    }
   }
   assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'rosa' }] }), /Rosa, the Regular needs a login/);
   assert.throws(() => planWalk({ ...minimal, runs: [{ persona: 'uma' }] }), /name their folder/);

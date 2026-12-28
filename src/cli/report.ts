@@ -13,7 +13,7 @@ import { renderHtmlReport } from '../report/html-report.js';
 import { buildCoverage } from '../report/coverage.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { actionLabel } from '../agent/action-labels.js';
-import { PERSONAS } from '../agent/personas.js';
+import { personaGroupOf, PERSONAS } from '../agent/personas.js';
 import { runOutcome, type ExplorationBatch, type ExplorationRun } from './orchestrate.js';
 
 function reportStepValue(entry: EvidenceEntry, redactor: ExplorationBatch['redactor']): string | undefined {
@@ -200,6 +200,7 @@ export function writeExecutionReport(
         personaIntent: outcome.personaIntent,
         personaTitle: persona?.name,
         personaSummary: persona?.summary,
+        personaGroup: run.args.personaName ? personaGroupOf(run.args.personaName)?.title : undefined,
         maxSteps: run.args.maxSteps,
         scope: run.args.scope,
         expectations: run.args.expectations,

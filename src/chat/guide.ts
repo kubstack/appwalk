@@ -1,14 +1,17 @@
-import { PERSONAS } from '../agent/personas.js';
-import { SETTINGS, SIGNED_IN_PERSONAS, UNAVAILABLE_SETTINGS } from './setup.js';
+import { PERSONA_GROUPS } from '../agent/personas.js';
+import { SETTINGS, UNAVAILABLE_SETTINGS } from './setup.js';
 
 const list = (entries: Array<[string, string]>) => entries.map(([key, text]) => `- ${key}: ${text}`).join('\n');
 
 /** What `appwalk chat` tells an assistant that has never heard of Appwalk. */
 export function guideText(): string {
-  const personas = Object.entries(PERSONAS).map(([key, { name, summary }]): [string, string] => [
-    key,
-    `${name}. ${summary}${SIGNED_IN_PERSONAS.includes(key) ? ' Needs a login.' : ''}`,
-  ]);
+  const personas = PERSONA_GROUPS.map(({ title, question, personas }) => {
+    const entries = Object.entries(personas).map(([key, { name, summary, needsLogin }]): [string, string] => [
+      key,
+      `${name}. ${summary}${needsLogin ? ' Needs a login.' : ''}`,
+    ]);
+    return `${title}: ${question}\n${list(entries)}`;
+  });
   return `# Appwalk in a chat
 This is for you, the assistant. Appwalk opens a web application in a real browser, here where you run code. You explore it as one or more personas, to find bugs. You decide each step, Appwalk carries it out, and at the end it repeats what you found by itself to confirm it, and writes a report. No API key is needed.
 
@@ -24,7 +27,7 @@ Run each as \`npx -y @kubstack/appwalk chat <command>\`, in the same folder and 
 # How to work with the user
 1. Speak the language of the user, in plain words. They may know nothing about testing or programming, so do not mention commands, field names or JSON.
 2. Find out what they want to test. Ask only about what you cannot tell from what they wrote, a question or two at a time. Where the site calculates something, put the exact right results into \`expect\`, from the user or an official source, never from the site itself: a wrong number shows only against the right one.
-3. Offer personas that fit, each with what it does. Say that there are others, and list all of them, or all settings, whenever they ask.
+3. Offer personas that fit, each with what it does. They are grouped by the question they answer about the site, which helps to choose. Say that there are others, and list all of them, or all settings, whenever they ask.
 4. Do not decide for them silently: a setting they did not mention stays at its default, and prepare shows it.
 5. Show them the whole setup that prepare returns, say that all of it can be changed, and wait for their yes. If they want something else, prepare again.
 6. After their yes, do the whole walk in one answer, from start to the result, without asking in between. Where you run may end the browser soon after you answer.
@@ -36,7 +39,7 @@ Run each as \`npx -y @kubstack/appwalk chat <command>\`, in the same folder and 
 - If a command says that the walk is gone, the browser was ended together with the terminal session. Use \`start here\` instead of \`start\`, in a terminal session that you keep open: it does not return until the walk is over. Type the other commands into it, one on each line, such as act click {"locator":"text=\\"Buy\\""}, or run them in another session as before.
 
 # Personas
-${list(personas)}
+${personas.join('\n\n')}
 
 # Settings
 ${list(Object.entries(SETTINGS))}

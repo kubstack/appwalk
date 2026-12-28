@@ -244,6 +244,8 @@ export interface ReportRun {
   personaTitle?: string;
   /** What the persona does, for the reader of the report. */
   personaSummary?: string;
+  /** The kind of problem the persona looks for, such as "Input". */
+  personaGroup?: string;
   maxSteps: number;
   scope?: string;
   expectations: string[];
@@ -332,6 +334,8 @@ export interface ExecutionReportInput {
     personaTitle?: string;
     /** What the persona does, for the reader of the report. */
     personaSummary?: string;
+    /** The kind of problem the persona looks for, such as "Input". */
+    personaGroup?: string;
     maxSteps: number;
     scope?: string;
     expectations: string[];
@@ -386,6 +390,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       personaIntent: run.personaIntent,
       personaTitle: run.personaTitle,
       personaSummary: run.personaSummary,
+      personaGroup: run.personaGroup,
       maxSteps: run.maxSteps,
       scope: run.scope,
       expectations: run.expectations,

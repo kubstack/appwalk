@@ -1136,6 +1136,7 @@ test('every link inside report.html leads to a page that exists, and every flow 
     ...base!,
     personaTitle: 'Noah, the Newcomer',
     personaSummary: 'PERSONASUMMARY',
+    personaGroup: 'PERSONAGROUP',
     flows: [
       flow('run-1-flow-1', { test: { title: 'Pays', code: "test('Pays <now>', async () => {});", skipped: false } }),
       flow('run-1-flow-2', { finding: { status: 'suspected' as const, summary: 'Odd' }, similarTo: 'run-1-flow-1' }),
@@ -1153,6 +1154,7 @@ test('every link inside report.html leads to a page that exists, and every flow 
   for (const link of links) assert.ok(ids.includes(link), `#${link} exists`);
   for (const id of ids) assert.ok(links.has(id), `#${id} is linked`);
   assert.match(html, /PERSONASUMMARY/);
+  assert.match(html, /PERSONAGROUP/);
   assert.match(html, /<i>&#39;Pays &lt;now&gt;&#39;<\/i>/, 'the code of the test, escaped');
   assert.match(html, /<b class="target"[^>]*>Pay &quot;now&quot;<\/b> <span class="muted">button<\/span>/);
   assert.match(html, /<span>Noah again<\/span>/, 'two runs of one persona are told apart by their names');

@@ -30,7 +30,7 @@ function renderPersonaCard(run: RunView): string {
   const bar = FLOW_STATES.flatMap((state) =>
     Array.from({ length: countIn(run, state) }, () => `<i class="${state}"></i>`),
   );
-  return `<a class="card persona" href="#${escapeHtml(run.anchor)}"><b>${escapeHtml(run.name)}${run.role ? `<span>${escapeHtml(run.role)}</span>` : ''}</b>${run.run.personaSummary ? `<span class="about">${escapeHtml(run.run.personaSummary)}</span>` : ''}<span class="bar small" aria-hidden="true">${bar.join('')}</span><span class="small">${renderCounts(run)}</span></a>`;
+  return `<a class="card persona" href="#${escapeHtml(run.anchor)}"><b>${escapeHtml(run.name)}${run.role ? `<span>${escapeHtml(run.role)}</span>` : ''}</b>${run.run.personaGroup ? `<span class="muted small">${escapeHtml(run.run.personaGroup)}</span>` : ''}${run.run.personaSummary ? `<span class="about">${escapeHtml(run.run.personaSummary)}</span>` : ''}<span class="bar small" aria-hidden="true">${bar.join('')}</span><span class="small">${renderCounts(run)}</span></a>`;
 }
 
 /** Runs that found something first; the order of the runs decides between equals. */
@@ -64,6 +64,7 @@ export function renderFlowsView(view: ReportView): string {
 export function renderRunPage(view: RunView): string {
   const { run } = view;
   const facts = [
+    run.personaGroup ?? '',
     run.personaIntent ? (INTENT_LABEL[run.personaIntent] ?? run.personaIntent) : '',
     STOP_REASON_LABEL[run.stopReason],
     run.safety.blockedRequests > 0 ? `safety blocked ${plural(run.safety.blockedRequests, 'request')}` : '',
