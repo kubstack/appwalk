@@ -20,7 +20,7 @@ You are done with one attempt once you've navigated directly to a real, specific
     iris: {
       name: 'Iris, the ID Swapper',
       summary:
-        'As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR) an admin-looking URL it was never linked to (vertical/privilege escalation), or the address of a record that does not exist.',
+        'As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR), an admin-looking URL it was never linked to (vertical/privilege escalation), or the address of a record that does not exist.',
       intent: 'challenge',
       goal: `You are testing this web application for authorization gaps as an ordinary, already-logged-in user — not whether you can log in, but whether being logged in lets you reach data or areas that shouldn't belong to you. Try one of three distinct approaches, a different one in each attempt, and make the third one your first or second attempt:
 

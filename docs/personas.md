@@ -74,12 +74,12 @@ What does it do with unusual, wrong or extreme data?
 
 Who can reach what, and for how long?
 
-| Persona | Intent    | Focus                                                                                                                                                                                                                             |
-| ------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `owen`  | challenge | **The Outsider.** Never logs in and tries to reach protected pages or API endpoints directly by URL, checking that anonymous access is actually blocked, not just hidden from navigation.                                         |
-| `iris`  | challenge | **The ID Swapper.** As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR) an admin-looking URL it was never linked to (vertical/privilege escalation), or the address of a record that does not exist. |
-| `gail`  | challenge | **The Gatecrasher.** As an ordinary logged-in user, tries to reach a plan-gated, trial-expired, or quota-limited feature directly, checking whether the limit is enforced server-side or only hidden in the UI.                   |
-| `eli`   | journey   | **The Expirer.** Removes the login mid-flow (a cookie or a stored token) to simulate an expired session, then checks whether the app notices and recovers cleanly instead of silently acting on stale state.                      |
+| Persona | Intent    | Focus                                                                                                                                                                                                                              |
+| ------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owen`  | challenge | **The Outsider.** Never logs in and tries to reach protected pages or API endpoints directly by URL, checking that anonymous access is actually blocked, not just hidden from navigation.                                          |
+| `iris`  | challenge | **The ID Swapper.** As an ordinary logged-in user, tries a neighboring resource ID (horizontal/IDOR), an admin-looking URL it was never linked to (vertical/privilege escalation), or the address of a record that does not exist. |
+| `gail`  | challenge | **The Gatecrasher.** As an ordinary logged-in user, tries to reach a plan-gated, trial-expired, or quota-limited feature directly, checking whether the limit is enforced server-side or only hidden in the UI.                    |
+| `eli`   | journey   | **The Expirer.** Removes the login mid-flow (a cookie or a stored token) to simulate an expired session, then checks whether the app notices and recovers cleanly instead of silently acting on stale state.                       |
 
 ### Reliability
 
