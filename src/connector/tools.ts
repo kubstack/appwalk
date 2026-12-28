@@ -9,7 +9,8 @@ import { describeResult, describeTests } from './result-text.js';
 import type { SiteProfiles } from './site-profiles.js';
 import type { WalkPlans } from './walk-plans.js';
 import type { WalkRegistry } from './walk-registry.js';
-import { describePlan, planWalk, WALK_SETTINGS, type SitePolicy } from './walk-settings.js';
+import type { SitePolicy } from './site-policy.js';
+import { describePlan, planWalk, WALK_SETTINGS } from './walk-settings.js';
 import type { Walk, WalkState } from './walk.js';
 
 export interface ToolSettings {

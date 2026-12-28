@@ -28,6 +28,8 @@ export type WalkState =
 /** One execution whose steps are decided from outside: the same exploration, replay and report as on the command line. */
 export class Walk {
   readonly id = randomUUID();
+  /** The host this walk tests. */
+  readonly site: string;
   private readonly agent = new HostAgent(() => this.changed());
   private readonly cancellation = new AbortController();
   private readonly listeners = new Set<() => void>();
@@ -40,6 +42,7 @@ export class Walk {
     options: RunOptions,
     private readonly setup: WalkSetup,
   ) {
+    this.site = new URL(options.url).hostname;
     void this.run(options);
   }
 
@@ -126,8 +129,13 @@ export class Walk {
     this.directory = execution.path;
     // The server has no files of the user, and none of its own may be offered to a page.
     const options = { ...planned, output: execution.path, uploadsDir: join(execution.path, 'uploads') };
-    const { proxyServer, writableOrigins } = this.setup;
-    const driver: RunDriver = { agentFor: () => this.agent.nextRun(), proxyServer, writableOrigins };
+    const { proxyServer, writableOrigins, userAgentNote } = this.setup;
+    const driver: RunDriver = {
+      agentFor: () => this.agent.nextRun(),
+      proxyServer,
+      writableOrigins,
+      userAgentNote,
+    };
     const batch = await exploreRuns(options, execution.id, this.cancellation.signal, redactorForArgs(options), driver);
     writeDiscoveryArtifacts(batch);
     if (batch.confirmedFlows.length === 0) return writeExecutionReport(batch, 'run', execution);

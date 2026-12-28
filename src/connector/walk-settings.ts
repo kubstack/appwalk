@@ -3,9 +3,18 @@ import { z } from 'zod';
 import { PERSONAS } from '../agent/personas.js';
 import { validateConfig } from '../config.js';
 import { assertRunnable, defaultRunOptions, optionsFromConfig, type RunOptions } from '../execution/run-options.js';
+import { assertSiteAllowed, type SitePolicy } from './site-policy.js';
 
-/** Uma uploads files the user prepared, and a hosted server has none. */
-const HOSTED_PERSONAS = Object.entries(PERSONAS).filter(([key]) => key !== 'uma');
+const NEEDS_ACCOUNT = 'needs an account on the tested site, and this server cannot sign in yet';
+
+/** Personas this server cannot send, with the reason to give the user. The command line has them all. */
+export const UNAVAILABLE_PERSONAS: Readonly<Record<string, string>> = {
+  rosa: NEEDS_ACCOUNT,
+  iris: NEEDS_ACCOUNT,
+  gail: NEEDS_ACCOUNT,
+  uma: 'uploads files the user prepared, and this server has none',
+};
+const HOSTED_PERSONAS = Object.entries(PERSONAS).filter(([key]) => !(key in UNAVAILABLE_PERSONAS));
 
 const shortText = z.string().trim().min(1).max(2_000);
 const addressRules = z.array(z.string().min(1).max(500)).max(50);
@@ -94,12 +103,6 @@ export const UNAVAILABLE_SETTINGS: Readonly<Record<string, string>> = {
   output: 'the report is a link',
 };
 
-/** The sites this server may open, and those it may also change. */
-export interface SitePolicy {
-  sites: ReadonlySet<string>;
-  writableSites: ReadonlySet<string>;
-}
-
 /** Settings that were checked and can be started as they are. */
 export interface WalkPlan {
   id: string;
@@ -128,17 +131,14 @@ export function planWalk(chosen: WalkSettings, saved: WalkSettings | undefined, 
   return { id: randomUUID(), settings, options };
 }
 
-function assertPermitted(options: RunOptions, { sites, writableSites }: SitePolicy): void {
+function assertPermitted(options: RunOptions, policy: SitePolicy): void {
+  const { writableSites } = policy;
   const { origin } = new URL(options.url);
-  for (const wanted of [origin, ...options.allowOrigins]) {
-    if (!sites.has(wanted)) {
-      throw new Error(`${wanted} may not be tested from this server. It may test: ${[...sites].join(', ')}.`);
-    }
-  }
+  for (const wanted of [origin, ...options.allowOrigins]) assertSiteAllowed(policy, wanted);
   const allow = options.safetyRules?.allow ?? [];
   if ((options.allowDestructive || allow.length > 0) && !writableSites.has(origin)) {
     throw new Error(
-      `This server may only read ${origin}, because nobody has shown that it is theirs. Tell the user, and leave out safety.allow and safety.allowDestructive.`,
+      `This server may only read ${origin}. Tell the user that changes need the command line for now, and leave out safety.allow and safety.allowDestructive.`,
     );
   }
   const elsewhere = allow.find((rule) => ![...writableSites].some((site) => rule.startsWith(`${site}/`)));

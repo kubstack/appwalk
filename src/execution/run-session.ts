@@ -75,6 +75,8 @@ export interface RunLimits {
   proxyServer?: string;
   /** The only origins `allowDestructive` lets a run change. */
   writableOrigins?: ReadonlySet<string>;
+  /** Added to the user agent, so that the owner of a site can tell who visited it. */
+  userAgentNote?: string;
 }
 
 /** What one persona's run uses from its first browser to its last: the browsers, the safety guard and its record of
@@ -106,7 +108,7 @@ export class RunSession {
     readonly logger: Logger,
     limits: RunLimits = {},
   ) {
-    this.browsers = new BrowserTracker(limits.proxyServer);
+    this.browsers = new BrowserTracker(limits.proxyServer, limits.userAgentNote);
     // The name was checked against the known personas when the options were resolved (`applyConfig`).
     this.persona = args.personaName ? PERSONAS[args.personaName] : undefined;
     this.guardOptions = {

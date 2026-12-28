@@ -13,10 +13,16 @@ import { WalkPlans } from '../../src/connector/walk-plans.js';
 import { WalkRegistry } from '../../src/connector/walk-registry.js';
 import { listen } from './scripted-model.js';
 
+const USER_AGENT_NOTE = 'Appwalk/test (+https://walk.test/about)';
+
 interface Setup {
   site: string;
   /** The addresses of the site that received data. */
   writes: string[];
+  /** The user agents that visited it. */
+  visitors: Set<string>;
+  /** Where the server itself is. */
+  server: string;
   /** Another service on the same machine, which a walk must not reach. */
   internal: { url: string; requests: string[] };
   /** One tool call over a connection of its own, as a chat application makes them. */
@@ -27,12 +33,14 @@ async function withServer(use: (setup: Setup) => Promise<void>, idleMs = 60_000)
   const outputRoot = mkdtempSync(join(tmpdir(), 'appwalk-connector-'));
   const requests: string[] = [];
   const writes: string[] = [];
+  const visitors = new Set<string>();
   const internalServer = createServer((request, response) => {
     requests.push(request.url ?? '');
     response.end('<h1>Internal</h1>');
   });
   const internalUrl = `http://127.0.0.1:${await listen(internalServer)}/`;
   const app = createServer((request, response) => {
+    visitors.add(request.headers['user-agent'] ?? '');
     if (request.method === 'POST') writes.push(request.url ?? '');
     if (request.url === '/away') return void response.writeHead(302, { location: internalUrl }).end();
     response.setHeader('content-type', 'text/html');
@@ -46,13 +54,23 @@ async function withServer(use: (setup: Setup) => Promise<void>, idleMs = 60_000)
   const site = `http://127.0.0.1:${appPort}`;
   // The test site is on this machine too, so it is the one address let through.
   const proxy = new PublicNetworkProxy((_address, port) => port === appPort);
-  const setup = { outputRoot, proxyServer: await proxy.listen(), idleMs, writableOrigins: new Set([site]) };
-  const walks = new WalkRegistry(setup, 1);
+  const setup = {
+    outputRoot,
+    proxyServer: await proxy.listen(),
+    idleMs,
+    writableOrigins: new Set([site]),
+    userAgentNote: USER_AGENT_NOTE,
+  };
+  const walks = new WalkRegistry(setup, 2);
   const settings = {
     walks,
     plans: new WalkPlans(),
     profiles: new SiteProfilesInMemory(),
-    policy: { sites: new Set([site]), writableSites: new Set([site]) },
+    policy: {
+      sites: new Set([site, site.replace('127.0.0.1', 'localhost'), site.replace('127.0.0.1', '127.0.0.2')]),
+      writableSites: new Set([site]),
+      blockedHosts: new Set<string>(),
+    },
     reportUrl: (id: string) => `${endpoint}/reports/${id}`,
   };
   const server = createHttpServer(settings);
@@ -69,7 +87,7 @@ async function withServer(use: (setup: Setup) => Promise<void>, idleMs = 60_000)
     }
   };
   try {
-    await use({ site, writes, internal: { url: internalUrl, requests }, call });
+    await use({ site, writes, visitors, server: endpoint, internal: { url: internalUrl, requests }, call });
   } finally {
     walks.cancelAll();
     for (const each of [server, app, internalServer] satisfies Server[]) {
@@ -105,7 +123,7 @@ test('a host prepares a walk, drives it and gets the result, the report and the 
     assert.match(started.text, /Look at an order[\s\S]*- flowComplete:[\s\S]*Open order/);
 
     const busy = await call('start_walk', { setupId: idIn(prepared.text, 'setupId') });
-    assert.equal(busy.failed, true, 'only one walk holds a browser');
+    assert.match(busy.text, /a site is tested by one at a time/);
 
     const opened = await act('click', openOrder);
     assert.match(opened.text, /Order 1/);
@@ -191,6 +209,37 @@ test('a walk its host has left ends by itself, whatever personas were still to c
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     assert.match((await call('get_walk', { walkId })).text, /The walk is over/);
   }, 300);
+});
+
+test('walks of different sites run side by side until the server is full', async () => {
+  await withServer(async ({ site, call }) => {
+    const settings = (host: string) => ({
+      url: `${site.replace('127.0.0.1', host)}/`,
+      runs: [{ persona: 'noah' }],
+    });
+    const first = await start(call, settings('127.0.0.1'));
+    const second = await start(call, settings('localhost'));
+    const third = await call('prepare_walk', { settings: settings('127.0.0.2') });
+    const refused = await call('start_walk', { setupId: idIn(third.text, 'setupId') });
+    assert.match(refused.text, /full right now/);
+
+    await first.act('click', openOrder);
+    const other = await call('get_walk', { walkId: second.walkId, full: true });
+    assert.match(other.text, /Open order/, 'one walk does not move the other');
+    await call('stop_walk', { walkId: first.walkId });
+    assert.equal((await call('start_walk', { setupId: idIn(third.text, 'setupId') })).failed, false);
+  });
+});
+
+test('a visited site is told who came and where to complain', async () => {
+  await withServer(async ({ site, visitors, server, call }) => {
+    const { act } = await start(call, { url: `${site}/`, runs: [{ persona: 'mia' }] });
+    await act('click', openOrder);
+    assert.ok(visitors.size > 0);
+    for (const visitor of visitors) assert.match(visitor, /Mobile.* Appwalk\/test \(\+https:\/\/walk\.test\/about\)$/);
+    const about = await fetch(`${server}/about`);
+    assert.match(await about.text(), /How to stop it[\s\S]*github\.com\/kubstack\/appwalk/);
+  });
 });
 
 test('settings saved for a site are used for the next walk, and can be taken to the command line', async () => {

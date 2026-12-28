@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { appLogger } from '../logging/app-logger.js';
 import { logError } from '../logging/logger.js';
+import { aboutPage } from './about-page.js';
 import { createConnector, type ToolSettings } from './tools.js';
 
 /** The second is where clients of the Model Context Protocol look by convention. */
@@ -18,11 +19,22 @@ const REPORT_HEADERS = {
   'x-robots-tag': 'noindex',
 };
 
-/** The endpoint for the calls of Claude, the reports of its walks and a health check. A report is found only by its random id. */
-export function createHttpServer(settings: ToolSettings): Server {
+export interface HttpSettings extends ToolSettings {
+  /** Where the owner of a visited site can write to. */
+  contact?: string | undefined;
+}
+
+/** The endpoint for the calls of Claude, the reports of its walks, a page for the owners of visited sites and a health
+ * check. A report is found only by its random id. */
+export function createHttpServer(settings: HttpSettings): Server {
   const respond = async (request: IncomingMessage, response: ServerResponse) => {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost');
     if (pathname === '/health') return void response.writeHead(200).end('ok');
+    if (pathname === '/about') {
+      return void response
+        .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        .end(aboutPage(settings.contact));
+    }
     if (ENDPOINTS.has(pathname)) return answerCall(request, response, settings);
     const reportOf = /^\/reports\/([\w-]+)$/.exec(pathname)?.[1];
     const report = reportOf && settings.walks.get(reportOf)?.reportHtml();

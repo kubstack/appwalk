@@ -160,7 +160,10 @@ export class BrowserTracker {
   private readonly launched = new Set<Browser>();
 
   /** With a proxy, every browser of the run reaches the network through it and in no other way. */
-  constructor(private readonly proxyServer?: string) {}
+  constructor(
+    private readonly proxyServer?: string,
+    private readonly userAgentNote?: string,
+  ) {}
 
   async launch(browserType: BrowserType): Promise<Browser> {
     // Playwright's own handlers would close the browser and end the process the moment a signal arrives (exit code
@@ -181,9 +184,25 @@ export class BrowserTracker {
     return browser;
   }
 
+  /** The context option that adds the note to the user agent of a device, or to the browser's own. */
+  async userAgentOption(browser: Browser, deviceUserAgent: unknown): Promise<{ userAgent?: string }> {
+    if (!this.userAgentNote) return {};
+    const original = typeof deviceUserAgent === 'string' ? deviceUserAgent : await ownUserAgent(browser);
+    return { userAgent: `${original} ${this.userAgentNote}` };
+  }
+
   /** Closes every launched browser that is still running. Safe to call more than once. */
   async closeAll(logger: Logger): Promise<void> {
     await Promise.all([...this.launched].map((browser) => closeBrowserWithTimeout(browser, logger, 'run cleanup')));
+  }
+}
+
+async function ownUserAgent(browser: Browser): Promise<string> {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(() => navigator.userAgent);
+  } finally {
+    await page.close();
   }
 }
 
@@ -207,9 +226,10 @@ export function createBrowserLifecycle(options: BrowserLifecycleOptions): Browse
   const contextOptions = deviceContextOptions(options.persona);
   return {
     launchBrowser: () => options.browsers.launch(browserType),
-    createContext: (browser, storageState) =>
+    createContext: async (browser, storageState) =>
       browser.newContext({
         ...contextOptions,
+        ...(await options.browsers.userAgentOption(browser, contextOptions.userAgent)),
         ...(storageState
           ? { storageState }
           : options.storageStatePath

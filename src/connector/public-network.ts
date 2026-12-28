@@ -46,7 +46,10 @@ export class PublicNetworkProxy {
   private readonly server = createServer((request, response) => void this.forward(request, response));
   private readonly sockets = new Set<Socket>();
 
-  constructor(private readonly allows: AddressRule = isPublicAddress) {
+  constructor(
+    private readonly allows: AddressRule = isPublicAddress,
+    private readonly refusesHost: (hostname: string) => boolean = () => false,
+  ) {
     this.server.on('connection', (socket) => this.trackSocket(socket));
     this.server.on('connect', (request: IncomingMessage, client: Socket, head: Buffer) => {
       void this.tunnel(request, client, head);
@@ -72,6 +75,7 @@ export class PublicNetworkProxy {
 
   private async resolve(hostname: string, port: number): Promise<string> {
     const host = hostname.replace(/^\[|\]$/g, '');
+    if (this.refusesHost(host)) throw new RefusedAddress(`${host} is a blocked site.`);
     const addresses = (await lookup(host, { all: true, order: 'ipv4first' })).map(({ address }) => address);
     if (addresses.length === 0 || !addresses.every((address) => this.allows(address, port))) {
       throw new RefusedAddress(`${host} is not a public address.`);

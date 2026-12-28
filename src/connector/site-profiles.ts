@@ -1,5 +1,6 @@
 import { parse } from 'yaml';
-import { planWalk, WALK_SETTINGS, type SitePolicy, type WalkSettings } from './walk-settings.js';
+import type { SitePolicy } from './site-policy.js';
+import { planWalk, WALK_SETTINGS, type WalkSettings } from './walk-settings.js';
 
 /** The settings kept for each site, by origin. */
 export interface SiteProfiles {

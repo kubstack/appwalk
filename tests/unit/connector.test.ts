@@ -6,10 +6,12 @@ import { HostAgent } from '../../src/connector/host-agent.js';
 import { isPublicAddress, PublicNetworkProxy } from '../../src/connector/public-network.js';
 import { guideText } from '../../src/connector/guide.js';
 import { shortenPage } from '../../src/connector/page-update.js';
+import { isBlockedHost, type SitePolicy } from '../../src/connector/site-policy.js';
 import { readServerSettings } from '../../src/connector/settings.js';
 import {
   describePlan,
   planWalk,
+  UNAVAILABLE_PERSONAS,
   UNAVAILABLE_SETTINGS,
   WALK_SETTINGS,
   type WalkSettings,
@@ -37,8 +39,25 @@ test('the server settings need a list of sites and refuse what is not an origin'
     APPWALK_SITES: 'https://a.test, https://b.test:443/',
     RAILWAY_PUBLIC_DOMAIN: 'walk.up.railway.app',
   });
-  assert.deepEqual([...settings.policy.sites], ['https://a.test', 'https://b.test']);
+  assert.deepEqual(settings.policy.sites, new Set(['https://a.test', 'https://b.test']));
   assert.equal(settings.publicUrl, 'https://walk.up.railway.app');
+});
+
+test('any public site may be read, except the blocked ones and what is below them', () => {
+  const env = { APPWALK_SITES: '*', APPWALK_BLOCKED_SITES: 'Bank.test, other.test' };
+  const { policy } = readServerSettings(env);
+  const walk = (url: string) => () => planWalk({ url, runs: [{ persona: 'noah' }] }, undefined, policy);
+  assert.doesNotThrow(walk('https://anything.test/start'));
+  assert.doesNotThrow(walk('https://notbank.test/'));
+  for (const url of ['https://bank.test/', 'http://www.bank.test:8080/', 'https://BANK.test./']) {
+    assert.throws(walk(url), /stays away from/, url);
+  }
+  for (const url of ['http://localhost:3000/', 'http://192.168.1.4/', 'http://[::1]/', 'http://nas.local/']) {
+    assert.throws(walk(url), /only from the computer or network of the user/, url);
+  }
+  assert.equal(isBlockedHost(policy.blockedHosts, 'test'), false);
+  assert.match(guideText(policy, []), /Any public site, only to read it/);
+  assert.throws(() => readServerSettings({ ...env, APPWALK_BLOCKED_SITES: 'https://bank.test' }), /is not a host/);
 });
 
 test('the host is briefed once and answers one question at a time', async () => {
@@ -91,18 +110,27 @@ test('the proxy tunnels to an address the rule allows and refuses any other', as
   };
   const open = new PublicNetworkProxy(() => true);
   const strict = new PublicNetworkProxy();
+  const blocking = new PublicNetworkProxy(
+    () => true,
+    (host) => host === 'localhost',
+  );
   try {
     assert.match((await connectThrough(open)).answer, /reached/);
     assert.equal((await connectThrough(strict)).status, 403);
+    assert.equal((await connectThrough(blocking)).status, 403);
   } finally {
-    await Promise.all([open.close(), strict.close()]);
+    await Promise.all([open.close(), strict.close(), blocking.close()]);
     target.closeAllConnections();
     target.close();
   }
 });
 
 const SHOP = 'https://shop.test';
-const readOnly = { sites: new Set([SHOP, 'https://api.shop.test']), writableSites: new Set<string>() };
+const readOnly: SitePolicy = {
+  sites: new Set([SHOP, 'https://api.shop.test']),
+  writableSites: new Set(),
+  blockedHosts: new Set(),
+};
 const writable = { ...readOnly, writableSites: new Set([SHOP]) };
 const minimal: WalkSettings = { url: `${SHOP}/`, runs: [{ persona: 'noah' }] };
 
@@ -117,8 +145,9 @@ test('the guide tells of every setting, every persona and what each site allows'
     assert.ok(guide.includes(`- ${setting}: `), setting);
   }
   assert.doesNotMatch(guide, /: undefined/);
-  for (const [key, { summary }] of Object.entries(PERSONAS)) {
-    assert.equal(guide.includes(summary), key !== 'uma', key);
+  for (const [key, { name, summary }] of Object.entries(PERSONAS)) {
+    assert.ok(guide.includes(name), key);
+    assert.equal(guide.includes(summary), !(key in UNAVAILABLE_PERSONAS), key);
   }
   assert.match(guide, /https:\/\/shop\.test: may be read and changed/);
   assert.match(guide, /https:\/\/api\.shop\.test: may only be read/);
