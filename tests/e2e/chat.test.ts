@@ -175,6 +175,7 @@ describe('appwalk chat', { concurrency: true }, () => {
       const { text } = await run('stop');
       assert.match(text, /to check by hand\n1\. The order has no way back\.\n\s+Found by: Noah, the Newcomer/);
       assert.match(text, /start at http:\S+\n\s+1\) Click role=link\[name="Open order"\]/);
+      assert.match(text, /Mia, the Mobile Baseline\n\s+- 1 step\(s\) whose result was not recorded/);
       assert.match(text, /stopped before the end/);
     });
   });

@@ -55,6 +55,7 @@ function reportInput(overrides: Partial<Parameters<typeof buildExecutionReport>[
           },
         ],
         flows: [],
+        unrecordedSteps: [],
         findings: [],
         responseVariants: [],
       },
@@ -1162,4 +1163,40 @@ test('every link inside report.html leads to a page that exists, and every flow 
   assert.match(html, /<i>&#39;Pays &lt;now&gt;&#39;<\/i>/, 'the code of the test, escaped');
   assert.match(html, /<b class="target"[^>]*>Pay &quot;now&quot;<\/b> <span class="muted">button<\/span>/);
   assert.match(html, /<span>Noah again<\/span>/, 'two runs of one persona are told apart by their names');
+});
+
+test('what a persona did without recording a result is shown, with its checks', () => {
+  const [base] = reportInput().runs;
+  const unrecordedSteps = [
+    { number: 1, action: 'Click', target: 'role=button[name="Hold"]' },
+    {
+      number: 2,
+      action: 'Verify',
+      target: '#held',
+      expectation: { index: 1, status: 'met' as const, detail: 'Shown.' },
+    },
+  ];
+  const flow = {
+    id: 'run-1-flow-1',
+    title: 'Search',
+    summary: 'Searched.',
+    origin: 'discovered' as const,
+    discoveryVerified: true,
+    replayConfirmed: true,
+    runtimeIssues: [],
+    steps: [],
+  };
+  const render = (flows: Array<typeof flow>) => {
+    const run = { ...base!, expectations: ['The fare is held'], flows, unrecordedSteps };
+    const report = buildExecutionReport(reportInput({ runs: [run] }));
+    return { report, html: renderHtmlReport(report) };
+  };
+  const alone = render([]);
+  assert.deepEqual(alone.report.runs[0]!.expectationResults, [
+    { index: 1, text: 'The fare is held', status: 'met', flows: [] },
+  ]);
+  assert.equal(alone.html.match(/2 steps without a result/g)?.length, 3, 'on the card, and twice on the page');
+  assert.match(alone.html, /ended without saying what came of these steps[^]*<ol class="steps"><li>[^]*Hold/);
+  assert.doesNotMatch(alone.html, /No flows discovered in this run|no flows</);
+  assert.match(render([flow]).html, /Search[^]*<h3>2 more steps without a result<\/h3>/);
 });

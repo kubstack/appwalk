@@ -96,7 +96,9 @@ function describeExpectations(run: ReportRun): string[] {
 function describeRun(run: ReportRun): string {
   const flows = run.flows.filter(({ origin }) => origin === 'discovered');
   const tried = flows.map((flow) => `  - ${flow.title}: ${flowOutcome(flow)}`);
-  return [`- ${run.personaTitle ?? run.name}${flows.length === 0 ? ': completed nothing' : ''}`, ...tried].join('\n');
+  const steps = run.unrecordedSteps.length;
+  if (steps > 0) tried.push(`  - ${steps} ${flows.length > 0 ? 'more ' : ''}step(s) whose result was not recorded`);
+  return [`- ${run.personaTitle ?? run.name}${tried.length === 0 ? ': completed nothing' : ''}`, ...tried].join('\n');
 }
 
 /** What the pages made of the responses that were changed on purpose. */

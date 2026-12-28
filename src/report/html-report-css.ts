@@ -91,6 +91,9 @@ export const REPORT_CSS = `
   .row b{ flex:1; font-weight:500; }
   .row .state{ font-size:14.5px; }
   .rows{ margin-top:28px; }
+  .unrecorded{ margin-top:28px; padding-top:22px; border-top:1px solid var(--line); }
+  .unrecorded h3{ margin-top:0; }
+  .unrecorded > p{ max-width:62ch; margin:4px 0 16px; color:var(--muted); }
 
   .cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); gap:14px; margin-top:18px; }
   .cards.wide{ grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr)); align-items:start; }

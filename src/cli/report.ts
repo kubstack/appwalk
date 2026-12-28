@@ -61,6 +61,13 @@ function reportSteps(
     });
 }
 
+/** The steps of the flow the exploration ended in, if that flow was not completed. */
+function unrecordedSteps(run: ExplorationRun, redactor: ExplorationBatch['redactor']): ReportStep[] {
+  const completed = run.discovery?.flows.length ?? 0;
+  const entries = run.allEntries.filter((entry) => entry.scenarioId === undefined && entry.flowIndex >= completed);
+  return reportSteps(entries, 'Exploration action failed', redactor);
+}
+
 /** Two flow titles that differ only in numbers, case or punctuation (and in the filler words) share a key. Any
  * language: the letters of the title are kept, not just a-z. */
 export function flowSimilarityKey(title: string): string {
@@ -217,6 +224,7 @@ export function writeExecutionReport(
           );
           return test && { title: test.title, code: test.code, skipped: test.skipped, expected: test.expected };
         }),
+        unrecordedSteps: unrecordedSteps(run, batch.redactor),
         findings: run.findings,
         responseVariants: run.responseVariantAudits,
         error: run.error,

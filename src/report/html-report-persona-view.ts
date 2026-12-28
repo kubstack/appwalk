@@ -1,6 +1,6 @@
 import type { ReportStopReason } from './contract.js';
 import { escapeHtml, expectationTone, plural } from './html-report-format.js';
-import { dot, renderFlowRow, renderRuntimeIssues } from './html-report-flow-view.js';
+import { dot, renderFlowRow, renderRuntimeIssues, renderSteps } from './html-report-flow-view.js';
 import { FLOW_STATE_LABEL, FLOW_STATES, type FlowState, type ReportView, type RunView } from './html-report-model.js';
 
 const STOP_REASON_LABEL: Record<ReportStopReason, string> = {
@@ -23,7 +23,9 @@ function renderCounts(run: RunView): string {
     (state) => `<span class="state ${state}">${countIn(run, state)} ${FLOW_STATE_LABEL[state].toLowerCase()}</span>`,
   );
   if (run.run.error) counts.unshift('<span class="state bad">failed</span>');
-  return counts.length > 0 ? counts.join(', ') : 'no flows';
+  if (counts.length > 0) return counts.join(', ');
+  const { unrecordedSteps } = run.run;
+  return unrecordedSteps.length > 0 ? `${plural(unrecordedSteps.length, 'step')} without a result` : 'no flows';
 }
 
 function renderPersonaCard(run: RunView): string {
@@ -60,6 +62,15 @@ export function renderFlowsView(view: ReportView): string {
   </section>`;
 }
 
+/** What the persona did without saying what came of it, so that the report does not keep quiet about it. */
+function renderUnrecorded({ name, run, flows }: RunView): string {
+  const { unrecordedSteps: steps } = run;
+  if (steps.length === 0) return '';
+  const count =
+    flows.length > 0 ? `${steps.length} more ${steps.length === 1 ? 'step' : 'steps'}` : plural(steps.length, 'step');
+  return `<div class="unrecorded"><h3>${count} without a result</h3><p>${escapeHtml(name)} ended without saying what came of ${steps.length === 1 ? 'this step' : 'these steps'}. Appwalk did not repeat ${steps.length === 1 ? 'it, so it shows' : 'them, so they show'} neither that the app works nor that something is wrong.</p>${renderSteps(steps)}</div>`;
+}
+
 /** The page of one persona's run: what it was asked to do, how it ended, and every flow it tried. */
 export function renderRunPage(view: RunView): string {
   const { run } = view;
@@ -88,7 +99,8 @@ export function renderRunPage(view: RunView): string {
     ${run.error ? `<div class="problem bad"><h4>The run failed</h4><p>${escapeHtml(run.error)}</p></div>` : ''}
     ${run.scope ? `<h4>Scope</h4><p>${escapeHtml(run.scope)}</p>` : ''}
     ${expectations.length > 0 ? `<h4>Expectations</h4><ol class="expectations">${expectations.join('')}</ol>` : ''}
-    <div class="rows">${view.flows.map(renderFlowRow).join('') || '<p class="empty">No flows discovered in this run.</p>'}</div>
+    ${view.flows.length > 0 || run.unrecordedSteps.length === 0 ? `<div class="rows">${view.flows.map(renderFlowRow).join('') || '<p class="empty">No flows discovered in this run.</p>'}</div>` : ''}
+    ${renderUnrecorded(view)}
     ${renderRuntimeIssues(
       // The same kind of problem found during a flow's replay is shown on the page of that flow.
       run.runtimeErrors.filter((error) => error.phase === 'exploration' && !error.lifecycle),

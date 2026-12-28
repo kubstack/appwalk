@@ -139,6 +139,10 @@ function renderReplayFailure(failure: NonNullable<ReportFlow['replayFailure']>, 
   ].join('');
 }
 
+export function renderSteps(steps: ReportStep[], isProblem = false): string {
+  return `<ol class="steps">${steps.map((step) => renderStep(step, isProblem)).join('')}</ol>`;
+}
+
 /** What the reader has to know about a flow before its steps: the problem, what was done, and why it is not settled. */
 function renderStory({ flow, state }: FlowView): string {
   const parts: string[] = [];
@@ -198,7 +202,7 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
       <p class="muted">${isProblem ? 'Found by' : 'Tried by'} <a href="#${escapeHtml(run.anchor)}">${escapeHtml(run.name)}</a>${run.role ? `, ${escapeHtml(run.role)}` : ''}${facts.map((fact) => ` · ${fact}`).join('')}${similar ? ` · similar to <a href="#${escapeHtml(similar.flow.id)}">${escapeHtml(similar.flow.title)}</a>` : ''}</p></header>
     ${renderProof(view, report)}
     <div class="columns"><div class="story">${renderStory(view)}</div>
-      <div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? `<ol class="steps">${flow.steps.map((step) => renderStep(step, isProblem)).join('')}</ol>` : '<p class="muted">No recorded steps.</p>'}</div></div>
+      <div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? renderSteps(flow.steps, isProblem) : '<p class="muted">No recorded steps.</p>'}</div></div>
     ${renderVariants(view)}
     ${flow.test ? `<h3>Generated test</h3>${flow.test.skipped ? `<p class="muted">${SKIPPED_TEST_NOTE}</p>` : ''}${renderCode(flow.test.code)}` : ''}
     ${renderNeighbours(isProblem ? report.problems : parent ? [] : run.flows, view)}
