@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.6.1](https://github.com/kubstack/appwalk/compare/v0.6.0...v0.6.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* make a walk in ChatGPT start and correct what the first walk in Claude found ([#68](https://github.com/kubstack/appwalk/issues/68)) ([6939a10](https://github.com/kubstack/appwalk/commit/6939a100f24548ffdbeba942f0d2aae903db8073))
+
 ## [0.6.0](https://github.com/kubstack/appwalk/compare/v0.5.2...v0.6.0) (2026-12-28)
 
 
