@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { PERSONAS } from '../agent/personas.js';
 import { validateConfig } from '../config.js';
 import { assertRunnable, defaultRunOptions, optionsFromConfig, type RunOptions } from '../execution/run-options.js';
-import { assertSiteAllowed, type SitePolicy } from './site-policy.js';
+import { assertSiteAllowed, isWritableSite, type SitePolicy } from './site-policy.js';
 
 const NEEDS_ACCOUNT = 'needs an account on the tested site, and this server cannot sign in yet';
 
@@ -132,19 +132,19 @@ export function planWalk(chosen: WalkSettings, saved: WalkSettings | undefined, 
 }
 
 function assertPermitted(options: RunOptions, policy: SitePolicy): void {
-  const { writableSites } = policy;
   const { origin } = new URL(options.url);
   for (const wanted of [origin, ...options.allowOrigins]) assertSiteAllowed(policy, wanted);
   const allow = options.safetyRules?.allow ?? [];
-  if ((options.allowDestructive || allow.length > 0) && !writableSites.has(origin)) {
+  if ((options.allowDestructive || allow.length > 0) && !isWritableSite(policy, origin)) {
     throw new Error(
       `This server may only read ${origin}. Tell the user that changes need the command line for now, and leave out safety.allow and safety.allowDestructive.`,
     );
   }
-  const elsewhere = allow.find((rule) => ![...writableSites].some((site) => rule.startsWith(`${site}/`)));
+  const writable = policy.writableSites === 'any' ? [origin] : [...policy.writableSites];
+  const elsewhere = allow.find((rule) => !writable.some((site) => rule.startsWith(`${site}/`)));
   if (elsewhere !== undefined) {
     throw new Error(
-      `safety.allow: "${elsewhere}" must be a full address on a site this server may change: ${[...writableSites].join(', ')}.`,
+      `safety.allow: "${elsewhere}" must be a full address on a site this server may change: ${writable.join(', ')}.`,
     );
   }
 }

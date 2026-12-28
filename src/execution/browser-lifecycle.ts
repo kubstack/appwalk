@@ -151,6 +151,21 @@ export function deviceContextOptions(persona?: Persona): Record<string, unknown>
   return contextOptions;
 }
 
+/** How the browsers of a run are started, where it differs from what Playwright does by itself. */
+export interface BrowserSetup {
+  proxyServer?: string;
+  userAgentNote?: string;
+  browserPath?: string;
+  browserArgs?: string[];
+}
+
+/** Playwright takes the login of a proxy apart from its address. */
+function proxySettings(address: string): { server: string; username?: string; password?: string } {
+  const { protocol, host, username, password } = new URL(address);
+  const login = username ? { username: decodeURIComponent(username), password: decodeURIComponent(password) } : {};
+  return { server: `${protocol}//${host}`, ...login };
+}
+
 /**
  * Every browser a run launches, so the run can close all of them when it ends. A browser started by
  * `reopenBrowser` is handed to the caller only inside the new page, and a step that fails afterwards loses that
@@ -160,10 +175,7 @@ export class BrowserTracker {
   private readonly launched = new Set<Browser>();
 
   /** With a proxy, every browser of the run reaches the network through it and in no other way. */
-  constructor(
-    private readonly proxyServer?: string,
-    private readonly userAgentNote?: string,
-  ) {}
+  constructor(private readonly setup: BrowserSetup = {}) {}
 
   async launch(browserType: BrowserType): Promise<Browser> {
     // Playwright's own handlers would close the browser and end the process the moment a signal arrives (exit code
@@ -173,7 +185,9 @@ export class BrowserTracker {
       await browserType.launch({
         handleSIGINT: false,
         handleSIGTERM: false,
-        ...(this.proxyServer ? { proxy: { server: this.proxyServer } } : {}),
+        ...(this.setup.proxyServer ? { proxy: proxySettings(this.setup.proxyServer) } : {}),
+        ...(this.setup.browserPath ? { executablePath: this.setup.browserPath } : {}),
+        ...(this.setup.browserArgs ? { args: this.setup.browserArgs } : {}),
       }),
     );
   }
@@ -186,9 +200,9 @@ export class BrowserTracker {
 
   /** The context option that adds the note to the user agent of a device, or to the browser's own. */
   async userAgentOption(browser: Browser, deviceUserAgent: unknown): Promise<{ userAgent?: string }> {
-    if (!this.userAgentNote) return {};
+    if (!this.setup.userAgentNote) return {};
     const original = typeof deviceUserAgent === 'string' ? deviceUserAgent : await ownUserAgent(browser);
-    return { userAgent: `${original} ${this.userAgentNote}` };
+    return { userAgent: `${original} ${this.setup.userAgentNote}` };
   }
 
   /** Closes every launched browser that is still running. Safe to call more than once. */

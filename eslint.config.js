@@ -21,9 +21,16 @@ export default tseslint.config(
   },
   {
     // Plain Node scripts, outside the TypeScript project.
-    files: ['scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs', 'skill/**/*.mjs'],
     languageOptions: {
-      globals: { process: 'readonly', console: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly' },
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        Buffer: 'readonly',
+        fetch: 'readonly',
+      },
     },
   },
   {

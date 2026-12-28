@@ -5,7 +5,7 @@ import { isPublicAddress } from './public-network.js';
 export interface SitePolicy {
   /** The origins that may be tested, or `any` for every site of the public internet. */
   sites: ReadonlySet<string> | 'any';
-  writableSites: ReadonlySet<string>;
+  writableSites: ReadonlySet<string> | 'any';
   /** Hosts nobody may test, with everything below them. */
   blockedHosts: ReadonlySet<string>;
 }
@@ -45,6 +45,10 @@ export function assertSiteAllowed({ sites, blockedHosts }: SitePolicy, origin: s
 function isPrivateHost(hostname: string): boolean {
   const host = plainHost(hostname).replace(/^\[|\]$/g, '');
   return isIP(host) ? !isPublicAddress(host) : !host.includes('.') || /\.(localhost|local|internal)$/.test(host);
+}
+
+export function isWritableSite({ writableSites }: SitePolicy, origin: string): boolean {
+  return writableSites === 'any' || writableSites.has(origin);
 }
 
 /** A name that ends with a dot is the same host. */

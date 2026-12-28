@@ -60,6 +60,15 @@ test('any public site may be read, except the blocked ones and what is below the
   assert.throws(() => readServerSettings({ ...env, APPWALK_BLOCKED_SITES: 'https://bank.test' }), /is not a host/);
 });
 
+test('a server for one person may let them change any site', () => {
+  const { policy } = readServerSettings({ APPWALK_SITES: '*', APPWALK_WRITABLE_SITES: '*' });
+  const walk = (allow: string) =>
+    planWalk({ url: 'https://mine.test/', runs: [{}], safety: { allow: [allow] } }, undefined, policy);
+  assert.deepEqual(walk('https://mine.test/api/cart').options.safetyRules?.allow, ['https://mine.test/api/cart']);
+  assert.throws(() => walk('https://other.test/**'), /must be a full address/);
+  assert.match(guideText(policy, []), /ask the user once whether the site is theirs/);
+});
+
 test('the host is briefed once and answers one question at a time', async () => {
   const agent = new HostAgent(() => undefined);
   const params = { systemPrompt: 'You are Noah.', tools: [], initialInput: 'Page one' };

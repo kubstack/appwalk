@@ -15,9 +15,11 @@ async function main(): Promise<void> {
   const walks = new WalkRegistry(
     {
       outputRoot: settings.outputRoot,
-      proxyServer: await proxy.listen(),
+      proxyServer: settings.proxy ?? (await proxy.listen()),
+      ...(settings.browserPath ? { browserPath: settings.browserPath } : {}),
+      ...(settings.browserArgs ? { browserArgs: settings.browserArgs } : {}),
       idleMs: settings.idleMs,
-      writableOrigins: settings.policy.writableSites,
+      ...(settings.policy.writableSites === 'any' ? {} : { writableOrigins: settings.policy.writableSites }),
       userAgentNote: `Appwalk/${packageJson.version} (+${settings.publicUrl}/about)`,
     },
     settings.maxActiveWalks,
@@ -30,7 +32,9 @@ async function main(): Promise<void> {
     reportUrl: (id) => `${settings.publicUrl}/reports/${id}`,
     contact: settings.contact,
   });
-  server.listen(settings.port, () => appLogger.info(`Appwalk connector: ${settings.publicUrl}/connector`));
+  server.listen({ port: settings.port, host: settings.host }, () =>
+    appLogger.info(`Appwalk connector: ${settings.publicUrl}/connector`),
+  );
 
   process.once('SIGTERM', () => {
     walks.cancelAll();

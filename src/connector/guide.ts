@@ -49,6 +49,11 @@ ${Object.entries(UNAVAILABLE_SETTINGS)
 }
 
 function siteLines({ sites, writableSites }: SitePolicy): string[] {
+  if (writableSites === 'any') {
+    return [
+      'Any site. Reading needs nothing more. Before a walk may change something, ask the user once whether the site is theirs or they may test it, and say that orders and messages would be real. Never enter a payment card.',
+    ];
+  }
   const listed = sites === 'any' ? writableSites : sites;
   return [
     ...(sites === 'any' ? ['Any public site, only to read it. Not one inside a private network.'] : []),

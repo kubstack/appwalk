@@ -77,6 +77,9 @@ export interface RunLimits {
   writableOrigins?: ReadonlySet<string>;
   /** Added to the user agent, so that the owner of a site can tell who visited it. */
   userAgentNote?: string;
+  /** The browser to start, when it is not the one Playwright installed. */
+  browserPath?: string;
+  browserArgs?: string[];
 }
 
 /** What one persona's run uses from its first browser to its last: the browsers, the safety guard and its record of
@@ -108,7 +111,7 @@ export class RunSession {
     readonly logger: Logger,
     limits: RunLimits = {},
   ) {
-    this.browsers = new BrowserTracker(limits.proxyServer, limits.userAgentNote);
+    this.browsers = new BrowserTracker(limits);
     // The name was checked against the known personas when the options were resolved (`applyConfig`).
     this.persona = args.personaName ? PERSONAS[args.personaName] : undefined;
     this.guardOptions = {

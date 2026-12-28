@@ -12,6 +12,13 @@ export interface ServerSettings {
   outputRoot: string;
   maxActiveWalks: number;
   idleMs: number;
+  /** The address to listen on. Without one, every address of the machine. */
+  host: string | undefined;
+  /** The way out for the browsers in a closed environment that has its own. Without one, the server only lets them
+   * reach public addresses. */
+  proxy: string | undefined;
+  browserPath: string | undefined;
+  browserArgs: string[] | undefined;
   /** Where the owner of a visited site can write to. */
   contact: string | undefined;
 }
@@ -32,6 +39,10 @@ export function readServerSettings(env: NodeJS.ProcessEnv): ServerSettings {
     maxActiveWalks: wholeNumber(env, 'APPWALK_MAX_ACTIVE_WALKS', 3),
     idleMs: wholeNumber(env, 'APPWALK_IDLE_MINUTES', 10) * 60_000,
     contact: env.APPWALK_CONTACT || undefined,
+    host: env.HOST || undefined,
+    proxy: env.APPWALK_PROXY || undefined,
+    browserPath: env.APPWALK_BROWSER || undefined,
+    browserArgs: env.APPWALK_BROWSER_ARGS?.split(' ').filter(Boolean),
   };
 }
 
@@ -43,10 +54,13 @@ function readSitePolicy(env: NodeJS.ProcessEnv): SitePolicy {
     );
   }
   const sites = listed.join() === '*' ? 'any' : new Set(listed.map(normalizeOrigin));
-  const writableSites = new Set(entries(env.APPWALK_WRITABLE_SITES).map(normalizeOrigin));
+  const blockedHosts = new Set(entries(env.APPWALK_BLOCKED_SITES).map(parseHost));
+  const writable = entries(env.APPWALK_WRITABLE_SITES);
+  if (sites === 'any' && writable.join() === '*') return { sites, writableSites: 'any', blockedHosts };
+  const writableSites = new Set(writable.map(normalizeOrigin));
   const unlisted = [...writableSites].find((site) => sites !== 'any' && !sites.has(site));
   if (unlisted) throw new Error(`APPWALK_WRITABLE_SITES names ${unlisted}, which is not in APPWALK_SITES.`);
-  return { sites, writableSites, blockedHosts: new Set(entries(env.APPWALK_BLOCKED_SITES).map(parseHost)) };
+  return { sites, writableSites, blockedHosts };
 }
 
 function entries(list: string | undefined): string[] {

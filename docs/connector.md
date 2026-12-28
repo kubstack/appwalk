@@ -71,6 +71,8 @@ The second and third need the site in `APPWALK_WRITABLE_SITES`. The [limits of t
 | `APPWALK_OUTPUT`           | No       | Where the files of each walk are written. Defaults to `./appwalk-output`, in the Docker image `/tmp/appwalk-output`.                                                   |
 | `PORT`                     | No       | Defaults to `3000`.                                                                                                                                                    |
 
+For a server that one person runs for themselves in a closed environment, such as the one where a chat assistant runs code, `*` in `APPWALK_WRITABLE_SITES` lets them change any site, `HOST` sets the address to listen on, `APPWALK_PROXY` the way out of that environment in place of the built-in proxy, and `APPWALK_BROWSER` and `APPWALK_BROWSER_ARGS` the browser to start. `skill/appwalk` does this; `node scripts/build-skill.mjs` packs it into one archive.
+
 The repository has a `Dockerfile`. On Railway, create a separate project from the repository, set `APPWALK_SITES`, use `/health` as the health check and generate a domain. In Claude on the web, add `https://<domain>/connector` as a custom connector without sign-in; it is then available on the phone too. The connector speaks the Model Context Protocol, so `/mcp`, the usual address for it, works as well.
 
 Reports are found by a random id. They and the saved settings are lost when the server restarts.

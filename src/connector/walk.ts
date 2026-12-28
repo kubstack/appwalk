@@ -129,13 +129,8 @@ export class Walk {
     this.directory = execution.path;
     // The server has no files of the user, and none of its own may be offered to a page.
     const options = { ...planned, output: execution.path, uploadsDir: join(execution.path, 'uploads') };
-    const { proxyServer, writableOrigins, userAgentNote } = this.setup;
-    const driver: RunDriver = {
-      agentFor: () => this.agent.nextRun(),
-      proxyServer,
-      writableOrigins,
-      userAgentNote,
-    };
+    const { outputRoot: _root, idleMs: _idle, ...limits } = this.setup;
+    const driver: RunDriver = { agentFor: () => this.agent.nextRun(), ...limits };
     const batch = await exploreRuns(options, execution.id, this.cancellation.signal, redactorForArgs(options), driver);
     writeDiscoveryArtifacts(batch);
     if (batch.confirmedFlows.length === 0) return writeExecutionReport(batch, 'run', execution);
