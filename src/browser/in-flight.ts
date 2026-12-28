@@ -18,15 +18,20 @@ export interface InFlightTracker {
   dispose(): void;
 }
 
-export function trackInFlight(context: BrowserContext): InFlightTracker {
+/** `counts` narrows it to some of the requests. */
+export function trackInFlight(
+  context: BrowserContext,
+  counts: (request: Request) => boolean = () => true,
+): InFlightTracker {
   const pending = new Set<Request>();
   let lastActivityAt = Date.now();
   const onRequest = (request: Request): void => {
+    if (!counts(request)) return;
     pending.add(request);
     lastActivityAt = Date.now();
   };
   const onDone = (request: Request): void => {
-    pending.delete(request);
+    if (!pending.delete(request)) return;
     lastActivityAt = Date.now();
   };
   context.on('request', onRequest);

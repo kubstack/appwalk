@@ -60,6 +60,11 @@ function forgetRouteArm(page: Page, arm: TransientRouteArm): void {
   if (arms.size === 0) pendingRouteArms.delete(page);
 }
 
+/** Whether a delay or a failure is armed for the next matching request of this page. */
+export function hasPendingSimulation(page: Page): boolean {
+  return pendingRouteArms.has(page);
+}
+
 async function unrouteArm(page: Page, arm: TransientRouteArm): Promise<boolean> {
   try {
     await page.unroute(arm.urlPattern, arm.handler);

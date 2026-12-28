@@ -1,5 +1,5 @@
 import { stat } from 'node:fs/promises';
-import type { Browser, BrowserContext, BrowserContextOptions, Download, JSHandle, Page } from 'playwright';
+import type { Browser, BrowserContext, BrowserContextOptions, Download, JSHandle, Page, Request } from 'playwright';
 import { describeFileContent } from './downloaded-file.js';
 import { toStepResult } from './snapshot.js';
 import { resolveLocator } from './locator.js';
@@ -8,7 +8,7 @@ import { assertValidBurstCount } from '../limits.js';
 import { assertValidWebUrl } from '../url.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { clearUnusedDialogHandler } from './dialog.js';
-import { clearUnusedRouteHandlers } from './network-simulation.js';
+import { clearUnusedRouteHandlers, hasPendingSimulation } from './network-simulation.js';
 import { waitForContent } from './page-faults.js';
 import { trackInFlight } from './in-flight.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
@@ -18,6 +18,11 @@ export * from './network-simulation.js';
 
 /** How long to let a page answer an action before the page is read: a request, a debounce, a transition. */
 const SETTLE_MS = 500;
+/** How much longer to wait when the application has not answered yet. Until then the page often still shows what was
+ * there before the action, such as the page a link leads away from. */
+const ANSWER_TIMEOUT_MS = 2500;
+/** No new request for this long counts as answered, so one that a response leads to is still caught. */
+const QUIET_MS = 100;
 export const ACTION_TIMEOUT_MS = 5000;
 export const NAVIGATION_TIMEOUT_MS = 20000;
 /** How long a clicked download control may take to start the download. Longer than a normal action: exports are
@@ -154,7 +159,10 @@ async function captureStorageSummary(page: Page): Promise<string> {
 }
 
 async function stepResultWithStorage(page: Page): Promise<StepResult> {
-  const result = await toStepResult(page);
+  return withStorage(page, await toStepResult(page));
+}
+
+async function withStorage(page: Page, result: StepResult): Promise<StepResult> {
   const storage = await captureStorageSummary(page);
   return { ...result, snapshot: `${result.snapshot}\n\n${storage}` };
 }
@@ -182,6 +190,31 @@ export function isPointerInterceptionError(error: unknown): boolean {
   );
 }
 
+/** Carries out an action and reads the page once the application has answered what the action sent. A simulated delay or
+ * failure is not waited for: the persona wants to see the page meanwhile. */
+async function actAndRead(page: Page, act: () => Promise<unknown>): Promise<StepResult> {
+  const simulated = hasPendingSimulation(page);
+  const inFlight = trackInFlight(page.context(), (request) => asksTheApplication(request, page));
+  let unanswered = 0;
+  try {
+    await act();
+    await page.waitForTimeout(SETTLE_MS);
+    if (!simulated && inFlight.pending() > 0) unanswered = await inFlight.waitForIdle(ANSWER_TIMEOUT_MS, QUIET_MS);
+  } finally {
+    inFlight.dispose();
+  }
+  const result = await toStepResult(page);
+  if (unanswered === 0) return result;
+  const note = `Still loading: the application has not answered ${unanswered} request${unanswered === 1 ? '' : 's'} yet, so the page may still change. Use waitFor on what should come before you judge it.`;
+  return { ...result, snapshot: `${result.snapshot}\n\n${note}` };
+}
+
+/** Whether the answer to a request can change what a page shows: a script or a navigation asked the page's own site. */
+function asksTheApplication(request: Request, page: Page): boolean {
+  if (!['document', 'fetch', 'xhr'].includes(request.resourceType())) return false;
+  return new URL(request.url()).origin === new URL(page.url()).origin;
+}
+
 export async function click(
   page: Page,
   locator: string,
@@ -189,17 +222,17 @@ export async function click(
   modifiers?: ClickModifier[],
 ): Promise<StepResult> {
   const options: ClickOptions = { button, modifiers };
-  try {
-    await resolveLocator(page, locator).click(options);
-  } catch (err) {
-    // A modal/overlay from a previous action can intercept pointer events on the next
-    // click. Escape closes most modal libraries — retry once before giving up.
-    if (!isPointerInterceptionError(err)) throw err;
-    await page.keyboard.press('Escape');
-    await resolveLocator(page, locator).click(options);
-  }
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, async () => {
+    try {
+      await resolveLocator(page, locator).click(options);
+    } catch (err) {
+      // A modal/overlay from a previous action can intercept pointer events on the next
+      // click. Escape closes most modal libraries — retry once before giving up.
+      if (!isPointerInterceptionError(err)) throw err;
+      await page.keyboard.press('Escape');
+      await resolveLocator(page, locator).click(options);
+    }
+  });
 }
 
 export async function doubleClick(
@@ -208,21 +241,15 @@ export async function doubleClick(
   button?: ClickButton,
   modifiers?: ClickModifier[],
 ): Promise<StepResult> {
-  await resolveLocator(page, locator).dblclick({ button, modifiers });
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).dblclick({ button, modifiers }));
 }
 
 export async function fill(page: Page, locator: string, value: string): Promise<StepResult> {
-  await resolveLocator(page, locator).fill(value);
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).fill(value));
 }
 
 export async function select(page: Page, locator: string, value: string | string[]): Promise<StepResult> {
-  await resolveLocator(page, locator).selectOption(value);
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).selectOption(value));
 }
 
 /** The element with the keyboard focus, also inside a web component. Runs in the page. */
@@ -269,9 +296,7 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
   });
   const shown = focusable || (await target.isVisible());
   const before = await page.evaluateHandle(focusedElement);
-  await target.press(key);
-  await page.waitForTimeout(SETTLE_MS);
-  const result = await toStepResult(page);
+  const result = await actAndRead(page, () => target.press(key));
   if (focusable) {
     const focus = await describeFocus(page, before);
     return focus ? { ...result, snapshot: `${result.snapshot}\n\nKeyboard: ${focus}` } : result;
@@ -283,15 +308,11 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
 }
 
 export async function check(page: Page, locator: string): Promise<StepResult> {
-  await resolveLocator(page, locator).check();
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).check());
 }
 
 export async function uncheck(page: Page, locator: string): Promise<StepResult> {
-  await resolveLocator(page, locator).uncheck();
-  await page.waitForTimeout(SETTLE_MS);
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, locator).uncheck());
 }
 
 export async function hover(page: Page, locator: string): Promise<StepResult> {
@@ -300,23 +321,19 @@ export async function hover(page: Page, locator: string): Promise<StepResult> {
 }
 
 export async function dragAndDrop(page: Page, source: string, target: string): Promise<StepResult> {
-  await resolveLocator(page, source).dragTo(resolveLocator(page, target));
-  return toStepResult(page);
+  return actAndRead(page, () => resolveLocator(page, source).dragTo(resolveLocator(page, target)));
 }
 
 export async function goBack(page: Page): Promise<StepResult> {
-  await page.goBack();
-  return stepResultWithStorage(page);
+  return withStorage(page, await actAndRead(page, () => page.goBack()));
 }
 
 export async function goForward(page: Page): Promise<StepResult> {
-  await page.goForward();
-  return stepResultWithStorage(page);
+  return withStorage(page, await actAndRead(page, () => page.goForward()));
 }
 
 export async function reload(page: Page): Promise<StepResult> {
-  await page.reload();
-  return stepResultWithStorage(page);
+  return withStorage(page, await actAndRead(page, () => page.reload()));
 }
 
 /** Removes one cookie, or all cookies when no name is supplied, so the next request can exercise
@@ -564,8 +581,6 @@ const BURST_REPEAT_TIMEOUT_MS = 1000;
 /** How long a burst waits for the answers to what it sent. The request set is read right after, so a server
  * slower than the click settle would otherwise have its duplicates counted in the next step instead. */
 const BURST_RESPONSE_TIMEOUT_MS = 5000;
-/** No new request for this long counts as idle, so a follow-up request triggered by a response is still caught. */
-const BURST_QUIET_MS = 100;
 
 /** What Playwright's failure to act on the target means, in words: Playwright's own message is a timeout with a call
  * log, which says nothing about whether the target left, was disabled, or was covered. */
@@ -632,7 +647,7 @@ export async function burst(
       throw new Error(`burst: no repetition could be performed: ${stoppedReason}.`);
     }
     await page.waitForTimeout(SETTLE_MS);
-    unanswered = await inFlight.waitForIdle(BURST_RESPONSE_TIMEOUT_MS, BURST_QUIET_MS);
+    unanswered = await inFlight.waitForIdle(BURST_RESPONSE_TIMEOUT_MS, QUIET_MS);
   } finally {
     inFlight.dispose();
   }

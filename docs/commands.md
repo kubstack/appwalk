@@ -50,6 +50,8 @@ Locators use Appwalk syntax such as `role=button[name="Submit"]`, `text="Continu
 
 `clearCookie` and `clearStorage` take a login away: the first deletes one cookie or all of them, the second one key or everything in the page's `localStorage` and `sessionStorage`. Both results list what is left. A login kept in IndexedDB cannot be removed this way.
 
+After an action such as a click, a key or `goBack`, the page is read once the application has answered the requests the action sent to its own site, but no later than about three seconds after it. When an answer is still missing then, the result says so. A delay or failure armed with `simulateLatency` or `simulateFailure` is not waited for, so the agent sees the page as it is meanwhile.
+
 `pressKey` focuses its element first; when the element cannot take keyboard focus (a clickable `div`, a link without `href`), the result says so, since the key then never reaches it. Otherwise it says where the focus is after the key, which the page itself does not tell the model.
 
 When an action's locator or address names a number of three or more digits that first appeared after the flow's own change (the order it just placed, the ticket it just opened), its result says so: that record gets another number on the next run, so the step would find an old one when the flow is replayed. The action still runs.
