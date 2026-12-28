@@ -17,7 +17,9 @@ import {
   hasCheckOf,
   MAX_EMPTY_FLOW_ENDINGS,
   MAX_INVALID_FLOW_COMPLETES,
+  MAX_CHECK_STEPS_BEYOND_BUDGET,
   MISSING_CHECK,
+  uncheckedExpectationsNote,
   nextFlowInput,
   pageObservation,
   readCompletion,
@@ -117,7 +119,10 @@ export class Exploration {
           turn = await this.requestCheck(flow, ending);
           continue;
         }
-      } else if (flow.ending && !belongsToCheck(turn)) {
+      } else if (
+        flow.ending &&
+        (!belongsToCheck(turn) || flow.checkStepsBeyondBudget >= MAX_CHECK_STEPS_BEYOND_BUDGET)
+      ) {
         // Moving on instead of adding the missing check completes the flow the way the agent already said, so nothing
         // done from here on ends up among its steps.
         ending = flow.ending;
@@ -133,8 +138,8 @@ export class Exploration {
         continue;
       }
       // A final provider turn may still classify the last observed browser state as a
-      // completed flow, but it must never be allowed to execute another browser action.
-      if (turn.type === 'text' || this.actionCount >= maxSteps) {
+      // completed flow, but it must never be allowed to execute another browser action, except for the check it was sent back for.
+      if (turn.type === 'text' || (this.actionCount >= maxSteps && !flow.ending)) {
         const next: ProviderTurn | undefined = await this.requestReport(systemPrompt, flow, turn);
         if (next) {
           turn = next;
@@ -169,6 +174,10 @@ export class Exploration {
 
   private get stepsRemaining(): number {
     return this.options.maxSteps - this.actionCount;
+  }
+
+  private uncheckedExpectations(): string {
+    return uncheckedExpectationsNote(this.options.expectations ?? [], this.expectationObservations);
   }
 
   /** Built once: the upload directory is user-owned input, not something the run changes. */
@@ -276,6 +285,7 @@ export class Exploration {
     const { logger, signal } = this.options;
     if (flow.askedToReport || !finalStateOf(this.history.slice(flow.startIndex))) return undefined;
     flow.askedToReport = true;
+    const request = UNREPORTED + this.uncheckedExpectations();
     this.ending = true;
     logger?.debug('flow.report_requested', 'Agent ended the exploration in the middle of a flow', {
       flowIndex: flow.index,
@@ -283,14 +293,14 @@ export class Exploration {
     try {
       if (turn.type === 'tool_call') {
         return await this.provider.continue(
-          { toolCallId: turn.toolCall.id, toolName: turn.toolCall.name, result: UNREPORTED },
+          { toolCallId: turn.toolCall.id, toolName: turn.toolCall.name, result: request },
           { signal, beforeEnding: true },
         );
       }
       const current = await toStepResult(this.page, this.redactor);
       const state = checkpointInput(this.history, flow.startIndex, current, this.flows, this.stepsRemaining);
       this.lastContextResetAt = this.actionCount;
-      return await this.startContext(systemPrompt, `${state}\n\n${UNREPORTED}`, await this.screenshot(), true);
+      return await this.startContext(systemPrompt, `${state}\n\n${request}`, await this.screenshot(), true);
     } catch (error) {
       if (signal?.aborted) throw error;
       logger?.debug('flow.report_failed', 'Could not ask about the unfinished flow', {
@@ -344,7 +354,7 @@ export class Exploration {
 
   /** Whether to send a flow back for a check of its outcome. Once per flow: it may have nothing to check. */
   private lacksCheck(flow: ActiveFlow, { input }: FlowEnding): boolean {
-    if (flow.ending || this.stepsRemaining <= 0) return false;
+    if (flow.ending) return false;
     const { outcome } = readCompletion(input, this.redactor);
     const steps = this.history.slice(flow.startIndex);
     if (outcome === 'not_tested' || !finalStateOf(steps) || hasCheckOf(outcome, steps)) return false;
@@ -357,7 +367,7 @@ export class Exploration {
       flowIndex: flow.index,
     });
     try {
-      return await this.answer(ending.toolCall, MISSING_CHECK);
+      return await this.answer(ending.toolCall, MISSING_CHECK + this.uncheckedExpectations());
     } catch (error) {
       // The flow itself is complete, so it is kept before the failure ends the exploration.
       await this.completeFlow(flow, ending);
@@ -455,7 +465,8 @@ export class Exploration {
       });
     }
     await this.record(step, flow);
-    this.actionCount += cost;
+    if (this.stepsRemaining > 0) this.actionCount += cost;
+    else flow.checkStepsBeyondBudget += 1;
     // The budget is not a note: a context checkpoint carries the notes over and states the budget itself.
     const observed = result ? pageObservation(result) : `Error:\n${pageContent(error!)}`;
     return { step, notes, resultText: [observed, ...notes, remainingBudgetLine(this.stepsRemaining)].join('\n') };

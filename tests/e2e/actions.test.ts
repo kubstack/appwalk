@@ -1128,6 +1128,7 @@ test('pressKey says where the keyboard focus is after the key', async () => {
       const result = await executeToolCall(page, { id: '1', name: 'pressKey', input: { locator, key } });
       return /^Keyboard: (.*)$/m.exec(result.snapshot)?.[1];
     };
+    assert.equal(await focusAfter('body', 'Tab'), 'the focus is now on input "Title".', 'the first key on a page');
     assert.equal(await focusAfter('#title', 'Tab'), 'the focus is now on textarea "Note".');
     assert.equal(await focusAfter('#trap', 'Tab'), 'the focus stayed on textarea "Note".');
     assert.equal(await focusAfter('#title', 'a'), 'the focus stayed on input "Title".', 'the value is not repeated');

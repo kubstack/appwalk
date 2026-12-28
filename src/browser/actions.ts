@@ -272,7 +272,10 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
   const target = resolveLocator(page, locator);
   const focusable = await target.evaluate((element) => {
     (element as HTMLElement).focus();
-    return element.matches(':focus, :focus-within');
+    // A key pressed on the page itself goes to the page, as it does before anything is focused.
+    return (
+      element === document.body || element === document.documentElement || element.matches(':focus, :focus-within')
+    );
   });
   const shown = focusable || (await target.isVisible());
   const before = await page.evaluateHandle(focusedElement);

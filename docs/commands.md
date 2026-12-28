@@ -52,7 +52,7 @@ Locators use Appwalk syntax such as `role=button[name="Submit"]`, `text="Continu
 
 After an action that can change the page, and after the start page opens, the page is read once the data, code and styles it asked for have come, from any site, but no later than about three seconds after it. When an answer is still missing then, the result names the site. A delay or failure armed with `simulateLatency` or `simulateFailure` is not waited for, so the agent sees the page as it is meanwhile.
 
-`pressKey` focuses its element first; when the element cannot take keyboard focus (a clickable `div`, a link without `href`), the result says so, since the key then never reaches it. Otherwise it says where the focus is after the key, which the page itself does not tell the model.
+`pressKey` focuses its element first; when the element cannot take keyboard focus (a clickable `div`, a link without `href`), the result says so, since the key then never reaches it. A key on `body` goes to the page, as the first Tab of a visitor does. Otherwise it says where the focus is after the key, which the page itself does not tell the model.
 
 When an action's locator or address names a number of three or more digits that first appeared after the flow's own change (the order it just placed, the ticket it just opened), its result says so: that record gets another number on the next run, so the step would find an old one when the flow is replayed. The action still runs.
 

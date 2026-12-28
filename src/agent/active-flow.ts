@@ -45,6 +45,8 @@ export class ActiveFlow {
   readonly startSnapshot: string;
   /** How the agent ended the flow, once it was sent back for the check it lacked. Only that check still belongs to it. */
   ending: FlowEnding | undefined;
+  /** Steps taken for that check after the action budget was spent. */
+  checkStepsBeyondBudget = 0;
   /** Whether the agent was told, as it ended the exploration, that this flow is not recorded. */
   askedToReport = false;
   private readonly startMarks: RecordMarks;

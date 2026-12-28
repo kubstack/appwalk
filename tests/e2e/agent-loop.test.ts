@@ -1208,7 +1208,7 @@ test('a flow completed without a check of its outcome is sent back once, and ver
     locator: '#toast',
     value: 'Položka je v koši',
   });
-  const run = async (turns: ProviderTurn[], maxSteps: number) => {
+  const run = async (turns: ProviderTurn[], maxSteps: number, expectations?: string[]) => {
     const page = await browser.newPage();
     const html = `<button id="remove" onclick="document.querySelector('#toast').textContent = 'Položka je v koši'">X</button><p id="toast"></p>`;
     await page.goto(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
@@ -1224,7 +1224,11 @@ test('a flow completed without a check of its outcome is sent back once, and ver
         return turns.shift() ?? { type: 'text', text: 'Done.' };
       },
     };
-    const { flows, history } = await runAgentLoop(page, provider, { maxSteps, persona: PERSONAS.casey });
+    const { flows, history } = await runAgentLoop(page, provider, {
+      maxSteps,
+      expectations,
+      persona: PERSONAS.casey,
+    });
     const actions = flows.map((flow) =>
       history.slice(flow.startIndex, flow.endIndex + 1).map(({ toolCall }) => toolCall?.name),
     );
@@ -1232,6 +1236,7 @@ test('a flow completed without a check of its outcome is sent back once, and ver
       flows,
       actions,
       started,
+      answers,
       asked: answers.filter((answer) => answer.startsWith('Not completed yet')).length,
     };
   };
@@ -1269,8 +1274,18 @@ test('a flow completed without a check of its outcome is sent back once, and ver
     assert.equal(shown.flows[0]?.verified, true);
 
     const noBudget = await run([remove, complete], 1);
-    assert.equal(noBudget.asked, 0, 'there is no action left to check with');
+    assert.equal(noBudget.asked, 1);
     assert.equal(noBudget.flows.length, 1);
+
+    const spent = await run([remove, complete, check, complete], 1);
+    assert.equal(spent.flows[0]?.verified, true, 'the check is made although no action is left');
+    const endless = await run([remove, complete, ...Array<ProviderTurn>(9).fill(missing)], 1);
+    assert.equal(endless.actions[0]!.length, 1 + 5 + 1, 'only so many checks are made without a budget');
+
+    const expected = await run([remove, complete, check, complete], 9, ['It says so', 'It can be undone']);
+    assert.match(expected.answers[1]!, /^Not completed yet[^]*no check yet:\n1\. It says so\n2\. It can be undone\n/);
+    const oneLeft = await run([remove, check, { type: 'text', text: '' }], 9, ['It says so', 'It can be undone']);
+    assert.match(oneLeft.started[1]!, /Not ended yet[^]*no check yet:\n2\. It can be undone\n/);
   } finally {
     await browser.close();
   }
