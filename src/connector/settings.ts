@@ -19,6 +19,8 @@ export interface ServerSettings {
   proxy: string | undefined;
   browserPath: string | undefined;
   browserArgs: string[] | undefined;
+  /** The page that tells the owner of a visited site what Appwalk is. */
+  aboutUrl: string;
   /** Where the owner of a visited site can write to. */
   contact: string | undefined;
 }
@@ -29,10 +31,12 @@ export function readServerSettings(env: NodeJS.ProcessEnv): ServerSettings {
   const publicUrl =
     env.APPWALK_PUBLIC_URL ||
     (env.RAILWAY_PUBLIC_DOMAIN ? `https://${env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${port}`);
+  const reachedAt = publicUrl.replace(/\/+$/, '');
   const policy = readSitePolicy(env);
   return {
     port,
-    publicUrl: publicUrl.replace(/\/+$/, ''),
+    publicUrl: reachedAt,
+    aboutUrl: env.APPWALK_ABOUT_URL || `${reachedAt}/about`,
     policy,
     profiles: env.APPWALK_PROFILES ? readSiteProfiles(env.APPWALK_PROFILES, policy) : new Map(),
     outputRoot: env.APPWALK_OUTPUT || './appwalk-output',

@@ -96,7 +96,7 @@ function registerSetupTools(server: McpServer, { plans, profiles, policy }: Tool
     {
       title: 'Save the settings of a site',
       description:
-        'Keeps a prepared setup as the settings of its site, replacing the ones saved before. Only when the user asks for it. They last until the server restarts. Returns them as a configuration file for the command line too.',
+        'Keeps a prepared setup as the settings of its site, replacing the ones saved before. Only when the user asks for it. They last until Appwalk restarts. Returns them as a configuration file too, which the user can keep.',
       inputSchema: { setupId },
       annotations: PREPARES,
     },
@@ -107,7 +107,7 @@ function registerSetupTools(server: McpServer, { plans, profiles, policy }: Tool
         profiles.save(origin, settings);
         const file = stringify({ version: 1, ...settings, runs: options.runs });
         return text(
-          `Saved for ${origin} until the server restarts. The same as a configuration file, which on the command line also needs a provider and a model:\n\n${file}`,
+          `Saved for ${origin} until Appwalk restarts. The same as a configuration file, which on the command line also needs a provider and a model:\n\n${file}`,
         );
       }),
   );

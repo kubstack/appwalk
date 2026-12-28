@@ -5,14 +5,14 @@ import { validateConfig } from '../config.js';
 import { assertRunnable, defaultRunOptions, optionsFromConfig, type RunOptions } from '../execution/run-options.js';
 import { assertSiteAllowed, isWritableSite, type SitePolicy } from './site-policy.js';
 
-const NEEDS_ACCOUNT = 'needs an account on the tested site, and this server cannot sign in yet';
+const NEEDS_ACCOUNT = 'needs an account on the tested site, and signing in is not possible here yet';
 
-/** Personas this server cannot send, with the reason to give the user. The command line has them all. */
+/** Personas the connector cannot send, with the reason to give the user. The command line has them all. */
 export const UNAVAILABLE_PERSONAS: Readonly<Record<string, string>> = {
   rosa: NEEDS_ACCOUNT,
   iris: NEEDS_ACCOUNT,
   gail: NEEDS_ACCOUNT,
-  uma: 'uploads files the user prepared, and this server has none',
+  uma: 'uploads files the user prepared, which is not possible here yet',
 };
 const HOSTED_PERSONAS = Object.entries(PERSONAS).filter(([key]) => !(key in UNAVAILABLE_PERSONAS));
 
@@ -64,7 +64,7 @@ export const WALK_SETTINGS = z.strictObject({
     .boolean()
     .optional()
     .describe('Also show you a picture of the page after each action, for layout and graphics. Slower. Default: off.'),
-  browser: z.enum(['chromium']).optional().describe('This server has only Chromium. Default: chromium.'),
+  browser: z.enum(['chromium']).optional().describe('Only Chromium is available here. Default: chromium.'),
   safety: z
     .strictObject({
       allow: addressRules
@@ -89,18 +89,18 @@ export const WALK_SETTINGS = z.strictObject({
 
 export type WalkSettings = z.infer<typeof WALK_SETTINGS>;
 
-/** Settings of the configuration file that this server does not take, with the reason to give the user. */
+/** Settings of the configuration file that the connector does not take, with the reason to give the user. */
 export const UNAVAILABLE_SETTINGS: Readonly<Record<string, string>> = {
   auth: 'signing in to the tested site is not possible yet; never ask for a password in the conversation',
   accounts: 'signing in to the tested site is not possible yet',
-  uploads: 'files of the user are not on this server, so the persona uma is missing too',
+  uploads: 'files of the user cannot be used here yet, so the persona uma is missing too',
   responses: 'variants of server responses need a model of their own, which only the command line has',
   trace: 'Playwright traces are saved only by the command line',
   persona: 'said for each entry of runs',
   maxConcurrentPersonas: 'personas take turns, because one conversation leads them all',
   provider: 'not needed: you decide the steps',
   model: 'not needed: you decide the steps',
-  output: 'the report is a link',
+  output: 'the report comes with the result',
 };
 
 /** Settings that were checked and can be started as they are. */
@@ -137,14 +137,14 @@ function assertPermitted(options: RunOptions, policy: SitePolicy): void {
   const allow = options.safetyRules?.allow ?? [];
   if ((options.allowDestructive || allow.length > 0) && !isWritableSite(policy, origin)) {
     throw new Error(
-      `This server may only read ${origin}. Tell the user that changes need the command line for now, and leave out safety.allow and safety.allowDestructive.`,
+      `${origin} may only be read here. Tell the user that changes need the command line for now, and leave out safety.allow and safety.allowDestructive.`,
     );
   }
   const writable = policy.writableSites === 'any' ? [origin] : [...policy.writableSites];
   const elsewhere = allow.find((rule) => !writable.some((site) => rule.startsWith(`${site}/`)));
   if (elsewhere !== undefined) {
     throw new Error(
-      `safety.allow: "${elsewhere}" must be a full address on a site this server may change: ${writable.join(', ')}.`,
+      `safety.allow: "${elsewhere}" must be a full address on a site that may be changed here: ${writable.join(', ')}.`,
     );
   }
 }

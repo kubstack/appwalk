@@ -66,6 +66,7 @@ The second and third need the site in `APPWALK_WRITABLE_SITES`. The [limits of t
 | `APPWALK_CONTACT`          | No       | The e-mail address on the page for owners of visited sites. Without it, the page points to the issues of the project.                                                  |
 | `APPWALK_PROFILES`         | No       | Settings known from the start: a YAML list with one configuration for each site, without passwords.                                                                    |
 | `APPWALK_PUBLIC_URL`       | No       | The address of the server, used in links to reports. On Railway it is the domain of the service.                                                                       |
+| `APPWALK_ABOUT_URL`        | No       | The page about Appwalk that the browser names to visited sites. By default the server's own `/about`.                                                                  |
 | `APPWALK_MAX_ACTIVE_WALKS` | No       | How many walks may hold a browser at once. Defaults to `3`.                                                                                                            |
 | `APPWALK_IDLE_MINUTES`     | No       | A walk that Claude leaves for this long ends by itself and is reported as far as it got. Defaults to `10`.                                                             |
 | `APPWALK_OUTPUT`           | No       | Where the files of each walk are written. Defaults to `./appwalk-output`, in the Docker image `/tmp/appwalk-output`.                                                   |

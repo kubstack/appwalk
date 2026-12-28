@@ -41,6 +41,7 @@ test('the server settings need a list of sites and refuse what is not an origin'
   });
   assert.deepEqual(settings.policy.sites, new Set(['https://a.test', 'https://b.test']));
   assert.equal(settings.publicUrl, 'https://walk.up.railway.app');
+  assert.equal(settings.aboutUrl, 'https://walk.up.railway.app/about');
 });
 
 test('any public site may be read, except the blocked ones and what is below them', () => {
@@ -185,8 +186,8 @@ test('saved settings fill what was not said, and what was said wins', () => {
 test('changing a site needs leave for that site', () => {
   const everything: WalkSettings = { ...minimal, safety: { allowDestructive: true } };
   const cart = (rule: string): WalkSettings => ({ ...minimal, safety: { allow: [rule] } });
-  assert.throws(() => planWalk(everything, undefined, readOnly), /may only read/);
-  assert.throws(() => planWalk(cart(`${SHOP}/api/cart`), undefined, readOnly), /may only read/);
+  assert.throws(() => planWalk(everything, undefined, readOnly), /may only be read here/);
+  assert.throws(() => planWalk(cart(`${SHOP}/api/cart`), undefined, readOnly), /may only be read here/);
   assert.equal(planWalk(everything, undefined, writable).options.allowDestructive, true);
   assert.deepEqual(planWalk(cart(`${SHOP}/api/cart`), undefined, writable).options.safetyRules?.allow, [
     `${SHOP}/api/cart`,

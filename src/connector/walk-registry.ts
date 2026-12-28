@@ -38,12 +38,12 @@ export class WalkRegistry {
   /** The walk with this id, or an error that says why there may be none. */
   require(id: string): Walk {
     const walk = this.walks.get(id);
-    if (!walk) throw new Error('There is no such walk. It may have been removed when the server restarted.');
+    if (!walk) throw new Error('There is no such walk. It may have been removed when Appwalk restarted.');
     return walk;
   }
 
   cancelAll(): void {
-    for (const walk of this.walks.values()) walk.cancel('The server is shutting down.');
+    for (const walk of this.walks.values()) walk.cancel('Appwalk is shutting down.');
   }
 
   private forgetOldest(): void {

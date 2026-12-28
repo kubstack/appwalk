@@ -20,7 +20,7 @@ async function main(): Promise<void> {
       ...(settings.browserArgs ? { browserArgs: settings.browserArgs } : {}),
       idleMs: settings.idleMs,
       ...(settings.policy.writableSites === 'any' ? {} : { writableOrigins: settings.policy.writableSites }),
-      userAgentNote: `Appwalk/${packageJson.version} (+${settings.publicUrl}/about)`,
+      userAgentNote: `Appwalk/${packageJson.version} (+${settings.aboutUrl})`,
     },
     settings.maxActiveWalks,
   );

@@ -87,8 +87,7 @@ export class PublicNetworkProxy {
   private async forward(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const fail = (error: unknown) => {
       if (response.headersSent) response.destroy();
-      else
-        response.writeHead(statusFor(error), { 'content-type': 'text/plain' }).end('Not reachable from this server.');
+      else response.writeHead(statusFor(error), { 'content-type': 'text/plain' }).end('Not reachable from here.');
     };
     try {
       const url = new URL(request.url ?? '');

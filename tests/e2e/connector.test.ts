@@ -211,7 +211,7 @@ test('a walk reaches neither a site that is not listed nor a service beside the 
     const { act } = await start(call, { url: `${site}/`, runs });
     for (const name of ['Direct', 'Redirect']) {
       const followed = await act('click', { locator: `role=link[name="${name}"]` });
-      assert.match(followed.text, /Not reachable from this server/);
+      assert.match(followed.text, /Not reachable from here/);
       await act('navigate', { url: `${site}/` });
     }
     await act('apiRequest', { method: 'GET', url: `${site}/away` });

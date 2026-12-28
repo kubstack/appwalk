@@ -32,11 +32,11 @@ export function assertSiteAllowed({ sites, blockedHosts }: SitePolicy, origin: s
   }
   if (sites !== 'any') {
     if (sites.has(origin)) return;
-    throw new Error(`${origin} may not be tested from this server. It may test: ${[...sites].join(', ')}.`);
+    throw new Error(`${origin} may not be tested here. These sites may: ${[...sites].join(', ')}.`);
   }
   if (isPrivateHost(new URL(origin).hostname)) {
     throw new Error(
-      `${origin} cannot be reached from this server, only from the computer or network of the user. The command line of Appwalk can test it there.`,
+      `${origin} cannot be reached from here, only from the computer or network of the user. The command line of Appwalk can test it there.`,
     );
   }
 }

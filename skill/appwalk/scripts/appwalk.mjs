@@ -135,6 +135,8 @@ async function startServer() {
       APPWALK_SITES: '*',
       APPWALK_WRITABLE_SITES: '*',
       APPWALK_PUBLIC_URL: SERVER,
+      // Nobody else can open the page this program has about itself.
+      APPWALK_ABOUT_URL: 'https://appwalk.dev',
       APPWALK_OUTPUT: join(HOME, 'walks'),
       APPWALK_PROXY: process.env.HTTPS_PROXY ?? process.env.https_proxy ?? '',
       APPWALK_BROWSER: await findBrowser(),

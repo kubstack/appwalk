@@ -7,7 +7,7 @@ const SHOWN_ERRORS = 5;
 const TELLING_THE_USER = `The walk is over. Tell the user in their own language and in plain words, without field names or locators:
 - First the problems. Say what is wrong, why it matters to someone using the site, and how to repeat it. Keep the confirmed ones apart from the ones to check: the first showed again when Appwalk repeated them by itself, the second are what you saw but Appwalk could not confirm, each with the reason, and may not be bugs.
 - Then in a sentence or two what was tried and works, and what stayed untested.
-- Give the link to the report. Do not list tests unless they ask, or you are working in their code.`;
+- Give them the report. Do not list tests unless they ask, or you are working in their code.`;
 
 /** The generated tests, with a warning about the ones that would hold on to a problem. */
 export function describeTests(
