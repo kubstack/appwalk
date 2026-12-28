@@ -34,6 +34,8 @@ export interface ToolRuntime {
   browserLifecycle?: actions.BrowserLifecycle;
   /** The files `uploadFile` may send. Required by `uploadFile`. */
   uploadInputs?: UploadInputPolicy;
+  /** How long a check waits for its condition, if not as long as an action. */
+  checkTimeoutMs?: number;
 }
 
 /** One expectation to evaluate against the page as it is. */
@@ -344,7 +346,7 @@ async function dispatchToolCall(
   tabs: TabRegistry | undefined,
   runtime: ToolRuntime,
 ): Promise<ToolCallResult> {
-  const { safety, browserRestartHooks, browserLifecycle, uploadInputs } = runtime;
+  const { safety, browserRestartHooks, browserLifecycle, uploadInputs, checkTimeoutMs } = runtime;
   const input = call.input;
   switch (call.name) {
     case 'navigate':
@@ -460,13 +462,17 @@ async function dispatchToolCall(
         safety,
       );
     case 'verifyExpectation':
-      return verifyExpectation(page, {
-        expectationIndex: input.expectationIndex as number,
-        assertion: input.assertion as ExpectationAssertion,
-        locator: input.locator as string | undefined,
-        value: input.value as string | undefined,
-        expectedCount: input.expectedCount as number | undefined,
-      });
+      return verifyExpectation(
+        page,
+        {
+          expectationIndex: input.expectationIndex as number,
+          assertion: input.assertion as ExpectationAssertion,
+          locator: input.locator as string | undefined,
+          value: input.value as string | undefined,
+          expectedCount: input.expectedCount as number | undefined,
+        },
+        checkTimeoutMs,
+      );
     default:
       throw new Error(`Unknown tool: ${call.name}`);
   }

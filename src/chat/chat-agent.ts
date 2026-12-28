@@ -33,7 +33,7 @@ export interface Question {
 export class ChatAgent implements LlmProvider {
   private question: Question | undefined;
   private answer: ((turn: ProviderTurn) => void) | undefined;
-  /** The assistant is done with the current persona, so whatever the exploration still asks ends it. */
+  /** The assistant is done with the current persona, so it is asked only whether something is left to record. */
   private finishing = false;
   private left = false;
   /** Personas that ended by an error since the assistant was last asked. */
@@ -104,7 +104,7 @@ export class ChatAgent implements LlmProvider {
   }
 
   continue({ result, screenshot }: ToolResult, options?: ProviderCallOptions): Promise<ProviderTurn> {
-    return this.ask(result, shortenPage(result, this.page), { screenshot, signal: options?.signal });
+    return this.ask(result, shortenPage(result, this.page), { ...options, screenshot });
   }
 
   act(name: string, input: Record<string, unknown>): void {
@@ -116,12 +116,14 @@ export class ChatAgent implements LlmProvider {
       );
     }
     if (name === PROPOSE) return this.reply({ type: 'text', text: JSON.stringify(input) });
+    this.finishing = false;
     this.actions += 1;
     this.reply({ type: 'tool_call', toolCall: { id: `chat-${this.actions}`, name, input } });
     this.actedInRun = true;
   }
 
-  /** Ends the exploration of the current persona, keeping the flows completed so far. */
+  /** Ends the exploration of the current persona, keeping the flows completed so far. In the middle of a flow, the
+   * exploration first asks for it, and finishing again leaves it out. */
   finish(): void {
     this.finishing = true;
     this.reply({ type: 'text', text: '' });
@@ -161,9 +163,9 @@ export class ChatAgent implements LlmProvider {
   private ask(
     fullText: string,
     text: string,
-    { screenshot, signal }: { screenshot?: string; signal?: AbortSignal },
+    { screenshot, signal, beforeEnding }: ProviderCallOptions & { screenshot?: string },
   ): Promise<ProviderTurn> {
-    if (this.left || this.finishing) return Promise.resolve({ type: 'text', text: '' });
+    if (this.left || (this.finishing && !beforeEnding)) return Promise.resolve({ type: 'text', text: '' });
     this.page = pageIn(fullText) ?? this.page;
     this.fullText = fullText;
     return this.put({ text, screenshot }, signal);

@@ -17,6 +17,7 @@ import type { PreparedApplication, RunSession } from './run-session.js';
 export class RunRecord {
   readonly entries: EvidenceEntry[] = [];
   readonly rawSteps: Array<ReplayableStep & { flowIndex: number }> = [];
+  private lastStepAt = Date.now();
 
   constructor(
     private readonly session: RunSession,
@@ -43,12 +44,15 @@ export class RunRecord {
       webSocketFrames,
     });
     const expectation = step.result?.expectation;
+    const now = Date.now();
     this.rawSteps.push({
       flowIndex,
       toolCall: step.toolCall,
       error: step.error,
+      elapsedMs: now - this.lastStepAt,
       result: expectation && { expectation: { status: expectation.status, detail: expectation.detail } },
     });
+    this.lastStepAt = now;
     this.entries.push(entry);
     this.evidenceLog.append(entry);
   }

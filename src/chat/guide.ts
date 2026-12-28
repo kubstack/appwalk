@@ -20,7 +20,7 @@ Run each as \`npx -y @kubstack/appwalk chat <command>\`, in the same folder and 
 - prepare '{"url":"https://shop.example","runs":[{"persona":"noah"}]}': checks the settings and returns the complete setup, or says what is missing. Starts nothing. It gives the walk a name, such as walk-3f9a1c, which all other commands need: walks of other chats may be on the same computer. Use only your own.
 - start walk-3f9a1c: opens the browser with that setup. Only after the user said yes to it. The first time it may install a browser, which takes a minute.
 - act walk-3f9a1c click '{"locator":"text=\\"Buy\\""}': takes one action and returns the page. The actions and their input come with start.
-- finish walk-3f9a1c: ends the current persona early and repeats what it found.
+- finish walk-3f9a1c: ends the current persona early and repeats what it found. Only what you recorded with flowComplete is in the report, problems included.
 - look walk-3f9a1c: shows again what the walk waits for, or its result. With \`full\` after the name it repeats all instructions and the whole page.
 - stop walk-3f9a1c: ends the whole walk early. What was finished before is still reported.
 

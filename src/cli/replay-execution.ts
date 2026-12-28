@@ -12,8 +12,7 @@ import type { ExpectationObservation } from '../types.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { installDestructiveActionGuard } from '../safety/guard.js';
-import type { ToolCall } from '../providers/provider.js';
-import { replay, type ReplayResult } from '../verify/replay.js';
+import { replay, type ReplayAction, type ReplayResult } from '../verify/replay.js';
 import type { Logger } from '../logging/logger.js';
 import { resolveAuthMethod } from '../auth-method.js';
 import type { NamedStep } from '../verify/own-names.js';
@@ -37,7 +36,7 @@ export interface ReplayExecutionInput {
   flow: FlowResult;
   flowIndex: number;
   runId: string;
-  actions: ToolCall[];
+  actions: ReplayAction[];
   expectedExpectations: ExpectationObservation[];
   args: CliArgs;
   persona?: Persona;

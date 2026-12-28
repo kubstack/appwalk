@@ -1,6 +1,5 @@
 import { verificationModesFor } from '../agent/verification.js';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import type { ToolCall } from '../providers/provider.js';
 import type { FlowResult } from '../agent/loop.js';
 import type { Persona } from '../agent/personas.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
@@ -18,7 +17,7 @@ import type { ExpectationObservation } from '../types.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { installDestructiveActionGuard } from '../safety/guard.js';
-import { hasObservableReplayDifference, replay, type ReplayResult } from '../verify/replay.js';
+import { hasObservableReplayDifference, replay, type ReplayAction, type ReplayResult } from '../verify/replay.js';
 import type { ReportResponseScenario, ReportResponseVariantAudit } from '../report/contract.js';
 import type { Redactor } from '../security/redaction.js';
 import type { Logger } from '../logging/logger.js';
@@ -39,7 +38,7 @@ export interface ResponseVariantRunnerInput {
   flow: FlowResult;
   flowIndex: number;
   runId: string;
-  actions: ToolCall[];
+  actions: ReplayAction[];
   expectedExpectations: ExpectationObservation[];
   baselineReplayResult: ReplayResult;
   responseVariantAudit: ReportResponseVariantAudit;

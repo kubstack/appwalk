@@ -22,6 +22,7 @@ import {
   pageObservation,
   readCompletion,
   remainingBudgetLine,
+  UNREPORTED,
 } from './loop-helpers.js';
 import type { AgentLoopOptions } from './loop-options.js';
 import type { FlowResult, LoopResult, LoopStep, LoopStopReason } from './loop-types.js';
@@ -67,6 +68,8 @@ export class Exploration {
   private lastContextResetAt = 0;
   private emptyFlowEndings = 0;
   private invalidFlowCompletes = 0;
+  /** The model has ended the exploration, and at most completes the flow it is in. */
+  private ending = false;
   /** How much of what was left out the model has been told in its current conversation. */
   private leftOutTold: ReadonlySet<string> = new Set();
 
@@ -124,15 +127,22 @@ export class Exploration {
         await this.completeFlow(flow, ending);
         if (this.emptyFlowEndings >= MAX_EMPTY_FLOW_ENDINGS) return this.result('no_progress');
         if (this.stepsRemaining <= 0) return this.result('completed');
+        if (this.ending) return this.result('agent_stopped');
         // Leftover budget after a flow ending must not just go unused.
         ({ turn, flow } = await this.startNextFlow(systemPrompt, initialUrl, flow, droppedAction));
         continue;
       }
-      if (turn.type === 'text') return this.stopWithText(turn.text, flow);
-
       // A final provider turn may still classify the last observed browser state as a
       // completed flow, but it must never be allowed to execute another browser action.
-      if (this.actionCount >= maxSteps) break;
+      if (turn.type === 'text' || this.actionCount >= maxSteps) {
+        const next: ProviderTurn | undefined = await this.requestReport(systemPrompt, flow, turn);
+        if (next) {
+          turn = next;
+          continue;
+        }
+        if (turn.type === 'text') return this.stopWithText(turn.text, flow);
+        break;
+      }
       const { toolCall } = turn;
       const outcome = await this.act(flow, toolCall);
       const next = await this.nextTurn(systemPrompt, flow, toolCall, outcome);
@@ -177,11 +187,19 @@ export class Exploration {
     systemPrompt: string,
     initialInput: string,
     screenshot: string | undefined,
+    beforeEnding = false,
   ): Promise<ProviderTurn> {
     const { signal } = this.options;
     this.leftOutTold = new Set();
     const input = [initialInput, ...this.leftOutNotes()].join('\n\n');
-    return this.provider.start({ systemPrompt, tools: this.offeredTools, initialInput: input, screenshot, signal });
+    return this.provider.start({
+      systemPrompt,
+      tools: this.offeredTools,
+      initialInput: input,
+      screenshot,
+      signal,
+      beforeEnding,
+    });
   }
 
   /** What pages were not given since the model was last told, so that it does not take the effect for a problem. */
@@ -244,6 +262,42 @@ export class Exploration {
     if (!this.options.onStep) return;
     await this.options.recorder?.waitForPendingBodies();
     this.options.onStep(step, this.history.length - 1, flow.index);
+  }
+
+  /**
+   * Asks once what became of a flow the model leaves unfinished by ending the exploration or by spending the budget.
+   * Nothing to ask, or no answer to it, ends the exploration.
+   */
+  private async requestReport(
+    systemPrompt: string,
+    flow: ActiveFlow,
+    turn: ProviderTurn,
+  ): Promise<ProviderTurn | undefined> {
+    const { logger, signal } = this.options;
+    if (flow.askedToReport || !finalStateOf(this.history.slice(flow.startIndex))) return undefined;
+    flow.askedToReport = true;
+    this.ending = true;
+    logger?.debug('flow.report_requested', 'Agent ended the exploration in the middle of a flow', {
+      flowIndex: flow.index,
+    });
+    try {
+      if (turn.type === 'tool_call') {
+        return await this.provider.continue(
+          { toolCallId: turn.toolCall.id, toolName: turn.toolCall.name, result: UNREPORTED },
+          { signal, beforeEnding: true },
+        );
+      }
+      const current = await toStepResult(this.page, this.redactor);
+      const state = checkpointInput(this.history, flow.startIndex, current, this.flows, this.stepsRemaining);
+      this.lastContextResetAt = this.actionCount;
+      return await this.startContext(systemPrompt, `${state}\n\n${UNREPORTED}`, await this.screenshot(), true);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      logger?.debug('flow.report_failed', 'Could not ask about the unfinished flow', {
+        error: (error as Error).message,
+      });
+      return undefined;
+    }
   }
 
   private async stopWithText(text: string, flow: ActiveFlow): Promise<LoopResult> {
@@ -346,6 +400,7 @@ export class Exploration {
     const { logger, maxSteps, recorder, getSafetyBlockCount } = this.options;
     // Any other tool call spends action budget, so it bounds the run itself and ends a streak of invalid endings.
     this.invalidFlowCompletes = 0;
+    if (!belongsToCheck({ type: 'tool_call', toolCall })) this.ending = false;
     const action = `Action ${String(this.actionCount + 1).padStart(String(maxSteps).length, ' ')}/${maxSteps}`;
     const context = { flowIndex: flow.index, stepIndex: this.actionCount, tool: toolCall.name };
     logger?.verbose(`${action}: ${actionDescription(toolCall.name, toolCall.input)}`);

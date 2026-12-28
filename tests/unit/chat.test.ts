@@ -173,6 +173,9 @@ test('a run its assistant has finished asks nothing more, and the next one does'
   await first;
   const more = await agent.continue({ toolCallId: '1', toolName: 'flowComplete', result: 'Check it first.' });
   assert.deepEqual(more, { type: 'text', text: '' });
+  void agent.start({ ...params, initialInput: 'Not recorded.', beforeEnding: true });
+  assert.match(agent.pendingQuestion!.text, /Not recorded\./, 'except what would be lost by ending');
+  agent.finish();
   void agent.nextRun().start(params);
   assert.match(agent.pendingQuestion!.text, /Page/);
 });

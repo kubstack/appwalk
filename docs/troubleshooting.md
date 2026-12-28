@@ -40,7 +40,7 @@ The exploration hit a failure part-way through, most often a provider error (ove
 
 ## `No flows were ready for replay`
 
-The agent may have spent the action budget without completing a flow, returned plain text instead of calling `flowComplete`, ended a flow in which none of its actions succeeded (such a flow has nothing to verify and is never replayed), or encountered a broken/unreachable page. Read the report and use `--verbose` or `--debug` for the next run. Increasing `--max-steps` can help, but it also increases provider usage.
+The agent may have spent the action budget without completing a flow, returned plain text instead of calling `flowComplete` (it is asked once more before a flow it is in is left out), ended a flow in which none of its actions succeeded (such a flow has nothing to verify and is never replayed), or encountered a broken/unreachable page. Read the report and use `--verbose` or `--debug` for the next run. Increasing `--max-steps` can help, but it also increases provider usage.
 
 ## A flow was discovered but replay was not confirmed
 

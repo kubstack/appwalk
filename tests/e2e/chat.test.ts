@@ -163,12 +163,15 @@ describe('appwalk chat', { concurrency: true }, () => {
       assert.match((await run('start')).text, /Picture of the page, look at it: .*page\.jpg/);
       await act('click', openOrder);
       await act('verifyExpectation', paid);
+      assert.match(await act('click', openOrder), /Not ended yet: [^\n]*not recorded/, 'no actions are left');
       assert.match(await act('flowComplete', problem), /the next one starts[\s\S]*Orders on a phone[\s\S]*Open order/);
 
       const again = await run('finish');
       assert.equal(again.failed, true);
       assert.match(again.text, /has already ended by itself/);
 
+      await act('click', openOrder);
+      assert.match((await run('finish')).text, /Not ended yet: [^\n]*not recorded/);
       const { text } = await run('stop');
       assert.match(text, /to check by hand\n1\. The order has no way back\.\n\s+Found by: Noah, the Newcomer/);
       assert.match(text, /start at http:\S+\n\s+1\) Click role=link\[name="Open order"\]/);

@@ -433,3 +433,23 @@ test('replay judges a rejection on the page the flow ended on, not on one it tri
     await browser.close();
   }
 });
+
+// While an agent thinks, the application goes on loading; a replay comes back for the next step at once.
+test('a replayed step waits as long as the application had for it when it was recorded', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const times = `<button onclick="setTimeout(() => (document.querySelector('p').textContent = 'Eleven'), 7000)">Times</button><p></p>`;
+    const steps = (elapsedMs: number) => [
+      { toolCall: { name: 'click', input: { locator: 'text="Times"' } }, elapsedMs: 1000 },
+      { toolCall: { name: 'click', input: { locator: 'text="Eleven"' } }, elapsedMs },
+    ];
+    const failedAt = async (elapsedMs: number) => {
+      const page = await browser.newPage();
+      await page.setContent(times);
+      return (await replay(page, extractActions(steps(elapsedMs)))).failedAt?.step;
+    };
+    assert.deepEqual(await Promise.all([failedAt(15_000), failedAt(1000)]), [undefined, 2]);
+  } finally {
+    await browser.close();
+  }
+});

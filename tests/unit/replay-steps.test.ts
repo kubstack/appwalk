@@ -1,22 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { expectedObservations, extractActions, type ReplayableStep } from '../../src/verify/replay.js';
+import { expectedObservations, extractActions, stepTimeoutMs, type ReplayableStep } from '../../src/verify/replay.js';
 
 const step = (overrides: Partial<ReplayableStep>): ReplayableStep => ({ ...overrides });
 
 test('actions are the successful tool calls, with the inputs exactly as the agent gave them', () => {
   const steps = [
-    step({ toolCall: { name: 'fill', input: { locator: '#email', value: 'qa.tester@example.com' } } }),
-    step({ toolCall: { name: 'click', input: { locator: '#missing' } }, error: 'Timeout' }),
-    step({ toolCall: { name: 'click', input: { locator: '#go' } } }),
+    step({
+      toolCall: { name: 'fill', input: { locator: '#email', value: 'qa.tester@example.com' } },
+      elapsedMs: 1000,
+    }),
+    step({ toolCall: { name: 'click', input: { locator: '#missing' } }, error: 'Timeout', elapsedMs: 9000 }),
+    step({ toolCall: { name: 'click', input: { locator: '#go' } }, elapsedMs: 3000 }),
     step({ toolCall: { name: 'flowComplete', input: { summary: 'done' } } }),
     step({}),
   ];
 
-  assert.deepEqual(extractActions(steps), [
-    { id: 'replay-0', name: 'fill', input: { locator: '#email', value: 'qa.tester@example.com' } },
-    { id: 'replay-1', name: 'click', input: { locator: '#go' } },
+  const actions = extractActions(steps);
+  assert.deepEqual(actions, [
+    { id: 'replay-0', name: 'fill', input: { locator: '#email', value: 'qa.tester@example.com' }, recordedMs: 1000 },
+    { id: 'replay-1', name: 'click', input: { locator: '#go' }, recordedMs: 12000 },
   ]);
+  // The application had twelve seconds until the click worked, failed attempt included; a replay gives it as long.
+  assert.deepEqual(actions.map(stepTimeoutMs), [5000, 12000]);
+  assert.equal(stepTimeoutMs({ ...actions[1]!, recordedMs: 600_000 }), 30_000);
 });
 
 test('the expected observations come from the expectation inputs plus the status the agent saw', () => {

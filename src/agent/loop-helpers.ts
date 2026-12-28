@@ -27,6 +27,10 @@ export const MAX_INVALID_FLOW_COMPLETES = 3;
 export const MISSING_CHECK =
   'Not completed yet, and the next action decides: anything but a check is not carried out, completes this flow the way you described it, and starts a new one. This flow has no check that shows its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone; for a problem, a check that fails shows it too), then call flowComplete again. If there is nothing to check, call flowComplete again as it was.';
 
+/** The answer to an agent that ends the exploration in the middle of a flow, which would be lost without a word. */
+export const UNREPORTED =
+  'Not ended yet: what you did in the current flow is not recorded, so nothing of it would be in the report. If it showed how the application behaves, well or badly, call `flowComplete` now and say so. If it showed nothing, end the exploration again.';
+
 /** What may still be done in a flow that was sent back for a check: the check, and getting its target into view. */
 const CHECKING_TOOLS: ReadonlySet<string> = new Set(['verifyExpectation', 'waitFor', 'scroll']);
 

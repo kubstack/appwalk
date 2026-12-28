@@ -30,6 +30,8 @@ export type ProviderTurn =
 
 export interface ProviderCallOptions {
   signal?: AbortSignal;
+  /** Asked after the model ended the exploration: whether what it did last is to be recorded before that. */
+  beforeEnding?: boolean;
 }
 
 export interface LlmProvider {
@@ -42,6 +44,7 @@ export interface LlmProvider {
     /** Optional per-request output budget for one-shot operations such as response planning. */
     maxOutputTokens?: number;
     signal?: AbortSignal;
+    beforeEnding?: boolean;
   }): Promise<ProviderTurn>;
 
   continue(toolResult: ToolResult, options?: ProviderCallOptions): Promise<ProviderTurn>;

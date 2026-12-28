@@ -47,18 +47,40 @@ export interface ReplayResult {
 export interface ReplayableStep {
   toolCall?: { name: string; input: Record<string, unknown> };
   error?: string;
+  /** How long after the step before it this one was over. */
+  elapsedMs?: number;
   result?: { expectation?: { status: ExpectationObservation['status']; detail: string } };
 }
 
+/** A step to run again. */
+export interface ReplayAction extends ToolCall {
+  /** How long the application had for it when it was recorded: since the step before it that is run again, with the
+   * agent's thinking and failed attempts in between. */
+  recordedMs?: number;
+}
+
+/** The longest a replayed step waits for what it needs; what Playwright itself allows an action. */
+const MAX_STEP_TIMEOUT_MS = 30_000;
+
+/**
+ * How long a replayed step waits for what it needs. An agent thinks between its steps, and the application goes on
+ * loading meanwhile; a replay follows at once. So it gets as long as it had when the step worked.
+ */
+export function stepTimeoutMs({ recordedMs = 0 }: ReplayAction): number {
+  return Math.min(Math.max(recordedMs, ACTION_TIMEOUT_MS), MAX_STEP_TIMEOUT_MS);
+}
+
 /** Pulls out just the successful tool calls from recorded steps — replay isn't interested in the agent's failed exploratory attempts, only the sequence that actually worked. `flowComplete` isn't a browser action, so it's excluded here too. */
-export function extractActions(steps: readonly ReplayableStep[]): ToolCall[] {
-  return steps
-    .filter((step) => step.toolCall && !step.error && step.toolCall.name !== 'flowComplete')
-    .map((step, i) => ({
-      id: `replay-${i}`,
-      name: step.toolCall!.name,
-      input: step.toolCall!.input,
-    }));
+export function extractActions(steps: readonly ReplayableStep[]): ReplayAction[] {
+  const actions: ReplayAction[] = [];
+  let recordedMs = 0;
+  for (const { toolCall, error, elapsedMs = 0 } of steps) {
+    recordedMs += elapsedMs;
+    if (!toolCall || error || toolCall.name === 'flowComplete') continue;
+    actions.push({ id: `replay-${actions.length}`, name: toolCall.name, input: toolCall.input, recordedMs });
+    recordedMs = 0;
+  }
+  return actions;
 }
 
 /**
@@ -97,7 +119,7 @@ export function expectedObservations(steps: readonly ReplayableStep[]): Expectat
  * every non-`completion` flow (e.g. a `rejection`-verified one) regardless of whether it truly reproduced. */
 export async function replay(
   page: Page,
-  actions: ToolCall[],
+  actions: ReplayAction[],
   mode: VerificationMode | VerificationMode[] = 'completion',
   recorder?: EvidenceRecorder,
   expectedExpectations: ExpectationObservation[] = [],
@@ -179,7 +201,12 @@ export async function replay(
     const networkBeforeStep = recorder?.network.length ?? 0;
     const runtimeErrorsBeforeStep = recorder?.runtimeErrors.length ?? 0;
     try {
-      const result = await executeToolCall(page, action, tabRegistryHandle.tabs, runtime);
+      const timeoutMs = stepTimeoutMs(action);
+      page.setDefaultTimeout(timeoutMs);
+      const result = await executeToolCall(page, action, tabRegistryHandle.tabs, {
+        ...runtime,
+        checkTimeoutMs: timeoutMs,
+      });
       steps.push(result);
       finalUrl = result.url;
       finalPage.actionFinished(result.url, networkBeforeStep, runtimeErrorsBeforeStep);

@@ -19,17 +19,17 @@ It reads from the package how to go on, offers personas, shows the whole setup a
 
 You do not need these; the assistant does. Each is `appwalk chat <command>`. `<walk>` is the name that `prepare` gives a walk, such as `walk-3f9a1c`.
 
-| Command                        | What it does                                                                                                                               |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| none                           | Prints the guide for the assistant: how to work with the user, every persona and every setting.                                            |
-| `prepare [<walk>] <json>`      | Checks the settings, names the walk and returns the complete setup, or what is missing. With a name it changes that setup. Starts nothing. |
-| `start <walk>`                 | Opens the browser with that setup. It stays open in the background.                                                                        |
-| `start <walk> here`            | The same, but does not return until the walk is over, and takes further commands as lines. For environments that end background programs.  |
-| `act <walk> <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.                                           |
-| `act <walk> propose <json>`    | Sends response scenarios, when Appwalk asks for them.                                                                                      |
-| `finish <walk>`                | Ends the current persona early, replays what it found, and goes on to the next one or to the result.                                       |
-| `look <walk> [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation.                                            |
-| `stop <walk>`                  | Ends the walk. Personas that are already finished stay in the result.                                                                      |
+| Command                        | What it does                                                                                                                                                                                                                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| none                           | Prints the guide for the assistant: how to work with the user, every persona and every setting.                                                                                                                                     |
+| `prepare [<walk>] <json>`      | Checks the settings, names the walk and returns the complete setup, or what is missing. With a name it changes that setup. Starts nothing.                                                                                          |
+| `start <walk>`                 | Opens the browser with that setup. It stays open in the background.                                                                                                                                                                 |
+| `start <walk> here`            | The same, but does not return until the walk is over, and takes further commands as lines. For environments that end background programs.                                                                                           |
+| `act <walk> <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.                                                                                                                                    |
+| `act <walk> propose <json>`    | Sends response scenarios, when Appwalk asks for them.                                                                                                                                                                               |
+| `finish <walk>`                | Ends the current persona early, replays what it found, and goes on to the next one or to the result. In the middle of a flow it asks first what came of it, because it would not be in the report; a second `finish` leaves it out. |
+| `look <walk> [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation.                                                                                                                                     |
+| `stop <walk>`                  | Ends the walk. Personas that are already finished stay in the result.                                                                                                                                                               |
 
 `-` in place of the JSON reads it from the standard input. Several chats can walk side by side on one computer, as ChatGPT does it: each walk has a name and a folder of its own, and a command without a name is refused, so no chat ends or continues the walk of another. A walk that gets no command for 30 minutes ends by itself. Its setup, log and result are kept in `~/.appwalk/walks/<walk>`, and removed by the first `prepare` after a day without use. The commands reach it through files there, so nothing has to connect to anything.
 
