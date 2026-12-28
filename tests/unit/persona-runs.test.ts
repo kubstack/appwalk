@@ -109,6 +109,27 @@ test('summarizeSafety excludes a same-origin infrastructure beacon from the coun
   assert.ok(!safety.samples.some((sample) => sample.url.includes('cdn-cgi')));
 });
 
+test('what pages load from a left-out site is listed but does not count, a link that was to open it does', () => {
+  const other = { method: 'GET', reason: 'site' as const };
+  const safety = summarizeSafety(
+    [
+      { ...other, phase: 'exploration', url: 'https://cdn.test/a.css', loads: 'stylesheet' },
+      { ...other, phase: 'replay', url: 'https://cdn.test/a.js', loads: 'script' },
+      { ...other, phase: 'replay', url: 'https://statistics.test/s.js', loads: 'script' },
+      { ...other, phase: 'exploration', url: 'https://partner.test/', loads: 'page' },
+    ],
+    [],
+    APPLICATION_ORIGINS,
+  );
+  assert.equal(safety.replayBlocked, 0, 'so the replay can confirm the flow');
+  assert.equal(safety.explorationBlocked, 1);
+  assert.deepEqual(safety.leftOutSites, [
+    'https://cdn.test (stylesheet, script)',
+    'https://statistics.test (script)',
+    'https://partner.test (page)',
+  ]);
+});
+
 test('requests a redirect carried past a rule are counted apart from the ones that were blocked', () => {
   const safety = summarizeSafety(
     [{ phase: 'exploration', method: 'POST', url: 'https://example.test/api/cart/items', reason: 'method' as const }],

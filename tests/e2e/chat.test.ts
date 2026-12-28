@@ -15,11 +15,15 @@ interface Chat {
   site: string;
   /** The addresses of the site that received data. */
   writes: string[];
+  /** What was loaded from the same server under another name, which makes it another site to a browser. */
+  fromOtherSite: string[];
   /** One command, run as a program of its own, as an assistant runs it. */
-  run: (...command: string[]) => Promise<{ text: string; failed: boolean }>;
+  call: (...command: string[]) => Promise<{ text: string; failed: boolean }>;
+  /** The same for the walk prepared last, whose name it adds. */
+  run: Chat['call'];
   act: (action: string, input?: Record<string, unknown>) => Promise<string>;
-  /** One program that stays open and gets its commands as lines. Returns all it printed. */
-  type: (command: string, lines: string[]) => Promise<string>;
+  /** Starts the walk with one program that stays open and gets the other commands as lines. Returns all it printed. */
+  typeHere: (lines: Array<[command: string, rest?: string]>) => Promise<string>;
 }
 
 /** An area behind a login, with a page that shows what its API answers. */
@@ -58,42 +62,52 @@ function accountPages(request: IncomingMessage, response: ServerResponse): void 
 async function withChat(use: (chat: Chat) => Promise<void>): Promise<void> {
   const home = mkdtempSync(join(tmpdir(), 'appwalk-chat-'));
   const writes: string[] = [];
+  const fromOtherSite: string[] = [];
   const app = createServer((request, response) => {
     if (request.url?.startsWith('/account')) return accountPages(request, response);
     if (request.method === 'POST') writes.push(request.url ?? '');
+    if (request.headers.host?.startsWith('localhost')) fromOtherSite.push(request.url ?? '');
     response.setHeader('content-type', 'text/html');
     response.end(
       request.url === '/order'
         ? '<main><h1>Order 1</h1><p role="status">Paid</p></main>'
-        : '<main><h1>Orders</h1><a href="/order">Open order</a><form method="post" action="/cart"><button>Add</button></form></main>',
+        : '<main><h1>Orders</h1><a href="/order">Open order</a><form method="post" action="/cart"><button>Add</button></form></main>' +
+            `<script src="http://localhost:${request.socket.localPort}/statistics.js"></script>`,
     );
   });
   await new Promise<void>((listening) => app.listen(0, '127.0.0.1', listening));
   const site = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
-  const run: Chat['run'] = (...command) =>
+  const walks: string[] = [];
+  const call: Chat['call'] = (...command) =>
     new Promise((done) => {
       const env = { ...process.env, HOME: home, USERPROFILE: home };
       execFile(process.execPath, ['--import', TSX, CLI, 'chat', ...command], { cwd: home, env }, (error, stdout) =>
         done({ text: stdout, failed: error !== null }),
       );
     });
+  const run: Chat['run'] = async (command, ...rest) => {
+    if (command !== 'prepare') return call(command!, ...walks.slice(-1), ...rest);
+    const answer = await call(command, ...rest);
+    walks.push(/called (walk-\w+)/.exec(answer.text)![1]!);
+    return answer;
+  };
   const act: Chat['act'] = async (action, input = {}) => (await run('act', action, JSON.stringify(input))).text;
-  const type: Chat['type'] = (command, lines) =>
+  const typeHere: Chat['typeHere'] = (lines) =>
     new Promise((done) => {
       const env = { ...process.env, HOME: home, USERPROFILE: home };
-      const program = spawn(process.execPath, ['--import', TSX, CLI, 'chat', ...command.split(' ')], {
+      const program = spawn(process.execPath, ['--import', TSX, CLI, 'chat', 'start', walks.at(-1)!, 'here'], {
         cwd: home,
         env,
       });
       let printed = '';
       program.stdout.on('data', (chunk) => (printed += chunk));
       program.on('exit', () => done(printed));
-      program.stdin.write(`${lines.join('\n')}\n`);
+      for (const [command, rest = ''] of lines) program.stdin.write(`${command} ${walks.at(-1)} ${rest}\n`);
     });
   try {
-    await use({ site, writes, run, act, type });
+    await use({ site, writes, fromOtherSite, call, run, act, typeHere });
   } finally {
-    await run('stop');
+    await Promise.all(walks.map((walk) => call('stop', walk)));
     app.closeAllConnections();
     app.close();
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -115,7 +129,6 @@ describe('appwalk chat', { concurrency: true }, () => {
   test('an assistant prepares a walk, leads it command by command and gets the result, the report and the tests', async () => {
     await withChat(async ({ site, run, act }) => {
       assert.match((await run('start')).text, /Nothing is prepared/);
-      assert.match((await run('look')).text, /There is no walk/);
       const settings = { url: `${site}/`, scope: 'Look at an order', runs: [{ persona: 'noah' }] };
       assert.match((await run('prepare', JSON.stringify(settings))).text, /Scope: Look at an order\n/);
 
@@ -163,14 +176,37 @@ describe('appwalk chat', { concurrency: true }, () => {
     });
   });
 
+  test('two chats on one computer have a walk each', async () => {
+    await withChat(async ({ site, call }) => {
+      const prepare = async (persona: string, ...walk: string[]) => {
+        const settings = JSON.stringify({ url: `${site}/`, runs: [{ persona }] });
+        const { text } = await call('prepare', ...walk, settings);
+        return /called (walk-\w+)/.exec(text)![1]!;
+      };
+      const [mine, theirs] = [await prepare('noah'), await prepare('max')];
+      assert.equal(await prepare('kai', mine), mine, 'a setup can be changed under its name');
+      const started = await Promise.all([call('start', mine), call('start', theirs)]);
+      assert.match(started[0].text, /using only the keyboard/, 'Kai');
+      assert.doesNotMatch(started[1].text, /using only the keyboard/, 'Max');
+
+      const unnamed = await call('stop');
+      assert.equal(unnamed.failed, true, 'no walk is picked for a chat that names none');
+      assert.match(unnamed.text, new RegExp(`Say which walk[\\s\\S]*${theirs}: ${site}/`));
+
+      assert.match((await call('stop', mine)).text, /stopped before the end/);
+      assert.match((await call('act', theirs, 'click', JSON.stringify(openOrder))).text, /Order 1/);
+      await call('stop', theirs);
+    });
+  });
+
   test('one program can take all commands and ends together with the walk', async () => {
-    await withChat(async ({ site, run, type }) => {
+    await withChat(async ({ site, run, typeHere }) => {
       await run('prepare', JSON.stringify({ url: `${site}/`, runs: [{ persona: 'noah' }] }));
-      const printed = await type('start here', [
-        `act click ${JSON.stringify(openOrder)}`,
-        `act verifyExpectation ${JSON.stringify(paid)}`,
-        `act flowComplete ${JSON.stringify(asExpected)}`,
-        'finish',
+      const printed = await typeHere([
+        ['act', `click ${JSON.stringify(openOrder)}`],
+        ['act', `verifyExpectation ${JSON.stringify(paid)}`],
+        ['act', `flowComplete ${JSON.stringify(asExpected)}`],
+        ['finish'],
       ]);
       assert.match(printed, /Order 1[\s\S]*Expectation 1: met[\s\S]*Open an order: works, and worked again/);
     });
@@ -203,6 +239,23 @@ describe('appwalk chat', { concurrency: true }, () => {
       );
       const report = /^Report: (.*)$/m.exec(text)![1]!;
       for (const seen of [prepared.text, text, readFileSync(report, 'utf8')]) assert.ok(!seen.includes(PASSWORD));
+    });
+  });
+
+  test('pages load only from the application when the setup says so, and what they found is still confirmed', async () => {
+    await withChat(async ({ site, fromOtherSite, run, act }) => {
+      const settings = { url: `${site}/`, runs: [{ persona: 'noah' }], safety: { loadOnlyFrom: [] } };
+      await run('prepare', JSON.stringify(settings));
+      assert.match((await run('start')).text, /Left out, [^\n]*http:\/\/localhost:\d+ \(script\)/);
+      await act('click', openOrder);
+      await act('verifyExpectation', paid);
+      await act('flowComplete', asExpected);
+      const { text } = await run('finish');
+      assert.match(text, /Open an order: works, and worked again/);
+      assert.match(text, /without what they load from other sites: http:\/\/localhost:\d+ \(script\)/);
+      const report = /^Report: (.*)$/m.exec(text)![1]!;
+      assert.match(readFileSync(report, 'utf8'), /Pages were shown without what they load from 1 other site/);
+      assert.deepEqual(fromOtherSite, []);
     });
   });
 

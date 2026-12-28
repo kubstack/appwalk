@@ -27,7 +27,7 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
   maxSteps: `How many actions each persona has, with no upper limit. More finds more, takes longer and uses more of what the user may use of you. Default: ${maxSteps}.`,
   screenshots: 'true: also save a picture of the page after each action, for layout and graphics. Default: false.',
   safety:
-    'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API]}. Default: change nothing.',
+    'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API], "loadOnlyFrom": [other origins its pages may load from]}. Default: change nothing, and let the pages load what they ask for.',
   auth: 'The login for the tested site, see below: {"email": user name or e-mail, "password": password}, or {"storageState": file with a stored Playwright session}. Default: visit without signing in.',
   accounts:
     'More logins by name, {"seller": {"email": ..., "password": ...}}, for an entry of runs that names one as its "account".',
@@ -100,6 +100,7 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
     `Address: ${args.url}`,
     line('May change on the site', describeChanges(args), 'safety'),
     ...(args.allowOrigins.length > 0 ? [`Other addresses of the application: ${args.allowOrigins.join(', ')}`] : []),
+    `Pages load from: ${describeLoading(args)}`,
     line('Signs in as', describeLogin(args, DEFAULT_ACCOUNT), 'auth'),
     line('Scope', args.scope ?? 'the whole application', 'scope'),
     line('To verify', args.expectations.join('; ') || 'nothing in particular', 'expect'),
@@ -132,6 +133,11 @@ function describeLogin(args: CliArgs, account: string): string {
   const method = resolveAuthMethod(login);
   if (method === 'anonymous') return 'nobody';
   return method === 'credentials' ? login.email! : `the session stored in ${login.storageState}`;
+}
+
+function describeLoading({ loadOnlyFrom }: CliArgs): string {
+  if (!loadOnlyFrom) return 'the application and any other site they ask for, such as statistics or fonts (default)';
+  return ['only the application', ...loadOnlyFrom].join(', ');
 }
 
 function describeChanges({ allowDestructive, safetyRules }: CliArgs): string {

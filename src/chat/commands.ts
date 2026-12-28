@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { text as readText } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { EXIT_CODES } from '../exit-codes.js';
-import { CHAT_HOME, LOG_FILE, RESULT_FILE, SETUP_FILE } from './files.js';
+import { createWalk, findWalk, readSetup, removeOldWalks, type WalkFiles } from './files.js';
 import { guideText } from './guide.js';
 import { askWalk, isWalkRunning } from './mailbox.js';
 import { describeSetup, planWalk } from './setup.js';
@@ -16,17 +16,18 @@ const WALK_COMMAND = 'walk';
 const STARTS_WITHIN_MS = 30_000;
 
 const WALK_IS_GONE =
-  'There is no walk. Either none was started, or this environment ended it between two commands, or this is another terminal session. Go back to the session that started it, or use `start here` in a session that you keep open.';
+  'This walk is not running. Either it was not started, or this environment ended it between two commands, or this is another terminal session. Go back to the session that started it, or use `start here` in a session that you keep open.';
 
 /** `appwalk chat`: lets the assistant of a chat explore instead of a model with an API key. Each command prints what the
  * assistant should read. Returns the exit code. */
 export async function runChatCommand([command, ...rest]: string[]): Promise<number> {
   if (command === WALK_COMMAND) {
-    await runWalkProcess(planWalk(readSettings()));
+    const files = findWalk(rest[0]);
+    await runWalkProcess(planWalk(readSetup(files)), files);
     return EXIT_CODES.success;
   }
   const succeeded = await print(command, rest);
-  if (succeeded && command === 'start' && rest[0] === 'here') await takeCommandsHere();
+  if (succeeded && command === 'start' && rest[1] === 'here') await takeCommandsHere(findWalk(rest[0]));
   return succeeded ? EXIT_CODES.success : EXIT_CODES.executionError;
 }
 
@@ -42,16 +43,16 @@ async function print(command: string | undefined, rest: string[]): Promise<boole
 
 /** Keeps this program open as long as the walk, for an environment that ends the background programs of a command
  * together with it. Meanwhile it takes further commands, one on each line, with their JSON at the end. */
-async function takeCommandsHere(): Promise<void> {
+async function takeCommandsHere({ mailbox }: WalkFiles): Promise<void> {
   const lines = createInterface({ input: process.stdin });
   let last = Promise.resolve(true);
   lines.on('line', (line) => {
-    const [command, action, ...json] = line.trim().split(' ');
+    const [command, walk, action, ...json] = line.trim().split(' ');
     if (!command) return;
-    const rest = [action, json.join(' ')].filter((part) => part !== undefined && part !== '') as string[];
+    const rest = [walk, action, json.join(' ')].filter((part) => part !== undefined && part !== '') as string[];
     last = last.then(() => print(command, rest));
   });
-  while (isWalkRunning()) await delay(200);
+  while (isWalkRunning(mailbox)) await delay(200);
   await last;
   lines.close();
 }
@@ -63,17 +64,22 @@ async function run(command: string | undefined, rest: string[]): Promise<Answer>
     case '--help':
       return { text: guideText() };
     case 'prepare':
-      return prepare(await jsonFrom(rest[0]));
+      return rest.length > 1 ? prepare(await jsonFrom(rest[1]), findWalk(rest[0])) : prepare(await jsonFrom(rest[0]));
     case 'start':
-      return start();
-    case 'act':
-      if (!rest[0]) throw new Error('Name an action, such as act click \'{"locator":"text=\\"Buy\\""}\'.');
-      return ask({ command, action: rest[0], input: await jsonFrom(rest[1]) });
+      return start(findWalk(rest[0]));
+    case 'act': {
+      const files = findWalk(rest[0]);
+      const action = rest[1];
+      if (!action) {
+        throw new Error(`Name an action, such as act ${files.name} click '{"locator":"text=\\"Buy\\""}'.`);
+      }
+      return ask(files, { command, action, input: await jsonFrom(rest[2]) });
+    }
     case 'look':
-      return ask({ command, full: rest[0] === 'full' });
+      return ask(findWalk(rest[0]), { command, full: rest[1] === 'full' });
     case 'finish':
     case 'stop':
-      return ask({ command });
+      return ask(findWalk(rest[0]), { command });
     default:
       throw new Error(`There is no command "${command}". Use \`appwalk chat\` without one to read how it works.`);
   }
@@ -94,48 +100,45 @@ async function jsonFrom(argument = '{}'): Promise<Record<string, unknown>> {
   throw new Error('The JSON must be an object.');
 }
 
-const readSettings = () => JSON.parse(readFileSync(SETUP_FILE, 'utf8')) as Record<string, unknown>;
-
-function prepare(settings: Record<string, unknown>): Answer {
+/** Prepares a new walk, or changes the setup of one that was prepared before. */
+function prepare(settings: Record<string, unknown>, prepared?: WalkFiles): Answer {
   const setup = describeSetup(planWalk(settings), settings);
-  mkdirSync(CHAT_HOME, { recursive: true });
-  // The settings may hold a login. An existing file would keep the mode it was made with.
-  rmSync(SETUP_FILE, { force: true });
-  writeFileSync(SETUP_FILE, JSON.stringify(settings), { mode: 0o600 });
+  removeOldWalks(({ mailbox }) => isWalkRunning(mailbox));
+  const files = prepared ?? createWalk();
+  // The settings may hold a login.
+  writeFileSync(files.setup, JSON.stringify(settings), { mode: 0o600 });
   return {
-    text: `Nothing has started. Show the user this whole setup in their language, say that all of it can be changed, and wait for their yes. Then use \`start\`.\n\n${setup}`,
+    text: `This walk is called ${files.name}. Every further command needs that name, because other chats may have walks on this computer too. Nothing has started. Show the user this whole setup in their language, say that all of it can be changed, and wait for their yes. Then use \`start ${files.name}\`, or \`prepare ${files.name}\` with all settings again to change them.\n\n${setup}`,
   };
 }
 
-async function start(): Promise<Answer> {
-  if (!existsSync(SETUP_FILE))
-    throw new Error('Nothing is prepared. Use `prepare` first and show the user its result.');
-  if (isWalkRunning()) {
-    throw new Error('A walk is already running. Go on with it, or end it with `stop`.');
+async function start(files: WalkFiles): Promise<Answer> {
+  if (isWalkRunning(files.mailbox)) {
+    throw new Error('This walk is already running. Go on with it, or end it with `stop`.');
   }
-  rmSync(RESULT_FILE, { force: true });
-  const log = openSync(LOG_FILE, 'w');
-  const walk = spawn(process.execPath, [...process.execArgv, process.argv[1]!, 'chat', WALK_COMMAND], {
+  rmSync(files.result, { force: true });
+  const log = openSync(files.log, 'w');
+  const walk = spawn(process.execPath, [...process.execArgv, process.argv[1]!, 'chat', WALK_COMMAND, files.name], {
     detached: true,
     stdio: ['ignore', log, log],
   });
   walk.unref();
   const deadline = Date.now() + STARTS_WITHIN_MS;
   while (walk.exitCode === null && Date.now() < deadline) {
-    const answer = (await askWalk({ command: 'look' })) as Answer | undefined;
+    const answer = (await askWalk(files.mailbox, { command: 'look' })) as Answer | undefined;
     if (answer) return answer;
     await delay(200);
   }
-  return finishedResult() ?? { text: `The walk did not start:\n${readFileSync(LOG_FILE, 'utf8')}`, failed: true };
+  return finishedResult(files) ?? { text: `The walk did not start:\n${readFileSync(files.log, 'utf8')}`, failed: true };
 }
 
 /** Asks the running walk. When it has ended, its result is the answer to whatever is asked. */
-async function ask(message: WalkRequest): Promise<Answer> {
-  const answer = ((await askWalk(message)) as Answer | undefined) ?? finishedResult();
+async function ask(files: WalkFiles, message: WalkRequest): Promise<Answer> {
+  const answer = ((await askWalk(files.mailbox, message)) as Answer | undefined) ?? finishedResult(files);
   if (!answer) throw new Error(WALK_IS_GONE);
   return answer;
 }
 
-function finishedResult(): Answer | undefined {
-  return existsSync(RESULT_FILE) ? (JSON.parse(readFileSync(RESULT_FILE, 'utf8')) as Answer) : undefined;
+function finishedResult({ result }: WalkFiles): Answer | undefined {
+  return existsSync(result) ? (JSON.parse(readFileSync(result, 'utf8')) as Answer) : undefined;
 }

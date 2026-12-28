@@ -127,6 +127,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     browserEngine: args.browserEngine,
     storageStatePath: args.storageStatePath,
     persona,
+    safety: guardOptions,
     prepareContext: async (context) => {
       if (!runtimeServicesReady) return;
       await installDestructiveActionGuard(context, guardOptions);

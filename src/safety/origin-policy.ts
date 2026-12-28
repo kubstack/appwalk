@@ -36,6 +36,13 @@ export function createOriginPolicy(targetUrl: string, allowOrigins: readonly str
   return { allowed: new Set([target, ...allowOrigins.map(normalizeOrigin)]) };
 }
 
+/** Whether the browser may load `url` under a policy for loading. A WebSocket belongs to the site of its host, and an
+ * address inside the page itself (`data:`, `blob:`) reaches no site at all. */
+export function mayLoadFrom(policy: OriginPolicy, url: string): boolean {
+  if (!/^(?:https?|wss?):/i.test(url)) return true;
+  return policy.allowed.has(new URL(url.replace(/^ws/i, 'http')).origin);
+}
+
 /** Throws when `url` is outside the policy; a policy of `undefined` is no restriction (a caller that has none). */
 export function assertOriginAllowed(policy: OriginPolicy | undefined, url: string, action: string): void {
   if (!policy) return;

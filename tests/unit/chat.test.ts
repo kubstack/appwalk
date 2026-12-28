@@ -82,6 +82,17 @@ test('only addresses of the tested application can be allowed to receive data', 
   assert.doesNotThrow(() => planWalk({ ...minimal, safety: api }));
 });
 
+test('the setup says what pages load from other sites, and can limit it', () => {
+  const shown = (safety?: Record<string, unknown>) => {
+    const settings = { ...minimal, ...(safety ? { safety } : {}) };
+    return describeSetup(planWalk(settings), settings);
+  };
+  assert.match(shown(), /Pages load from: the application and any other site they ask for.*\(default\)\n/);
+  assert.match(shown({ loadOnlyFrom: [] }), /Pages load from: only the application\n/);
+  assert.match(shown({ loadOnlyFrom: ['https://cdn.test/'] }), /only the application, https:\/\/cdn\.test\n/);
+  assert.throws(() => shown({ loadOnlyFrom: ['cdn.test'] }), /safety\.loadOnlyFrom .*is not an origin/);
+});
+
 test('the assistant is briefed once and answers one question at a time', async () => {
   const agent = new ChatAgent(() => undefined);
   const params = { systemPrompt: 'You are Noah.', tools: [], initialInput: 'Page one' };

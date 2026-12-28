@@ -30,6 +30,8 @@ export interface AgentLoopOptions {
   contextCheckpointActions?: number;
   /** Returns the number of safety-blocked requests observed by the active browser session. */
   getSafetyBlockCount?: () => number;
+  /** The other sites pages wanted to load from but may not, each with what was left out. */
+  getLeftOutSites?: () => string[];
   /** Opens the page the next flow starts on: a fresh, prepared, not yet navigated page whose browser state is the
    * run's baseline, with the previous flow's context closed. The loop navigates it to the starting URL. The CLI
    * always supplies one (`createFlowStarter`); without it the previous flow's page and state are carried over. */

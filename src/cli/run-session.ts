@@ -25,7 +25,7 @@ import {
   type TraceSession,
 } from './browser-observability.js';
 import { appLogger } from './logger-state.js';
-import { blockedRequestCount } from './run-summaries.js';
+import { blockedRequestCount, leftOutSites } from './run-summaries.js';
 import type { SafetyEvent } from './run-types.js';
 
 export async function navigateOrLogin(
@@ -106,6 +106,7 @@ export class RunSession {
     this.persona = args.personaName ? PERSONAS[args.personaName] : undefined;
     this.guardOptions = {
       originPolicy: createOriginPolicy(args.url, args.allowOrigins),
+      loadPolicy: args.loadOnlyFrom && createOriginPolicy(args.url, [...args.allowOrigins, ...args.loadOnlyFrom]),
       allowDestructive: args.allowDestructive,
       config: loadSafetyConfig(args),
       logger,
@@ -123,6 +124,7 @@ export class RunSession {
       browserEngine: args.browserEngine,
       storageStatePath: args.storageStatePath,
       persona: this.persona,
+      safety: this.guardOptions,
       prepareContext: (context) => this.prepareContext(context),
       preparePage: (page) => this.preparePage(page),
     });
@@ -175,6 +177,11 @@ export class RunSession {
 
   blockedRequests(phase: SafetyEvent['phase']): number {
     return blockedRequestCount(this.safetyEvents, phase, this.guardOptions.originPolicy.allowed);
+  }
+
+  /** What pages wanted to load from sites the user did not name, so far. */
+  leftOutSites(): string[] {
+    return leftOutSites(this.safetyEvents);
   }
 
   warnOfBlockedRequests(phase: SafetyEvent['phase']): void {

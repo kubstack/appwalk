@@ -5,6 +5,9 @@ import { SAFE_METHODS_TEXT } from './safety/methods.js';
 import { normalizeOrigin } from './safety/origin-policy.js';
 import { webUrlProblem } from './url.js';
 
+/** The settings of `safety` that are lists of origins. */
+const ORIGIN_LISTS = ['allowOrigins', 'loadOnlyFrom'] as const;
+
 export type ProviderName = 'anthropic' | 'gemini' | 'ollama' | 'grok' | 'openai';
 export type BrowserEngine = 'chromium' | 'firefox' | 'webkit';
 
@@ -59,6 +62,7 @@ export interface AppwalkConfig {
     block?: string[];
     /** Origins besides the application's own that `navigate` and `apiRequest` may reach. */
     allowOrigins?: string[];
+    loadOnlyFrom?: string[];
   };
   uploads?: {
     /** Directory of files the agent may upload. Defaults to ./agent-inputs/uploads. */
@@ -336,7 +340,7 @@ export function validateConfig(value: unknown, path: string): AppwalkConfig {
   }
   if (config.safety !== undefined) {
     const safety = validateObject(config.safety, 'safety', path);
-    validateKnownKeys(safety, ['allowDestructive', 'config', 'allow', 'block', 'allowOrigins'], `${path}.safety`, {
+    validateKnownKeys(safety, ['allowDestructive', 'config', 'allow', 'block', ...ORIGIN_LISTS], `${path}.safety`, {
       blockMethods: `only ${SAFE_METHODS_TEXT} pass unless allowDestructive is true; allow a single address with a URL allow rule instead.`,
     });
     if (safety.allowDestructive !== undefined && typeof safety.allowDestructive !== 'boolean') {
@@ -345,13 +349,14 @@ export function validateConfig(value: unknown, path: string): AppwalkConfig {
     for (const key of ['allow', 'block'] as const) {
       if (safety[key] !== undefined) validateStringList(safety[key], `safety.${key}`, path);
     }
-    if (safety.allowOrigins !== undefined) {
-      validateStringList(safety.allowOrigins, 'safety.allowOrigins', path);
-      for (const origin of safety.allowOrigins as string[]) {
+    for (const key of ORIGIN_LISTS) {
+      if (safety[key] === undefined) continue;
+      validateStringList(safety[key], `safety.${key}`, path);
+      for (const origin of safety[key] as string[]) {
         try {
           normalizeOrigin(origin);
         } catch (error) {
-          throw new Error(`safety.allowOrigins in ${path}: ${(error as Error).message}`, { cause: error });
+          throw new Error(`safety.${key} in ${path}: ${(error as Error).message}`, { cause: error });
         }
       }
     }

@@ -230,6 +230,9 @@ export interface ReportSafety {
     method: string;
     url: string;
   }>;
+  /** The other sites pages wanted to load from but `safety.loadOnlyFrom` does not name, each with what was left out. A
+   * page without its styles or scripts may look or behave differently. */
+  leftOutSites?: string[];
 }
 
 export type ReportStopReason =

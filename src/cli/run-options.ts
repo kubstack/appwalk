@@ -18,6 +18,8 @@ export interface RunOptions {
   allowDestructive: boolean;
   /** Origins besides the target's own that `navigate` and `apiRequest` may reach, each written as a browser reports it. */
   allowOrigins: string[];
+  /** The only origins, besides those above, that a page may load anything from. Absent: whatever it asks for. */
+  loadOnlyFrom?: string[];
   /** URL rules given directly; they apply together with the ones in the file at `safetyConfigPath`. */
   safetyRules?: SafetyConfig;
   safetyConfigPath?: string;
@@ -84,6 +86,7 @@ export function optionsFromConfig(config: AppwalkConfig, resolvePath: (path: str
     ),
     allowDestructive: safety?.allowDestructive,
     allowOrigins: safety?.allowOrigins?.map(normalizeOrigin),
+    loadOnlyFrom: safety?.loadOnlyFrom?.map(normalizeOrigin),
     safetyRules: safety?.allow || safety?.block ? { allow: safety.allow, block: safety.block } : undefined,
     safetyConfigPath: path(safety?.config),
     uploadsDir: path(config.uploads?.dir),

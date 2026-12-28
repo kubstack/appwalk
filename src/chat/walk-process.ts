@@ -4,7 +4,7 @@ import { appLogger, setAppLogger } from '../cli/logger-state.js';
 import { redactorForArgs } from '../cli/orchestrate.js';
 import { Logger } from '../logging/logger.js';
 import { findBrowser } from './browser.js';
-import { RESULT_FILE } from './files.js';
+import type { WalkFiles } from './files.js';
 import { answerRequests } from './mailbox.js';
 import { Walk, type Answer } from './walk.js';
 
@@ -22,15 +22,15 @@ export interface WalkRequest {
 
 /** Keeps the browser and the walk between the commands of a chat, each of which is a program of its own. Ends with the
  * walk, and leaves its result on disk. */
-export async function runWalkProcess(args: CliArgs): Promise<void> {
+export async function runWalkProcess(args: CliArgs, files: WalkFiles): Promise<void> {
   const redactor = redactorForArgs(args);
   setAppLogger(new Logger(args.logLevel, undefined, {}, { redactor }));
-  const walk = new Walk(args, findBrowser, redactor, IDLE_MS);
+  const walk = new Walk(args, () => findBrowser(files.folder), redactor, IDLE_MS);
   process.once('SIGTERM', () => walk.stop('The environment ended the walk.'));
 
-  const stopAnswering = answerRequests((request) => answerTo(walk, request as WalkRequest));
+  const stopAnswering = answerRequests(files.mailbox, (request) => answerTo(walk, request as WalkRequest));
   const result = await walk.result;
-  writeFileSync(RESULT_FILE, JSON.stringify(result));
+  writeFileSync(files.result, JSON.stringify(result));
   appLogger.info('The walk is over.');
   await stopAnswering();
 }

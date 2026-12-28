@@ -130,6 +130,7 @@ function describeErrors({ runs }: ExecutionReport): string {
 
 function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
   const exhausted = runs.filter((run) => run.exhausted).map(({ name }) => name);
+  const leftOut = [...new Set(runs.flatMap((run) => run.safety.leftOutSites ?? []))];
   return [
     ...(summary.cancelled ? ['- It was stopped before the end, so the results are partial.'] : []),
     ...(exhausted.length > 0
@@ -137,7 +138,12 @@ function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
       : []),
     ...(summary.safetyBlockedRequests > 0
       ? [
-          `- ${summary.safetyBlockedRequests} request(s) that would have sent data to the site were stopped, so what follows them is untested.`,
+          `- ${summary.safetyBlockedRequests} request(s) were stopped by the safety settings, such as data sent to the site, so what follows them is untested.`,
+        ]
+      : []),
+    ...(leftOut.length > 0
+      ? [
+          `- The pages were shown without what they load from other sites: ${leftOut.join(', ')}. A problem with looks or a missing function may come only from that. Tell the user.`,
         ]
       : []),
     ...(summary.redirectedPastRules > 0

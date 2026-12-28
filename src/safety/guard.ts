@@ -1,7 +1,7 @@
-import type { BrowserContext } from 'playwright';
+import type { BrowserContext, Request } from 'playwright';
 import type { Logger } from '../logging/logger.js';
 import { isSafeMethod } from './methods.js';
-import type { OriginPolicy } from './origin-policy.js';
+import { mayLoadFrom, type OriginPolicy } from './origin-policy.js';
 
 export interface SafetyConfig {
   block?: string[];
@@ -12,13 +12,18 @@ export interface SafetyConfig {
 export interface BlockedRequest {
   method: string;
   url: string;
-  /** `url`: a rule of the user's names the address; `method`: the default block of methods that may write. */
+  /** `url`: a rule of the user's names the address; `method`: the default block of methods that may write; `site`: the
+   * user limited which sites a page may load from, and this is another one. */
   reason: BlockedDecision['reason'];
+  /** What the browser wanted it for: `page` when a tab was to open the address, else Playwright's resource type. */
+  loads?: string;
 }
 
 export interface SafetyRequestOptions {
   /** Where `navigate` and `apiRequest` may go; absent means anywhere (a caller that supplies no policy). */
   originPolicy?: OriginPolicy;
+  /** The only origins the browser may load anything from; absent means whatever a page asks for. */
+  loadPolicy?: OriginPolicy;
   allowDestructive: boolean;
   config?: SafetyConfig;
   onBlocked?: (request: BlockedRequest) => void;
@@ -33,7 +38,7 @@ interface RuleMatches {
 }
 
 /** A blocked request always says which part of the policy blocked it. */
-export type BlockedDecision = RuleMatches & { blocked: true; reason: 'url' | 'method' };
+export type BlockedDecision = RuleMatches & { blocked: true; reason: 'url' | 'method' | 'site' };
 export type SafetyDecision = BlockedDecision | (RuleMatches & { blocked: false });
 
 /** `*` is any text inside one path segment, `**` any text at all; every other character, `?` included, stands for itself. */
@@ -83,7 +88,7 @@ const reportedSocketsByRun = new WeakMap<SafetyRequestOptions, Set<string>>();
 export function evaluateSafetyRequest(
   method: string,
   url: string,
-  options: Pick<SafetyRequestOptions, 'allowDestructive' | 'config'>,
+  options: Pick<SafetyRequestOptions, 'allowDestructive' | 'config' | 'loadPolicy'>,
 ): SafetyDecision {
   const matchedAllowRule = matchesAny(url, options.config?.allow);
   const matchedBlockRule = matchesAny(url, options.config?.block);
@@ -92,6 +97,9 @@ export function evaluateSafetyRequest(
   }
   if (matchedBlockRule) {
     return { blocked: true, reason: 'url', matchedAllowRule, matchedBlockRule };
+  }
+  if (options.loadPolicy && !mayLoadFrom(options.loadPolicy, url)) {
+    return { blocked: true, reason: 'site', matchedAllowRule, matchedBlockRule };
   }
   if (options.allowDestructive) {
     return { blocked: false, matchedAllowRule, matchedBlockRule };
@@ -107,7 +115,7 @@ export async function installDestructiveActionGuard(
   context: BrowserContext,
   options: SafetyRequestOptions,
 ): Promise<void> {
-  if (options.allowDestructive && !options.config?.block?.length) return;
+  if (options.allowDestructive && !options.config?.block?.length && !options.loadPolicy) return;
   if (guardedContexts.has(context)) return;
   guardedContexts.add(context);
 
@@ -116,7 +124,7 @@ export async function installDestructiveActionGuard(
     const url = request.url();
     const decision = evaluateSafetyRequest(request.method(), url, options);
     if (decision.blocked) {
-      reportBlockedRequest(options, request.method(), url, decision);
+      reportBlockedRequest(options, request.method(), url, decision, purposeOf(request));
       await route.abort();
       return;
     }
@@ -136,7 +144,7 @@ export async function installDestructiveActionGuard(
     const url = socket.url();
     const decision = evaluateSafetyRequest('GET', url, options);
     if (decision.blocked) {
-      reportBlockedRequest(options, 'GET', url, decision);
+      reportBlockedRequest(options, 'GET', url, decision, 'websocket');
       void socket.close({ code: 1008, reason: 'Blocked by the safety rules' });
       return;
     }
@@ -156,8 +164,46 @@ export async function installDestructiveActionGuard(
   context.on('request', (request) => {
     if (!request.redirectedFrom()) return;
     const decision = evaluateSafetyRequest(request.method(), request.url(), options);
+    // `limitLoading` covers the context since its creation, and reports these itself.
+    if (decision.blocked && decision.reason !== 'site') {
+      reportRedirectedPastRule(options, request.method(), request.url(), decision);
+    }
+  });
+}
+
+/**
+ * Keeps a new context to the origins of `loadPolicy`. It applies from the first page on, while Appwalk signs in and no
+ * other rule holds yet: a user who names the sites a run may contact means all of the run.
+ */
+export async function limitLoading(context: BrowserContext, options: SafetyRequestOptions): Promise<void> {
+  const { loadPolicy, config } = options;
+  if (!loadPolicy) return;
+  const decide = (method: string, url: string) =>
+    evaluateSafetyRequest(method, url, { loadPolicy, config: { allow: config?.allow }, allowDestructive: true });
+
+  await context.route('**/*', async (route) => {
+    const request = route.request();
+    const decision = decide(request.method(), request.url());
+    if (!decision.blocked) return route.continue();
+    reportBlockedRequest(options, request.method(), request.url(), decision, purposeOf(request));
+    await route.abort();
+  });
+  await context.routeWebSocket(/.*/, (socket) => {
+    const decision = decide('GET', socket.url());
+    if (!decision.blocked) return void socket.connectToServer();
+    reportBlockedRequest(options, 'GET', socket.url(), decision, 'websocket');
+    void socket.close({ code: 1008, reason: 'Blocked by the safety rules' });
+  });
+  context.on('request', (request) => {
+    if (!request.redirectedFrom()) return;
+    const decision = decide(request.method(), request.url());
     if (decision.blocked) reportRedirectedPastRule(options, request.method(), request.url(), decision);
   });
+}
+
+function purposeOf(request: Request): string {
+  const opensPage = request.isNavigationRequest() && request.frame().parentFrame() === null;
+  return opensPage ? 'page' : request.resourceType();
 }
 
 /** Records a request that a redirect carried past the policy, so the run and the report say the rule did not hold. */
@@ -183,10 +229,12 @@ export function reportBlockedRequest(
   method: string,
   url: string,
   decision: BlockedDecision,
+  loads?: string,
 ): void {
-  options.onBlocked?.({ method, url: safePath(url), reason: decision.reason });
-  options.logger?.verbose(`Blocked destructive request: ${method} ${safePath(url)}`);
-  options.logger?.debug('safety.request_blocked', 'Destructive request blocked', {
+  options.onBlocked?.({ method, url: safePath(url), reason: decision.reason, ...(loads ? { loads } : {}) });
+  const what = decision.reason === 'site' ? 'request to another site' : 'destructive request';
+  options.logger?.verbose(`Blocked ${what}: ${method} ${safePath(url)}`);
+  options.logger?.debug('safety.request_blocked', `Blocked ${what}`, {
     method,
     url,
     matchedBlockRule: decision.matchedBlockRule,

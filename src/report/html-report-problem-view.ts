@@ -47,10 +47,21 @@ function redirectSamples(report: ExecutionReport): ReportSafety['redirectSamples
 function renderRedirectWarning(report: ExecutionReport): string {
   const count = report.summary.redirectedPastRules;
   if (count === 0) return '';
-  return `<div class="problem check"><h4>${plural(count, 'request')} reached a blocked URL through a redirect</h4><p>A block rule is applied to the first URL of a redirect chain only, so a redirect to a blocked URL was not stopped. Check what these requests did on the target.</p><ul>${redirectSamples(
+  return `<div class="problem check"><h4>${plural(count, 'request')} reached a blocked URL through a redirect</h4><p>The safety rules are applied to the first URL of a redirect chain only, so a redirect to a blocked URL was not stopped. Check what these requests did on the target.</p><ul>${redirectSamples(
     report,
   )
     .map((sample) => `<li><code>${escapeHtml(sample.method)} ${escapeHtml(sample.url)}</code></li>`)
+    .join('')}</ul></div>`;
+}
+
+/** Shown with the problems: some of them may only come from what the pages were not given. */
+function renderLeftOutNote(report: ExecutionReport): string {
+  const sites = new Set(report.runs.flatMap((run) => run.safety.leftOutSites ?? []));
+  if (sites.size === 0) return '';
+  return `<div class="problem check"><h4>Pages were shown without what they load from ${plural(sites.size, 'other site')}</h4><p>The setup (<code>safety.loadOnlyFrom</code>) does not name these sites. Without their styles or scripts a page may look or behave differently, so check a problem with looks or a missing function against the full page.</p><ul>${[
+    ...sites,
+  ]
+    .map((site) => `<li><code>${escapeHtml(site)}</code></li>`)
     .join('')}</ul></div>`;
 }
 
@@ -73,7 +84,7 @@ export function renderProblemsView(view: ReportView): string {
     ),
   ].join('');
   return `<section class="view" id="problems" data-tab="problems">
-    ${renderExecutionIssues(view)}${renderRedirectWarning(view.report)}
+    ${renderExecutionIssues(view)}${renderRedirectWarning(view.report)}${renderLeftOutNote(view.report)}
     ${groups || `<h2>No problems reported</h2><p class="lead">No persona reported a problem. See <a href="#personas">what each of them tried</a>.</p>`}
   </section>`;
 }

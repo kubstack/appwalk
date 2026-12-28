@@ -17,26 +17,27 @@ This is for you, the assistant. Appwalk opens a web application in a real browse
 
 # Commands
 Run each as \`npx -y @kubstack/appwalk chat <command>\`, in the same folder and the same terminal session. For JSON that is hard to quote, put \`-\` in its place and pass it on standard input.
-- prepare '{"url":"https://shop.example","runs":[{"persona":"noah"}]}': checks the settings and returns the complete setup, or says what is missing. Starts nothing.
-- start: opens the browser with the setup prepared last. Only after the user said yes to it. The first time it may install a browser, which takes a minute.
-- act click '{"locator":"text=\\"Buy\\""}': takes one action and returns the page. The actions and their input come with start.
-- finish: ends the current persona early and repeats what it found.
-- look: shows again what the walk waits for, or its result. \`look full\` repeats all instructions and the whole page.
-- stop: ends the whole walk early. What was finished before is still reported.
+- prepare '{"url":"https://shop.example","runs":[{"persona":"noah"}]}': checks the settings and returns the complete setup, or says what is missing. Starts nothing. It gives the walk a name, such as walk-3f9a1c, which all other commands need: walks of other chats may be on the same computer. Use only your own.
+- start walk-3f9a1c: opens the browser with that setup. Only after the user said yes to it. The first time it may install a browser, which takes a minute.
+- act walk-3f9a1c click '{"locator":"text=\\"Buy\\""}': takes one action and returns the page. The actions and their input come with start.
+- finish walk-3f9a1c: ends the current persona early and repeats what it found.
+- look walk-3f9a1c: shows again what the walk waits for, or its result. With \`full\` after the name it repeats all instructions and the whole page.
+- stop walk-3f9a1c: ends the whole walk early. What was finished before is still reported.
 
 # How to work with the user
 1. Speak the language of the user, in plain words. They may know nothing about testing or programming, so do not mention commands, field names or JSON.
 2. Find out what they want to test. Ask only about what you cannot tell from what they wrote, a question or two at a time. Where the site calculates something, put the exact right results into \`expect\`, from the user or an official source, never from the site itself: a wrong number shows only against the right one.
 3. Offer personas that fit, each with what it does. They are grouped by the question they answer about the site, which helps to choose. Say that there are others, and list all of them, or all settings, whenever they ask.
 4. Do not decide for them silently: a setting they did not mention stays at its default, and prepare shows it.
-5. Show them the whole setup that prepare returns, say that all of it can be changed, and wait for their yes. If they want something else, prepare again.
+5. Show them the whole setup that prepare returns, say that all of it can be changed, and wait for their yes. If they want something else, use \`prepare walk-3f9a1c\` with all settings again.
 6. After their yes, do the whole walk in one answer, from start to the result, without asking in between. Where you run may end the browser soon after you answer.
 7. Tell them about the problems first, in plain words with the steps to repeat them. Give them the report as a file. Mention tests only if they ask, or if you are working in their code.
 
 # If something does not work
 - Use only this browser for the walk, not another browser tool.
 - If the site cannot be opened because the network where you run does not allow it, say so and do not look for a way around it. In Claude the user can allow the site under Settings > Capabilities on a paid plan, and then has to start a new chat.
-- If a command says that the walk is gone, the browser was ended together with the terminal session. Use \`start here\` instead of \`start\`, in a terminal session that you keep open: it does not return until the walk is over. Type the other commands into it, one on each line, such as act click {"locator":"text=\\"Buy\\""}, or run them in another session as before.
+- If where you run has to approve the sites a program contacts: a page also loads from sites of others by itself, such as statistics, fonts or styles. Say so to the user before the start. With \`safety.loadOnlyFrom\` set to [] the pages load only from the application, and the answer to start names the sites that were left out. If the page needs one of them, for its styles for example, stop, tell the user which sites and what for, and add only those they approve to the list. A refusal of such a check is final: do not look for a way around it.
+- If a command says that the walk is gone, the browser was ended together with the terminal session. Use \`start walk-3f9a1c here\`, in a terminal session that you keep open: it does not return until the walk is over. Type the other commands into it, one on each line, such as act walk-3f9a1c click {"locator":"text=\\"Buy\\""}, or run them in another session as before.
 
 # Personas
 ${personas.join('\n\n')}

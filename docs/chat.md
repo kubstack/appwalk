@@ -17,31 +17,41 @@ It reads from the package how to go on, offers personas, shows the whole setup a
 
 ## Commands
 
-You do not need these; the assistant does. Each is `appwalk chat <command>`.
+You do not need these; the assistant does. Each is `appwalk chat <command>`. `<walk>` is the name that `prepare` gives a walk, such as `walk-3f9a1c`.
 
-| Command                 | What it does                                                                                                                              |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| none                    | Prints the guide for the assistant: how to work with the user, every persona and every setting.                                           |
-| `prepare <json>`        | Checks the settings and returns the complete setup, or what is missing. Starts nothing.                                                   |
-| `start`                 | Opens the browser with the setup prepared last. It stays open in the background.                                                          |
-| `start here`            | The same, but does not return until the walk is over, and takes further commands as lines. For environments that end background programs. |
-| `act <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.                                          |
-| `act propose <json>`    | Sends response scenarios, when Appwalk asks for them.                                                                                     |
-| `finish`                | Ends the current persona early, replays what it found, and goes on to the next one or to the result.                                      |
-| `look [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation.                                           |
-| `stop`                  | Ends the walk. Personas that are already finished stay in the result.                                                                     |
+| Command                        | What it does                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| none                           | Prints the guide for the assistant: how to work with the user, every persona and every setting.                                            |
+| `prepare [<walk>] <json>`      | Checks the settings, names the walk and returns the complete setup, or what is missing. With a name it changes that setup. Starts nothing. |
+| `start <walk>`                 | Opens the browser with that setup. It stays open in the background.                                                                        |
+| `start <walk> here`            | The same, but does not return until the walk is over, and takes further commands as lines. For environments that end background programs.  |
+| `act <walk> <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.                                           |
+| `act <walk> propose <json>`    | Sends response scenarios, when Appwalk asks for them.                                                                                      |
+| `finish <walk>`                | Ends the current persona early, replays what it found, and goes on to the next one or to the result.                                       |
+| `look <walk> [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation.                                            |
+| `stop <walk>`                  | Ends the walk. Personas that are already finished stay in the result.                                                                      |
 
-`-` in place of the JSON reads it from the standard input. One walk runs at a time, and one that gets no command for 30 minutes ends by itself. Its setup, log and last result are kept in `~/.appwalk`. The commands reach it through files there, so nothing has to connect to anything.
+`-` in place of the JSON reads it from the standard input. Several chats can walk side by side on one computer, as ChatGPT does it: each walk has a name and a folder of its own, and a command without a name is refused, so no chat ends or continues the walk of another. A walk that gets no command for 30 minutes ends by itself. Its setup, log and result are kept in `~/.appwalk/walks/<walk>`, and removed by the first `prepare` after a day without use. The commands reach it through files there, so nothing has to connect to anything.
 
 ## Settings
 
-The settings are the fields of the [configuration file](configuration.md), checked by the same code. Three differ in a chat:
+The settings are the fields of the [configuration file](configuration.md), checked by the same code. These differ in a chat:
 
 - `maxConcurrentPersonas`: personas take turns, because one conversation leads them all.
 - `browser`: Chromium only.
 - `responses.maxVariants`: the assistant proposes the scenarios, so no model of their own is needed.
 
 By default Appwalk only reads. `safety.allow` in a chat takes only addresses of the tested application.
+
+## Sites that a page loads from
+
+A page often loads from other sites by itself: visit statistics, fonts, styles, badges. The setup says so before the start. Where the environment of the chat has to approve each site, or you do not want them contacted, ask the assistant to load only from the application (`safety.loadOnlyFrom: []`). The assistant is then told which sites were left out. Name the ones the page cannot do without, such as the one with its styles:
+
+```json
+{ "safety": { "loadOnlyFrom": ["https://cdn.example.com"] } }
+```
+
+What is left out does not keep a problem from being confirmed. The result and the report name the sites, because a page without its styles or scripts may look or behave differently. More in [Safety](configuration.md#safety). Whether the environment then lets the walk start is its own decision, and Appwalk does not work around it.
 
 ## Say what is right
 
@@ -61,7 +71,7 @@ A connection that breaks while Appwalk opens the start page is tried twice more.
 
 Rosa, Iris and Gail explore as a signed-in user, and any other persona can. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**. Where the assistant runs on your own computer, put the password into an environment variable instead and tell it the name; it then writes `${NAME}` in the settings. A stored Playwright session (`auth.storageState`) works too.
 
-The password does not appear in the report or in what Appwalk prints. It is in `~/.appwalk/setup.json`, readable only by you, until the next setup replaces it, and in the file `.secrets.json` beside the generated tests.
+The password does not appear in the report or in what Appwalk prints. It is in `~/.appwalk/walks/<walk>/setup.json`, readable only by you, until the walk is removed (see [Commands](#commands)), and in the file `.secrets.json` beside the generated tests.
 
 ## An application on your computer
 

@@ -67,6 +67,8 @@ export class Exploration {
   private lastContextResetAt = 0;
   private emptyFlowEndings = 0;
   private invalidFlowCompletes = 0;
+  /** How much of what was left out the model has been told in its current conversation. */
+  private leftOutTold: ReadonlySet<string> = new Set();
 
   constructor(
     private page: Page,
@@ -177,7 +179,20 @@ export class Exploration {
     screenshot: string | undefined,
   ): Promise<ProviderTurn> {
     const { signal } = this.options;
-    return this.provider.start({ systemPrompt, tools: this.offeredTools, initialInput, screenshot, signal });
+    this.leftOutTold = new Set();
+    const input = [initialInput, ...this.leftOutNotes()].join('\n\n');
+    return this.provider.start({ systemPrompt, tools: this.offeredTools, initialInput: input, screenshot, signal });
+  }
+
+  /** What pages were not given since the model was last told, so that it does not take the effect for a problem. */
+  private leftOutNotes(): string[] {
+    const sites = this.options.getLeftOutSites?.() ?? [];
+    const added = sites.filter((site) => !this.leftOutTold.has(site));
+    this.leftOutTold = new Set(sites);
+    if (added.length === 0) return [];
+    return [
+      `Left out, because the setup does not allow pages to load from these sites: ${added.join(', ')}. What is missing or looks wrong only for that reason is not a problem of the application.`,
+    ];
   }
 
   private answer(toolCall: ToolCall, result: string, screenshot?: string): Promise<ProviderTurn> {
@@ -370,7 +385,7 @@ export class Exploration {
       });
     }
 
-    const notes = notesOn(flow, toolCall, result, safetyBlocked, before);
+    const notes = [...notesOn(flow, toolCall, result, safetyBlocked, before), ...this.leftOutNotes()];
     const step: LoopStep = {
       toolCall: { name: toolCall.name, input: toolCall.input },
       result,

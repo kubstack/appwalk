@@ -81,6 +81,7 @@ export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnab
       value: [
         safety,
         ...(args.allowOrigins.length > 0 ? [`other allowed origins: ${args.allowOrigins.join(', ')}`] : []),
+        ...(args.loadOnlyFrom ? [`loads only from: ${['the application', ...args.loadOnlyFrom].join(', ')}`] : []),
         ...(args.safetyRules?.allow ? [`always allowed: ${args.safetyRules.allow.join(', ')}`] : []),
         ...(args.safetyRules?.block ? [`always blocked: ${args.safetyRules.block.join(', ')}`] : []),
         ...(args.safetyConfigPath ? [`URL rules: ${args.safetyConfigPath}`] : []),
@@ -145,7 +146,11 @@ export function configurationDetails(args: CliArgs): Record<string, unknown> {
       passwordProvided: Boolean(args.password),
     },
     accounts: Object.keys(args.accounts),
-    safety: { allowDestructive: args.allowDestructive, allowOrigins: args.allowOrigins },
+    safety: {
+      allowDestructive: args.allowDestructive,
+      allowOrigins: args.allowOrigins,
+      loadOnlyFrom: args.loadOnlyFrom,
+    },
     runs: resolvedRuns(args),
   };
 }

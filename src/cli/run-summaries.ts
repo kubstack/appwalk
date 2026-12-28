@@ -58,11 +58,25 @@ function distinctSamples(events: SafetyEvent[], limit: number): ReportSafety['sa
  * default block of methods stops every write, but one to another site than the application's (`isFlowRequest`, given
  * its origins: its own and the ones the run allows), such as an analytics service or an error tracker, is no write to
  * the application: counted, it would tell the agent each action was limited and keep every replay on such a site
- * from being confirmed. A beacon a host adds on the application's own origin (`isInfrastructureUrl`) never counts.
+ * from being confirmed. What a page loads by itself from a site the user left out is missing in the replay as it was
+ * in the exploration, so it does not count either, unlike a link that was to open such a site. A beacon a host adds on
+ * the application's own origin (`isInfrastructureUrl`) never counts.
  */
 function countsAgainstRun(event: SafetyEvent, origins: ReadonlySet<string>): boolean {
   if (isInfrastructureUrl(event.url)) return false;
+  if (event.reason === 'site') return event.loads === 'page';
   return event.reason === 'url' || isFlowRequest(event.url, origins);
+}
+
+/** The other sites that pages wanted to load from but may not, each with what was left out. */
+export function leftOutSites(events: readonly SafetyEvent[]): string[] {
+  const kinds = new Map<string, Set<string>>();
+  for (const { reason, url, loads = 'request' } of events) {
+    if (reason !== 'site') continue;
+    const { origin } = new URL(url);
+    kinds.set(origin, (kinds.get(origin) ?? new Set()).add(loads));
+  }
+  return [...kinds].map(([origin, loads]) => `${origin} (${[...loads].join(', ')})`);
 }
 
 /** The blocked requests of one phase that count (`countsAgainstRun`). */
@@ -82,7 +96,8 @@ export function summarizeSafety(
   const events = rawEvents.filter((event) => countsAgainstRun(event, origins));
   const byMethod: Record<string, number> = {};
   for (const event of events) byMethod[event.method] = (byMethod[event.method] ?? 0) + 1;
-  const redirects = rawRedirects.filter((event) => countsAgainstRun(event, origins));
+  const redirects = rawRedirects.filter((event) => event.reason === 'site' || countsAgainstRun(event, origins));
+  const leftOut = leftOutSites(rawEvents);
   return {
     blockedRequests: events.length,
     explorationBlocked: blockedRequestCount(events, 'exploration', origins),
@@ -92,6 +107,7 @@ export function summarizeSafety(
     safetyRelatedRuntimeErrors: 0,
     redirectedPastRules: redirects.length,
     redirectSamples: distinctSamples(redirects, 20),
+    ...(leftOut.length > 0 ? { leftOutSites: leftOut } : {}),
   };
 }
 

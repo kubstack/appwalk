@@ -15,9 +15,9 @@ const NPM_BROWSER = '@sparticuz/chromium';
 const LAUNCH_TIMEOUT_MS = 20_000;
 
 /** How to start a browser that works here, with the network and the certificates of this environment. It is tried first,
- * because an installed browser does not have to run. */
-export async function findBrowser(): Promise<LaunchOptions> {
-  const network = networkOptions();
+ * because an installed browser does not have to run. `folder` is the walk's own, for what its browser needs. */
+export async function findBrowser(folder: string): Promise<LaunchOptions> {
+  const network = networkOptions(folder);
   const installed: LaunchOptions[] = [
     {},
     { channel: 'chrome' },
@@ -80,7 +80,7 @@ function onPath(name: string): string | undefined {
 }
 
 /** Where the environment lets programs out only through its proxy, a browser has to be told of it, unlike most tools. */
-function networkOptions(): LaunchOptions {
+function networkOptions(folder: string): LaunchOptions {
   const address = process.env.HTTPS_PROXY || process.env.https_proxy;
   if (!address) return {};
   const { protocol, host, username, password } = new URL(address);
@@ -91,7 +91,7 @@ function networkOptions(): LaunchOptions {
       bypass: bypass.filter(Boolean).join(','),
       ...(username ? { username: decodeURIComponent(username), password: decodeURIComponent(password) } : {}),
     },
-    ...trusting(environmentCertificates()),
+    ...trusting(environmentCertificates(), folder),
   };
 }
 
@@ -114,7 +114,7 @@ function environmentCertificates(): X509Certificate[] {
 /** Lets the browser trust these certificates too. All others are checked as always. A browser reads them from the home
  * folder of its user, so it gets one of its own, unless the tool that writes them is missing: then it is given their
  * keys, which is enough when the proxy sends the certificate along. */
-function trusting(certificates: X509Certificate[]): LaunchOptions {
+function trusting(certificates: X509Certificate[], folder: string): LaunchOptions {
   if (certificates.length === 0) return {};
   const keys = certificates.map(({ publicKey }) =>
     createHash('sha256')
@@ -125,7 +125,7 @@ function trusting(certificates: X509Certificate[]): LaunchOptions {
   const certutil = onPath('certutil');
   if (!certutil) return { args };
 
-  const home = join(CHAT_HOME, 'browser-home');
+  const home = join(folder, 'browser-home');
   const store = join(home, '.pki/nssdb');
   rmSync(home, { recursive: true, force: true });
   mkdirSync(store, { recursive: true });

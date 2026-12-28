@@ -13,6 +13,7 @@ import type { BrowserEngine } from '../config.js';
 import type { Persona } from '../agent/personas.js';
 import { configurePageTimeouts, type BrowserLifecycle } from '../browser/actions.js';
 import { logError, type Logger } from '../logging/logger.js';
+import { limitLoading, type SafetyRequestOptions } from '../safety/guard.js';
 
 const BROWSER_CLOSE_TIMEOUT_MS = 5_000;
 
@@ -207,6 +208,8 @@ export interface BrowserLifecycleOptions {
   browsers: BrowserTracker;
   storageStatePath?: string;
   persona?: Persona;
+  /** Every context keeps to its `loadPolicy` from the start; the rest of it is installed by `prepareContext`. */
+  safety?: SafetyRequestOptions;
   prepareContext?: (context: BrowserContext) => Promise<void>;
   preparePage?: (page: Page) => Promise<void>;
 }
@@ -226,15 +229,18 @@ export function createBrowserLifecycle(options: BrowserLifecycleOptions): Browse
   };
   return {
     launchBrowser: () => options.browsers.launch(browserType),
-    createContext: (browser, storageState) =>
-      browser.newContext({
+    createContext: async (browser, storageState) => {
+      const context = await browser.newContext({
         ...contextOptions,
         ...(storageState
           ? { storageState }
           : options.storageStatePath
             ? { storageState: options.storageStatePath }
             : {}),
-      }),
+      });
+      if (options.safety) await limitLoading(context, options.safety);
+      return context;
+    },
     createPage: async (context) => {
       const page = await context.newPage();
       configurePageTimeouts(page);

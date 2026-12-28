@@ -48,7 +48,9 @@ test('a WebSocket address under a block rule is refused, any other one passes an
 
     assert.deepEqual(connections, ['/live', '/live'], 'the blocked address never reached the server');
     assert.deepEqual(received, ['hello /live', 'hello /live']);
-    assert.deepEqual(blocked, [{ method: 'GET', url: `ws://127.0.0.1:${port}/blocked-socket`, reason: 'url' }]);
+    assert.deepEqual(blocked, [
+      { method: 'GET', url: `ws://127.0.0.1:${port}/blocked-socket`, reason: 'url', loads: 'websocket' },
+    ]);
     assert.equal(warnings.length, 1, warnings.join('\n'));
     assert.match(warnings[0]!, /\/live: its messages are not covered by method blocking/);
   } finally {
