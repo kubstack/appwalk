@@ -76,6 +76,37 @@ test('incomplete and safety-limited coverage is inconclusive', () => {
   assert.equal(report.runs[0]?.stopReason, 'budget_exhausted');
 });
 
+test('the result for a chat says what each check looked at and how it ended', () => {
+  const input = reportInput();
+  const check = (
+    number: number,
+    looked: { target?: string; value?: string },
+    status: 'met' | 'violated' | 'unknown',
+  ) => ({ number, action: 'Verify expectation', ...looked, expectation: { index: 1, status, detail: 'Detail.' } });
+  const flow = {
+    id: 'run-1-flow-1',
+    title: 'Read the hours',
+    summary: 'Read the hours.',
+    origin: 'discovered' as const,
+    discoveryVerified: true,
+    replayConfirmed: true,
+    runtimeIssues: [],
+    steps: [
+      check(1, { target: 'h1', value: 'Hours' }, 'met'),
+      check(2, { value: '/hours' }, 'met'),
+      check(3, {}, 'violated'),
+      check(4, {}, 'unknown'),
+    ],
+  };
+  const finding = { flowIndex: 0, status: 'confirmed' as const, summary: 'It is too wide.' };
+  const run = { ...input.runs[0]!, flows: [flow], findings: [finding] };
+  const text = describeResult(buildExecutionReport({ ...input, runs: [run] }), '/out');
+  assert.match(text, /1\) Look at h1 for "Hours" \(it was so: Detail\.\)/);
+  assert.match(text, /2\) Look at the address for "\/hours" \(it was so: Detail\.\)/);
+  assert.match(text, /3\) Look at the page \(it was not so: Detail\.\)/);
+  assert.match(text, /4\) Look at the page \(it could not be decided: Detail\.\)/);
+});
+
 test('a redirect past a block rule is summed, and shown in the terminal and in report.html even when nothing was blocked', () => {
   const input = reportInput();
   const run = input.runs[0]!;
@@ -1200,35 +1231,4 @@ test('what a persona did without recording a result is shown, with its checks', 
   assert.match(alone.html, /ended without saying what came of these steps[^]*<ol class="steps"><li>[^]*Hold/);
   assert.doesNotMatch(alone.html, /No flows discovered in this run|no flows</);
   assert.match(render([flow]).html, /Search[^]*<h3>2 more steps without a result<\/h3>/);
-});
-
-test('the result for a chat says what each check looked at and how it ended', () => {
-  const input = reportInput();
-  const check = (
-    number: number,
-    looked: { target?: string; value?: string },
-    status: 'met' | 'violated' | 'unknown',
-  ) => ({ number, action: 'Verify expectation', ...looked, expectation: { index: 1, status, detail: 'Detail.' } });
-  const flow = {
-    id: 'run-1-flow-1',
-    title: 'Read the hours',
-    summary: 'Read the hours.',
-    origin: 'discovered' as const,
-    discoveryVerified: true,
-    replayConfirmed: true,
-    runtimeIssues: [],
-    steps: [
-      check(1, { target: 'h1', value: 'Hours' }, 'met'),
-      check(2, { value: '/hours' }, 'met'),
-      check(3, {}, 'violated'),
-      check(4, {}, 'unknown'),
-    ],
-  };
-  const finding = { flowIndex: 0, status: 'confirmed' as const, summary: 'It is too wide.' };
-  const run = { ...input.runs[0]!, flows: [flow], findings: [finding] };
-  const text = describeResult(buildExecutionReport({ ...input, runs: [run] }), '/out');
-  assert.match(text, /1\) Look at h1 for "Hours" \(it was so: Detail\.\)/);
-  assert.match(text, /2\) Look at the address for "\/hours" \(it was so: Detail\.\)/);
-  assert.match(text, /3\) Look at the page \(it was not so: Detail\.\)/);
-  assert.match(text, /4\) Look at the page \(it could not be decided: Detail\.\)/);
 });
