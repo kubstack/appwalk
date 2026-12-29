@@ -15,7 +15,7 @@ test('the API key comes from the .env of the folder, and the key is sent to the 
     res.setHeader('content-type', 'text/html');
     res.end('<main><h1>Shop</h1></main>');
   });
-  const model = scriptedModel([{ type: 'text', text: 'done' }], (headers) => keysSeen.push(headers['x-api-key']));
+  const model = scriptedModel([{ type: 'text', text: 'done' }], (headers) => keysSeen.push(headers.authorization));
   const [appPort, modelPort] = [await listen(app), await listen(model)];
   try {
     writeFileSync(join(directory, '.env'), 'ANTHROPIC_API_KEY=sk-from-dotenv\nPLAYWRIGHT_BROWSERS_PATH=/nonexistent\n');
@@ -34,7 +34,7 @@ test('the API key comes from the .env of the folder, and the key is sent to the 
       ],
       { cwd: directory, modelPort, env: { ANTHROPIC_API_KEY: undefined } },
     );
-    assert.deepEqual([...new Set(keysSeen)], ['sk-from-dotenv']);
+    assert.deepEqual([...new Set(keysSeen)], ['Bearer sk-from-dotenv']);
     assert.doesNotMatch(log, /sk-from-dotenv/);
   } finally {
     for (const server of [app, model]) {

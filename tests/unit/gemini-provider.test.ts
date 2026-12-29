@@ -79,3 +79,15 @@ test('a 429 that names its delay is retried after that delay, not after the fixe
   await turn;
   assert.deepEqual(waits, [13_000]);
 });
+
+test('an answer of the real SDK is read, asked of the API version that serves the "-latest" aliases', async (t) => {
+  const urls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    urls.push(input instanceof Request ? input.url : String(input));
+    return Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: 'done' }] } }] });
+  });
+  const provider = new GeminiProvider('test-key', 'gemini-flash-latest', undefined, new RateLimitCoordinator());
+  const turn = await provider.start({ systemPrompt: 'system', tools: [], initialInput: 'hello' });
+  assert.deepEqual(turn, { type: 'text', text: 'done', incompleteReason: undefined });
+  assert.equal(new URL(urls[0]!).pathname, '/v1beta/models/gemini-flash-latest:generateContent');
+});
