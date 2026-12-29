@@ -91,7 +91,7 @@ Locator selection follows this order: `data-testid`, stable `id` or app-owned at
 
 ## Testing strategy
 
-`npm test` runs two kinds of test. `tests/unit` holds pure logic and the provider adapters against stubs; `tests/e2e` drives a real browser against local pages, and the real command against a local application with a scripted model, so a change is seen through the same path a user takes. They are aimed at the contracts with a high regression risk:
+`npm test` runs two kinds of test. `tests/unit` holds pure logic and the provider adapters against stubs; `tests/e2e` drives a real browser against local pages, and the real command against a local application with a scripted model, so a change is seen through the same path a user takes. Its folders say what is tested: `browser` for reading and driving a page, `walk` for the agent and the command that lead a walk, `results` for replay, reports and generated tests. CI runs each on a machine of its own, and `tests/unit/ci-tests.test.ts` checks that no test file is left out there. They are aimed at the contracts with a high regression risk:
 
 - command-line and config resolution, and the redactor;
 - the safety guard (methods, URL rules, redirects, WebSockets);
