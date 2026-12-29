@@ -8,6 +8,8 @@ export interface LoopStep {
   error?: string;
   finalText?: string;
   safetyBlocked?: number;
+  /** The requests behind `safetyBlocked` ("POST" and the address), each once. */
+  notSent?: string[];
 }
 
 export type FlowOutcome = 'as_expected' | 'problem' | 'not_tested';

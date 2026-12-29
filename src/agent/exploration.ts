@@ -494,6 +494,7 @@ export class Exploration {
       result,
       error,
       safetyBlocked: safetyBlocked || undefined,
+      notSent: safetyBlocked > 0 ? distinctRequests(blocked) : undefined,
     };
     if (result?.expectation) {
       this.expectationObservations.push({

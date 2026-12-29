@@ -353,8 +353,10 @@ describe('appwalk chat', { concurrency: true }, () => {
       const counted = await walk();
       assert.ok(counted.clicked.includes(`would have sent to the application: POST ${site}/visits.`));
       assert.ok(counted.text.includes(`the same result when repeated, but Appwalk did not send POST ${site}/visits`));
+      assert.match(counted.text, /offer to walk again with the address in `safety\.allow`, on a test copy/);
       assert.match(counted.text, /offer to walk again with it in `safety\.ignoreBlocked`/);
       assert.match(counted.report, /What was not sent[^]*POST http[^<]*\/visits/);
+      assert.match(counted.report, /let this address through on a test copy[^]*<code>safety\.allow<\/code>/);
       assert.match(counted.report, /1 flow repeated with requests that were not sent/);
 
       const ignored = await walk({ ignoreBlocked: [`${site}/visits`] });
@@ -362,6 +364,21 @@ describe('appwalk chat', { concurrency: true }, () => {
       assert.match(ignored.text, /works, and worked again/);
       assert.match(ignored.text, /Tests to offer: 1/);
       assert.deepEqual(writes, []);
+    });
+  });
+
+  test('a flow that ended without a result names what the safety settings stopped in it', async () => {
+    await withChat(async ({ site, run, act }) => {
+      await run('prepare', JSON.stringify({ url: `${site}/lamp`, runs: [{ persona: 'noah' }] }));
+      await run('start');
+      await act('click', { locator: 'role=button[name="Size"]' });
+      await act('flowComplete', { ...asExpected, outcome: 'not_tested' });
+      const { text } = await run('finish');
+      const report = readFileSync(/^Report: (.*)$/m.exec(text)![1]!, 'utf8');
+      assert.match(
+        report,
+        /so the flow was not replayed\.<\/p><p>The safety policy stopped a request on the way[^]*POST http[^<]*\/visits[^]*<code>safety\.allow<\/code>/,
+      );
     });
   });
 

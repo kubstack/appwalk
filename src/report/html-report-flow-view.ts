@@ -167,6 +167,21 @@ function renderChangedData({ afterStep, url, texts }: NonNullable<ReplayFailure[
 const renderFold = (title: string, content: string): string =>
   `<details class="fold"><summary>${title}</summary>${content}</details>`;
 
+const renderRequests = (requests: string[]): string =>
+  `<ul class="issues">${requests.map((request) => `<li><code>${escapeHtml(request)}</code></li>`).join('')}</ul>`;
+
+/** What to do when a flow was meant to save something and the safety policy stopped it. */
+function renderSavingAdvice(requests: string[]): string {
+  const [address, it] = requests.length === 1 ? ['this address', 'it'] : ['these addresses', 'them'];
+  return `<p>If something should have been saved, let ${address} through on a test copy of the application: name ${it} in <code>safety.allow</code> and run Appwalk again. The flow can then be confirmed and become a test.</p>`;
+}
+
+/** What the safety policy stopped in a flow that came to nothing, as its likely reason, and what to do about it. */
+function renderStopped(requests: string[]): string {
+  const stopped = requests.length === 1 ? 'a request' : 'requests';
+  return `<p>The safety policy stopped ${stopped} on the way, which may be the reason:</p>${renderRequests(requests)}${renderSavingAdvice(requests)}`;
+}
+
 /** Why a replay did not confirm a flow: the reason first, then where it stopped and what the page looked like. */
 function renderReplayFailure(failure: ReplayFailure, heading: string): string {
   const where = [
@@ -184,7 +199,9 @@ function renderReplayFailure(failure: ReplayFailure, heading: string): string {
   // With the likely reason at hand, where the replay stopped is only a detail of it.
   if (failure.changedData)
     return `<h4>${heading}</h4>${renderChangedData(failure.changedData)}${renderFold('Where the replay stopped', ending + lastPage)}`;
-  return `<h4>${heading}</h4>${ending}${lastPage && renderFold('Page when replay stopped', lastPage)}`;
+  // Without a failed step the reason already names what was not sent.
+  const advice = failure.notSent && (failure.step === undefined ? renderSavingAdvice : renderStopped)(failure.notSent);
+  return `<h4>${heading}</h4>${ending}${advice ?? ''}${lastPage && renderFold('Page when replay stopped', lastPage)}`;
 }
 
 export function renderSteps(steps: ReportStep[], isProblem = false): string {
@@ -193,9 +210,17 @@ export function renderSteps(steps: ReportStep[], isProblem = false): string {
 
 /** What was not sent in a flow that otherwise repeated, and what the reader can do about it. */
 function renderNotSent(requests: string[]): string {
-  return `<h4>What was not sent</h4><ul class="issues">${requests.map((request) => `<li><code>${escapeHtml(request)}</code></li>`).join('')}</ul>
-    <p>The safety policy stopped ${requests.length === 1 ? 'this request' : 'these requests'} to the application. The page came to the same result without ${requests.length === 1 ? 'it' : 'them'}, but Appwalk cannot tell whether something should have been saved.</p>
-    <p class="muted">If nothing depends on ${requests.length === 1 ? 'it' : 'them'}, such as visit statistics, name the address in <code>safety.ignoreBlocked</code>. It is still not sent, and the flow can be confirmed in the next run.</p>`;
+  const [these, it] = requests.length === 1 ? ['this request', 'it'] : ['these requests', 'them'];
+  return `<h4>What was not sent</h4>${renderRequests(requests)}
+    <p>The safety policy stopped ${these} to the application. The page came to the same result without ${it}, but Appwalk cannot tell whether something should have been saved.</p>
+    ${renderSavingAdvice(requests)}
+    <p class="muted">If nothing depends on ${it}, such as visit statistics, name the address in <code>safety.ignoreBlocked</code>. It is still not sent, and the flow can be confirmed in the next run.</p>`;
+}
+
+/** Why a flow was never replayed. */
+function renderUnverified(steps: ReportStep[]): string {
+  const notSent = [...new Set(steps.flatMap((step) => step.notSent ?? []))];
+  return `<p>The persona did not reach a result that could be verified, so the flow was not replayed.</p>${notSent.length > 0 ? renderStopped(notSent) : ''}`;
 }
 
 function renderProblem(state: ProblemView['state'], summary: string): string {
@@ -219,9 +244,7 @@ function renderStory({ flow, state }: FlowView): string {
   } else if (flow.replayFailure) {
     parts.push(renderReplayFailure(flow.replayFailure, heading));
   } else if (state === 'open' && !flow.discoveryVerified) {
-    parts.push(
-      `<h4>${heading}</h4><p>The persona did not reach a result that could be verified, so the flow was not replayed.</p>`,
-    );
+    parts.push(`<h4>${heading}</h4>${renderUnverified(flow.steps)}`);
   }
   if (flow.repeatedWithout) parts.push(renderNotSent(flow.repeatedWithout));
   parts.push(renderRuntimeIssues(flow.runtimeIssues, 'Browser errors during replay'));

@@ -48,7 +48,7 @@ Discovery is probabilistic and replay is intentionally stricter. Common causes i
 
 - the target data changed between discovery and replay. Often the flow changed it itself: replay starts in a clean browser, but what was saved while exploring is still in the application, so a voucher is already used and a finished task cannot be finished again. When the pages show it, the report says that the data had probably already changed, with what the page said both times. Another run would end the same way, so check such a flow by hand. Records that a flow creates are not affected, because replay gives them new names;
 - a locator was ambiguous or depended on transient content;
-- a preceding mutation was blocked by the safety guard. When the replay came to the same result all the same, the report says "Repeated, not all sent" and names what was stopped; for statistics the application collects itself, see [`safety.ignoreBlocked`](configuration.md#safety);
+- a preceding mutation was blocked by the safety guard. When the replay came to the same result all the same, the report says "Repeated, not all sent" and names what was stopped. When it should have saved something, [let the address through](#a-mutation-is-blocked) on a test copy; for statistics the application collects itself, see [`safety.ignoreBlocked`](configuration.md#safety);
 - the agent exhausted its budget in the middle of a journey;
 - login state or a required browser storage value was not available;
 - the clean session could not sign in ("The clean session for the replay could not be started"). Appwalk waits up to 15 seconds for the login form to appear after the page has loaded; the other flows are replayed anyway;
@@ -80,7 +80,7 @@ This is the default safety behavior for `POST`, `DELETE`, `PUT`, and `PATCH`. Fi
 --allow-destructive
 ```
 
-or a narrowly scoped safety JSON allow rule. Remember that an allow rule can override the block for its matching URL.
+or an allow rule for the addresses the report names, `safety.allow` in the config. Remember that an allow rule can override the block for its matching URL.
 
 ## The report says a request reached a blocked URL through a redirect
 

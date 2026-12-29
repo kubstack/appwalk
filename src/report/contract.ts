@@ -105,6 +105,8 @@ export interface ReportStep {
   error?: string;
   errorLabel?: string;
   safetyBlocked?: number;
+  /** The requests behind `safetyBlocked` ("POST" and the address), each once. */
+  notSent?: string[];
 }
 
 export interface ReportStepExpectation {
@@ -145,6 +147,8 @@ export interface ReportFlow {
     error?: string;
     lastUrl: string;
     lastSnapshot: string;
+    /** What the safety policy did not send in the replay ("POST" and the address), each once. */
+    notSent?: string[];
     /** Set when the application probably still held what exploring, or an earlier replay, had changed: where the
      * replay first came across it (0 is the page the flow starts on, n the one after its step n) and what the page
      * said while exploring and in the replay. */
