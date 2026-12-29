@@ -14,7 +14,7 @@ import {
   renderTarget,
   summarizeReason,
 } from './html-report-format.js';
-import { flowLabel, type FlowState, type FlowView, type ProblemView, type ReportView } from './html-report-model.js';
+import { flowLabel, type FlowState, type FlowView, type ReportView } from './html-report-model.js';
 import { renderProof, SKIPPED_TEST_NOTE } from './html-report-proof-view.js';
 import { renderScenario } from './html-report-variant-view.js';
 
@@ -22,15 +22,15 @@ type ReplayFailure = NonNullable<ReportFlow['replayFailure']>;
 
 export const dot = (state: FlowState): string => `<span class="dot ${state}"></span>`;
 
-/** One flow in a list, linked to its page. */
-export function renderFlowRow(view: FlowView): string {
+/** One flow in a list, linked to its page. In a list of all personas, `owner` says whose flow it is. */
+export function renderFlowRow(view: FlowView, owner?: string): string {
   const { flow, state, scenarios } = view;
-  const tags = [
+  const has = [
     flow.origin === 'derived' ? 'response variant' : '',
     scenarios.length > 0 ? plural(scenarios.length, 'variant') : '',
     flow.test ? 'test' : '',
   ].filter(Boolean);
-  return `<a class="row" data-state="${state}" href="#${escapeHtml(flow.id)}">${dot(state)}<b>${escapeHtml(flow.title)}</b>${tags.map((tag) => `<span class="tag">${tag}</span>`).join('')}<span class="state ${state}">${flowLabel(view)}</span><span class="arrow" aria-hidden="true">›</span></a>`;
+  return `<a class="row" data-state="${state}" href="#${escapeHtml(flow.id)}">${dot(state)}<b>${escapeHtml(flow.title)}</b><span class="facts">${owner === undefined ? '' : `<span class="owner">${escapeHtml(owner)}</span>`}<span class="has">${has.join(', ')}</span><span class="state ${state}">${flowLabel(view)}</span></span><span class="arrow" aria-hidden="true">›</span></a>`;
 }
 
 /** On a flow that reports a problem, a check that holds shows the problem, not that the expectation is fine. */
@@ -39,9 +39,14 @@ function renderExpectation({ index, status, detail }: ReportStepExpectation, isP
   return `<div class="step-note ${expectationTone(status)}">expectation ${index} ${escapeHtml(status)}${status === 'met' ? '' : `: ${escapeHtml(detail)}`}</div>`;
 }
 
+/** The actions that only a form field takes. */
+const FIELD_ACTIONS: ReadonlySet<string> = new Set(
+  ['fill', 'select', 'check', 'uncheck', 'uploadFile'].map(actionLabel),
+);
+
 function renderStep(step: ReportStep, isProblem: boolean): string {
   const parts = [`<span class="verb">${escapeHtml(step.action)}</span>`];
-  if (step.target) parts.push(renderTarget(step.target));
+  if (step.target) parts.push(renderTarget(step.target, FIELD_ACTIONS.has(step.action) ? 'field' : undefined));
   if (step.value !== undefined) parts.push(`<span class="value">${escapeHtml(step.value)}</span>`);
   const notes = [
     step.error
@@ -105,7 +110,7 @@ function renderVariants(view: FlowView): string {
   );
   if (!audit?.enabled && others.length === 0) return '';
   const intro = audit?.enabled ? renderVariantAudit(audit) : '';
-  return `<section class="variants"><h3>Response variants</h3>${intro}<div class="cards wide">${view.scenarios.map((scenario) => renderScenario(scenario)).join('')}</div>${others.map(renderFlowRow).join('')}</section>`;
+  return `<section class="variants"><h3>Response variants</h3>${intro}<div class="cards">${view.scenarios.map((scenario) => renderScenario(scenario)).join('')}</div>${others.map((other) => renderFlowRow(other)).join('')}</section>`;
 }
 
 function renderVariantAudit(audit: ReportResponseVariantAudit): string {
@@ -223,16 +228,28 @@ function renderUnverified(steps: ReportStep[]): string {
   return `<p>The persona did not reach a result that could be verified, so there was nothing to confirm.</p>${notSent.length > 0 ? renderStopped(notSent) : ''}`;
 }
 
-function renderProblem(state: ProblemView['state'], summary: string): string {
-  return `<div class="problem ${state}"><h4>${state === 'bad' ? 'What is wrong' : 'What looks wrong'}</h4><p>${escapeHtml(summarizeReason(summary))}</p></div>`;
+/** What is wrong, first on the page. The badge above says how sure it is, unless the flow tells of more than one thing. */
+function renderProblems({ flow }: FlowView): string {
+  const { finding, pageFaults = [] } = flow;
+  const suspected = finding?.status === 'suspected';
+  const said = finding ? [summarizeReason(finding.summary)] : [];
+  const wrong = [
+    ...pageFaults.map(({ title, summary }) => `${title}. ${summarizeReason(summary)}`),
+    ...(suspected ? [] : said),
+  ];
+  const odd = suspected ? said : [];
+  if (wrong.length + odd.length === 0) return '';
+  const group = (heading: string, texts: string[]): string =>
+    texts.length === 0
+      ? ''
+      : `${wrong.length > 0 && odd.length > 0 ? `<h4>${heading}</h4>` : ''}${texts.map((text) => `<p>${escapeHtml(text)}</p>`).join('')}`;
+  return `<div class="wrong">${group('Confirmed problem', wrong)}${group('To check', odd)}</div>`;
 }
 
-/** What the reader has to know about a flow before its steps: the problem, what was done, and why it is not settled. */
+/** What the reader has to know about a flow before its steps: what was done, and why it is not settled. */
 function renderStory({ flow, state }: FlowView): string {
   const parts: string[] = [];
-  for (const { title, summary } of flow.pageFaults ?? []) parts.push(renderProblem('bad', `${title}. ${summary}`));
   const suspected = flow.finding?.status === 'suspected';
-  if (flow.finding) parts.push(renderProblem(suspected ? 'check' : 'bad', flow.finding.summary));
   if (flow.summary && flow.summary !== 'No flow summary provided.') {
     parts.push(`<h4>What the persona did</h4><p>${escapeHtml(flow.summary)}</p>`);
   }
@@ -276,14 +293,15 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
       : '',
     flow.origin === 'derived' ? 'response variant' : '',
   ].filter(Boolean);
+  const story = renderStory(view);
   const similar = flow.similarTo ? report.flows.find((candidate) => candidate.flow.id === flow.similarTo) : undefined;
   return `<section class="view" id="${escapeHtml(flow.id)}" data-tab="${tab}">
     <a class="back" href="#${escapeHtml(back)}">‹ ${escapeHtml(backLabel)}</a>
     <header class="title"><span class="badge ${state}">${flowLabel(view)}</span><h2>${escapeHtml(flow.title)}</h2>
       <p class="muted">${isProblem ? 'Found by' : 'Tried by'} <a href="#${escapeHtml(run.anchor)}">${escapeHtml(run.name)}</a>${run.role ? `, ${escapeHtml(run.role)}` : ''}${facts.map((fact) => ` · ${fact}`).join('')}${similar ? ` · similar to <a href="#${escapeHtml(similar.flow.id)}">${escapeHtml(similar.flow.title)}</a>` : ''}</p></header>
+    ${renderProblems(view)}
     ${renderProof(view, report)}
-    <div class="columns"><div class="story">${renderStory(view)}</div>
-      <div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? renderSteps(flow.steps, isProblem) : '<p class="muted">No recorded steps.</p>'}</div></div>
+    <div class="columns">${story ? `<div class="story">${story}</div>` : ''}<div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? renderSteps(flow.steps, isProblem) : '<p class="muted">No recorded steps.</p>'}</div></div>
     ${renderVariants(view)}
     ${flow.test ? `<h3>Generated test</h3>${flow.test.skipped ? `<p class="muted">${SKIPPED_TEST_NOTE}</p>` : ''}${renderCode(flow.test.code)}` : ''}
     ${renderNeighbours(isProblem ? [...new Set(report.problems.map((problem) => problem.flow))] : parent ? [] : run.flows, view)}

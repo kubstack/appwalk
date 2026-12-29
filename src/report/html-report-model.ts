@@ -49,6 +49,8 @@ export interface RunView {
   /** The fragment of the run's own page. */
   anchor: string;
   name: string;
+  /** What tells the run apart in a list of all runs: its own name when another run has the same persona. */
+  label: string;
   /** The persona's role, such as "the Form Breaker", or the name of the run when that says more. */
   role?: string;
   /** The flows a reader sees in lists: the discovered ones, and a derived one whose baseline is not in the report. */
@@ -105,11 +107,13 @@ export function buildReportView(report: ExecutionReport): ReportView {
     if (run.persona) personaCounts.set(run.persona, (personaCounts.get(run.persona) ?? 0) + 1);
   }
   const runs = report.runs.map((run): RunView => {
+    const shared = run.persona !== undefined && personaCounts.get(run.persona)! > 1;
     const view: RunView = {
       run,
       anchor: `persona-${run.id}`,
       name: run.persona ?? run.name,
-      role: run.persona ? runRole(run, personaCounts.get(run.persona)! > 1) : undefined,
+      label: shared ? run.name : (run.persona ?? run.name),
+      role: run.persona ? runRole(run, shared) : undefined,
       flows: [],
       derived: [],
     };

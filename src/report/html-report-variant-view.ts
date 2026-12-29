@@ -64,6 +64,6 @@ export function renderVariantsView(view: ReportView): string {
   const cards = view.scenarios.map((scenario) => renderScenario(scenario, true)).join('');
   return `<section class="view" id="variants" data-tab="variants"><h2>Response variants</h2>
     <p class="lead">What if the server answered differently? Appwalk replays a confirmed flow, changes a value in a real response, and checks that the page reacts.</p>
-    ${cards ? `<div class="cards wide">${cards}</div>` : '<p class="empty">No variant could be tried. The page of each confirmed flow says why.</p>'}
+    ${cards ? `<div class="cards">${cards}</div>` : '<p class="empty">No variant could be tried. The page of each confirmed flow says why.</p>'}
   </section>`;
 }

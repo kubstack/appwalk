@@ -28,11 +28,11 @@ function renderCounts(run: RunView): string {
   return unrecordedSteps.length > 0 ? `${plural(unrecordedSteps.length, 'step')} without a result` : 'no flows';
 }
 
-function renderPersonaCard(run: RunView): string {
+function renderPersonaRow(run: RunView): string {
   const bar = FLOW_STATES.flatMap((state) =>
     Array.from({ length: countIn(run, state) }, () => `<i class="${state}"></i>`),
   );
-  return `<a class="card persona" href="#${escapeHtml(run.anchor)}"><b>${escapeHtml(run.name)}${run.role ? `<span>${escapeHtml(run.role)}</span>` : ''}</b>${run.run.personaGroup ? `<span class="muted small">${escapeHtml(run.run.personaGroup)}</span>` : ''}${run.run.personaSummary ? `<span class="about">${escapeHtml(run.run.personaSummary)}</span>` : ''}<span class="bar small" aria-hidden="true">${bar.join('')}</span><span class="small">${renderCounts(run)}</span></a>`;
+  return `<a class="persona" href="#${escapeHtml(run.anchor)}"><span><b>${escapeHtml(run.name)}</b>${run.role ? `<span class="muted small">${escapeHtml(run.role)}</span>` : ''}</span><span class="about">${escapeHtml(run.run.personaSummary ?? '')}</span><span class="outcome"><span class="bar small" aria-hidden="true">${bar.join('')}</span><span class="small">${renderCounts(run)}</span></span><span class="arrow" aria-hidden="true">›</span></a>`;
 }
 
 /** Runs that found something first; the order of the runs decides between equals. */
@@ -47,18 +47,20 @@ function bySeverity(a: RunView, b: RunView): number {
 export function renderPersonasView(view: ReportView): string {
   return `<section class="view" id="personas" data-tab="personas"><h2>Personas</h2>
     <p class="lead">Each persona uses the app in its own way. Open one to see everything it tried, or go through <a href="#flows" data-filter="">${view.flows.length === 1 ? 'the one flow' : `all ${view.flows.length} flows`}</a>.</p>
-    <div class="cards">${[...view.runs].sort(bySeverity).map(renderPersonaCard).join('')}</div>
+    <div class="rows">${[...view.runs].sort(bySeverity).map(renderPersonaRow).join('')}</div>
   </section>`;
 }
 
+/** Every flow of the execution, the problems first; the order of the runs decides between equals. */
 export function renderFlowsView(view: ReportView): string {
+  const flows = FLOW_STATES.flatMap((state) => view.flows.filter((flow) => flow.state === state));
   const filters = FLOW_STATES.filter((state) => view.counts[state] > 0).map(
     (state) =>
       `<button type="button" data-filter="${state}" aria-pressed="false">${dot(state)}${FLOW_STATE_LABEL[state]} ${view.counts[state]}</button>`,
   );
   return `<section class="view" id="flows" data-tab="personas"><a class="back" href="#personas">‹ Personas</a><h2>All flows</h2>
     <div class="filters"><button type="button" data-filter="" aria-pressed="true">All ${view.flows.length}</button>${filters.join('')}</div>
-    ${view.flows.map(renderFlowRow).join('') || '<p class="empty">No flows were discovered.</p>'}
+    ${flows.map((flow) => renderFlowRow(flow, flow.run.label)).join('') || '<p class="empty">No flows were discovered.</p>'}
   </section>`;
 }
 
@@ -110,7 +112,7 @@ export function renderRunPage(view: RunView): string {
     ${run.error ? `<div class="problem bad"><h4>The run failed</h4><p>${escapeHtml(run.error)}</p></div>` : ''}
     ${run.scope ? `<h4>Scope</h4><p>${escapeHtml(run.scope)}</p>` : ''}
     ${expectations.length > 0 ? `<h4>Expectations</h4><ol class="expectations">${expectations.join('')}</ol>` : ''}
-    ${view.flows.length > 0 || run.unrecordedSteps.length === 0 ? `<div class="rows">${view.flows.map(renderFlowRow).join('') || '<p class="empty">No flows discovered in this run.</p>'}</div>` : ''}
+    ${view.flows.length > 0 || run.unrecordedSteps.length === 0 ? `<div class="rows">${view.flows.map((flow) => renderFlowRow(flow)).join('') || '<p class="empty">No flows discovered in this run.</p>'}</div>` : ''}
     ${renderUnrecorded(view)}
     ${renderRuntimeIssues(
       // The same kind of problem found during a flow's replay is shown on the page of that flow.

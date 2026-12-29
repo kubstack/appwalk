@@ -46,8 +46,7 @@ function renderBreakdown(view: ReportView): string {
   const segments = FLOW_STATES.filter((state) => counts[state] > 0).map(
     (state) => `<i class="${state}" style="flex-grow:${counts[state]}"></i>`,
   );
-  // Few reports have a flow of this kind, and an empty number would only raise a question.
-  const numbers = FLOW_STATES.filter((state) => state !== 'limited' || counts.limited > 0).map((state) => {
+  const numbers = FLOW_STATES.filter((state) => counts[state] > 0).map((state) => {
     const isProblem = state === 'bad' || state === 'check';
     const count = isProblem ? problemCount(view, state) : counts[state];
     return `<a data-filter="${state}" href="#${isProblem ? 'problems' : 'flows'}"><span class="dot ${state}"></span><b>${count}</b><span>${FLOW_STATE_LABEL[state]}</span></a>`;

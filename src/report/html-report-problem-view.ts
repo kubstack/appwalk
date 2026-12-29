@@ -6,7 +6,11 @@ import { proofFacts } from './html-report-proof-view.js';
 
 function renderProblemRow({ state, title, summary, flow: view }: ProblemView): string {
   const { flow, run } = view;
-  const facts = [escapeHtml(run.name), `${plural(flow.steps.length, 'step')} to repeat it`, ...proofFacts(view)];
+  const facts = [
+    escapeHtml(run.label),
+    `${plural(flow.steps.length, 'step')} to repeat it`,
+    ...proofFacts(view, state),
+  ];
   return `<a class="problem-row" href="#${escapeHtml(flow.id)}">${dot(state)}<span class="text"><b>${escapeHtml(title)}</b><span>${escapeHtml(summarizeReason(summary))}</span><span class="muted small">${facts.join(' · ')}</span></span><span class="arrow" aria-hidden="true">›</span></a>`;
 }
 
