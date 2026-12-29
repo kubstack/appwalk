@@ -136,6 +136,37 @@ test('a device-profile test that also opens contexts closes its own context and 
   assert.match(run.output, /2 passed/);
 });
 
+test('the checks of a flow in which a page was busy wait for it, and those of another flow do not', async () => {
+  const check = (appUrl: string) => {
+    const input = { expectationIndex: 1, assertion: 'visible' as const, locator: 'text="Done"' };
+    const expectation = { ...input, status: 'met' as const, detail: 'ok' };
+    return { ...entry('verifyExpectation', input), result: { url: appUrl, snapshot: '-', expectation } };
+  };
+  const run = await runGeneratedSuite(
+    (appUrl) => [
+      {
+        name: 'Works through a large file',
+        entries: [{ ...entry('click', { locator: '#go' }), durationMs: 7500 }, check(appUrl)],
+      },
+      { name: 'Is quick', entries: [{ ...entry('click', { locator: '#go' }), durationMs: 600 }] },
+    ],
+    '',
+    (_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<!doctype html><button id="go">Go</button><p></p><script>
+        document.querySelector('#go').onclick = () => setTimeout(() => {
+          for (const end = Date.now() + 7000; Date.now() < end; );
+          document.querySelector('p').textContent = 'Done';
+        });
+      </script>`);
+    },
+  );
+
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /2 passed/);
+  assert.equal(run.spec.match(/const expect = patientExpect;/g)?.length, 1);
+});
+
 test('a generated download test passes in the real runner, with the click and the wait started together', async () => {
   const run = await runGeneratedSuite(
     [{ name: 'Exports a file', entries: [entry('download', { locator: '#export' })] }],

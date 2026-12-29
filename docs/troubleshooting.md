@@ -47,6 +47,7 @@ The agent may have spent the action budget without completing a flow, returned p
 Discovery is probabilistic and replay is intentionally stricter. Common causes include:
 
 - the target data changed between discovery and replay. Often the flow changed it itself: replay starts in a clean browser, but what was saved while exploring is still in the application, so a voucher is already used and a finished task cannot be finished again. When the pages show it, the report says that the data had probably already changed, with what the page said both times. Another run would end the same way, so check such a flow by hand. Records that a flow creates are not affected, because replay gives them new names;
+- the application was much slower than while exploring. A repeated step may take half as long again as it did then, but no longer than 30 seconds, so a flow that waits longer than that, such as for a very long upload, cannot be confirmed;
 - a locator was ambiguous or depended on transient content;
 - a preceding mutation was blocked by the safety guard. When the replay came to the same result all the same, the report says "Repeated, not all sent" and names what was stopped. When it should have saved something, [let the address through](#a-mutation-is-blocked) on a test copy; for statistics the application collects itself, see [`safety.ignoreBlocked`](configuration.md#safety);
 - the agent exhausted its budget in the middle of a journey;

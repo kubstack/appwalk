@@ -66,13 +66,15 @@ export interface ReplayAction extends ToolCall {
 
 /** The longest a replayed step waits for what it needs; what Playwright itself allows an action. */
 const MAX_STEP_TIMEOUT_MS = 30_000;
+/** The application does not take exactly as long every time. */
+const STEP_TIME_RESERVE = 1.5;
 
 /**
  * How long a replayed step waits for what it needs. An agent thinks between its steps, and the application goes on
- * loading meanwhile; a replay follows at once. So it gets as long as it had when the step worked.
+ * loading meanwhile; a replay follows at once. So it gets as long as it had when the step worked, and some more.
  */
 export function stepTimeoutMs({ recordedMs = 0 }: ReplayAction): number {
-  return Math.min(Math.max(recordedMs, ACTION_TIMEOUT_MS), MAX_STEP_TIMEOUT_MS);
+  return Math.min(Math.max(recordedMs * STEP_TIME_RESERVE, ACTION_TIMEOUT_MS), MAX_STEP_TIMEOUT_MS);
 }
 
 /** Whether replay runs a recorded step again: a browser action that worked, not a failed attempt. */

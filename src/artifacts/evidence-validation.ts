@@ -144,6 +144,7 @@ export function validateEvidenceEntry(value: unknown, line: number): ArtifactVal
       'toolCall',
       'result',
       'error',
+      'durationMs',
       'finalText',
       'network',
       'console',
@@ -163,6 +164,7 @@ export function validateEvidenceEntry(value: unknown, line: number): ArtifactVal
   requiredString(object, 'timestamp', path, issues);
   optionalString(object, 'error', path, issues);
   optionalString(object, 'finalText', path, issues);
+  optionalInteger(object, 'durationMs', path, issues, 0);
   optionalInteger(object, 'safetyBlocked', path, issues, 0);
   const notSent = has(object, 'notSent') ? arrayAt(object.notSent, `${path}.notSent`, issues) : undefined;
   notSent?.forEach((request, index) => {
