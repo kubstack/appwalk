@@ -25,6 +25,7 @@ import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
+import { onlyOpenedPages, textWithAnyNumbers, withAnyNumbers, withoutNumbers } from './changing-numbers.js';
 import { UNIQUE_VARIABLE, useUniqueVariable } from './fresh-names.js';
 import { EXPECTATION_MATCHERS, isMeasured } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
@@ -76,6 +77,8 @@ export interface FlowEntries {
   /** Validated response patch that produced this derived flow. */
   responseVariant?: ResponseVariant;
   origin?: 'discovered' | 'derived';
+  /** The user said what to expect, so the checks of the flow say what the user did and not what the agent came across. */
+  checksUserExpectations?: boolean;
   /** The agent reported a problem in the flow, so a check that did not hold is what the application gets wrong. */
   reportsProblem?: boolean;
   /** The failed checks that show that problem, by their number in the flow (`checksOf`). Undefined when the agent did
@@ -381,10 +384,14 @@ function checkStatements(
   entry: EvidenceEntry,
   earlier: readonly EvidenceEntry[],
   problemChecks: ProblemChecks,
+  numbersMayChange = false,
 ): string[] {
   const observation = validateCodegenExpectation(entry.result?.expectation);
   if (!observation) return [];
-  const statement = expectationToStatement(observation);
+  // A check that did not hold says what is right, numbers included.
+  const statement =
+    (numbersMayChange && observation.status === 'met' ? numberlessStatement(observation) : null) ??
+    expectationToStatement(observation);
   if (!statement) return [];
   if (observation.status === 'violated') return problemChecks?.has(entry) ? [PROBLEM_CHECK_COMMENT, statement] : [];
   const showsWrongResult = earlier.some(
@@ -457,6 +464,15 @@ function expectationToStatement(observation: ExpectationObservation): string | n
       break;
   }
   return `await ${subject}${matcher.negated ? '.not' : ''}.${matcher.matcher}(${argument});`;
+}
+
+function numberlessStatement(observation: ExpectationObservation): string | null {
+  const check = withoutNumbers(observation);
+  if (!check) return null;
+  const subject = `expect(${toLocatorExpression(check.locator)})`;
+  return check.pattern === undefined
+    ? `await ${subject}.not.toHaveCount(0);`
+    : `await ${subject}.toContainText(new RegExp('${escapeJsString(check.pattern)}'));`;
 }
 
 function validateCodegenExpectation(value: unknown): ExpectationObservation | null {
@@ -542,14 +558,6 @@ function codegenViewportDimension(value: unknown, name: string): number {
 }
 
 /**
- * A pattern for a confirmation that matches it again on a later run: numbers in it (an order number, a time, a total)
- * differ every run, so each one stands for any number.
- */
-function confirmationPattern(text: string): string {
-  return escapeRegExp(text).replace(/\d+(?:(?:\\\.|,|:)\d+)*/g, '\\d+(?:[.,:]\\d+)*');
-}
-
-/**
  * The confirmation the flow ended on: a line of the last page that reports a success and that the first page of the
  * flow did not have. It is the evidence the flow was verified on, so the test checks that, not a heading the page may
  * show before the action as well as after it.
@@ -600,8 +608,7 @@ function refusalAssertion(entries: EvidenceEntry[]): string | null {
 function confirmationAssertion(entries: EvidenceEntry[]): string | null {
   const confirmation = newConfirmationText(entries);
   if (!confirmation) return null;
-  // The snapshot puts a space between two elements (a title and its message) that the page's own text may run together.
-  return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(confirmationPattern(confirmation).replace(/ +/g, '\\s*'))}'));`;
+  return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(textWithAnyNumbers(confirmation))}'));`;
 }
 
 /** Where the flow ended, for a test that says nothing else about it: the heading of the last page, else its address. */
@@ -619,7 +626,7 @@ function lastPageAssertion(entries: EvidenceEntry[]): string | null {
     // A number in the heading is often the record the flow just created ("Order #1008"), which is another number on
     // the next run; the whole name is still matched, as exact: true does.
     if (/\d/.test(headingText)) {
-      return `await expect(page.getByRole('heading', { name: new RegExp('^${escapeJsString(confirmationPattern(headingText))}$') })).toBeVisible();`;
+      return `await expect(page.getByRole('heading', { name: new RegExp('^${escapeJsString(withAnyNumbers(headingText))}$') })).toBeVisible();`;
     }
     return `await expect(page.getByRole('heading', { name: '${escapeJsString(headingText)}', exact: true })).toBeVisible();`;
   }
@@ -633,7 +640,7 @@ function lastPageAssertion(entries: EvidenceEntry[]): string | null {
   let matchPattern = escapeRegExp(finalUrl);
   try {
     const parsed = new URL(finalUrl);
-    matchPattern = escapeRegExp(parsed.origin) + confirmationPattern(parsed.pathname);
+    matchPattern = escapeRegExp(parsed.origin) + withAnyNumbers(parsed.pathname);
   } catch {
     // Keep the full string if it doesn't parse as a URL.
   }
@@ -748,6 +755,11 @@ function flowToTest(
   // item is present in the cart) and must run before later actions navigate away from that state.
   // An element that was gone again when it was checked is checked where it was there.
   const checksAt = checksByPosition(toolCalls);
+  // The numbers of the user's own expectations are the right ones, and captured responses always hold the same.
+  const numbersMayChange = (at: number): boolean =>
+    !flow.checksUserExpectations &&
+    fixtureScenario === undefined &&
+    onlyOpenedPages(toolCalls.slice(0, at), flow.startUrl ?? options.url);
   const bodyLines = toolCalls
     .flatMap((entry, index) => [
       actionToStatement(
@@ -758,7 +770,7 @@ function flowToTest(
         flow.devicePreset,
       ),
       ...(checksAt.get(index) ?? []).flatMap((at) =>
-        checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks),
+        checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, numbersMayChange(at)),
       ),
     ])
     .filter((line): line is string => line !== null)
