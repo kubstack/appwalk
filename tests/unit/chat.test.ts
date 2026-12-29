@@ -186,8 +186,11 @@ test('a run its assistant has finished asks nothing more, and the next one does'
   const agent = new ChatAgent(() => undefined);
   const params = { systemPrompt: 'You are Noah.', tools: [], initialInput: 'Page' };
   const first = agent.nextRun().start(params);
-  agent.finish();
+  agent.act('click', {});
   await first;
+  const second = agent.start(params);
+  agent.finish();
+  await second;
   const more = await agent.continue({ toolCallId: '1', toolName: 'flowComplete', result: 'Check it first.' });
   assert.deepEqual(more, { type: 'text', text: '' });
   void agent.start({ ...params, initialInput: 'Not recorded.', beforeEnding: true });
@@ -195,6 +198,24 @@ test('a run its assistant has finished asks nothing more, and the next one does'
   agent.finish();
   void agent.nextRun().start(params);
   assert.match(agent.pendingQuestion!.text, /Page/);
+});
+
+test('what is meant for the persona before neither records nor ends anything for one that has not acted', async () => {
+  const agent = new ChatAgent(() => undefined);
+  const params = { systemPrompt: 'You are Mia.', tools: [], initialInput: 'Page' };
+  const turn = agent.nextRun().start(params);
+  assert.throws(() => agent.act('flowComplete', { title: 'Of Noah' }), /Nothing was recorded or ended/);
+  assert.throws(() => agent.finish(), /Nothing was recorded or ended/);
+  agent.act('click', {});
+  assert.equal((await turn).type, 'tool_call', 'the persona still waits for its first action');
+
+  const next = agent.start(params);
+  agent.act('flowComplete', { title: 'Of Mia' });
+  assert.equal((await next).type, 'tool_call');
+
+  const unattended = agent.nextRun().start(params);
+  agent.leave();
+  assert.deepEqual(await unattended, { type: 'text', text: '' }, 'an assistant that is gone ends any persona');
 });
 
 test('the assistant hears first that a persona failed, even when that one never asked anything', () => {

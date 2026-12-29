@@ -67,12 +67,6 @@ export class Walk {
   /** Ends the exploration of the current persona and goes on to its replay. */
   finish(): void {
     this.assertOngoing();
-    // A persona that used up its actions has ended by itself, and ending it once more would skip the next one.
-    if (this.agent.pendingQuestion && !this.agent.hasActed) {
-      throw new Error(
-        'Nothing was ended: the persona before has already ended by itself, and the current one has not done anything yet. Explore as the current one. `look` with `full` repeats its instructions.',
-      );
-    }
     this.agent.finish();
   }
 
