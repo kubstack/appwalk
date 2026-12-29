@@ -51,6 +51,12 @@ function application() {
         `<main><h1>Benefit</h1><input aria-label="Income"><button onclick="document.querySelector('p').textContent = '$' + parseFloat(document.querySelector('input').value)">Calculate</button><p></p></main>`,
       );
     }
+    if (req.url === '/rent') {
+      return res.end(
+        `<nav style="width: 5ch; font: 16px monospace; overflow-wrap: anywhere">$1,200</nav>
+        <main><h1>Rent</h1></main>`,
+      );
+    }
     if (req.url === '/meetings') {
       res.statusCode = 500;
       return res.end('<main><h1>Something went wrong</h1><p>Please try again later.</p></main>');
