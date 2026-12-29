@@ -48,7 +48,7 @@ Discovery is probabilistic and replay is intentionally stricter. Common causes i
 
 - the target data changed between discovery and replay;
 - a locator was ambiguous or depended on transient content;
-- a preceding mutation was blocked by the safety guard;
+- a preceding mutation was blocked by the safety guard. When the replay came to the same result all the same, the report says "Repeated, not all sent" and names what was stopped; for statistics the application collects itself, see [`safety.ignoreBlocked`](configuration.md#safety);
 - the agent exhausted its budget in the middle of a journey;
 - login state or a required browser storage value was not available;
 - the clean session could not sign in ("The clean session for the replay could not be started"). Appwalk waits up to 15 seconds for the login form to appear after the page has loaded; the other flows are replayed anyway;

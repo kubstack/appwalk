@@ -2,6 +2,12 @@
 
 This guide takes a new user with nothing installed to a generated Playwright test.
 
+## Before you start
+
+Use Appwalk only on applications you own or have permission to test. By default it stops requests that would change data, but with `safety.allow` or `--allow-destructive` it can create, change and delete things for real. Some personas also try what a site should refuse, such as opening the records of another user or pages behind a login.
+
+What Appwalk reads in the application goes to the AI provider you choose. See [Where your data goes](reports.md#where-your-data-goes).
+
 ## 1. Install
 
 ```bash

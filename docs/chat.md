@@ -10,10 +10,18 @@ Write to the assistant, on the web or on a phone:
 Use the npm package @kubstack/appwalk (npx -y @kubstack/appwalk chat) and test https://your-app.example
 ```
 
-It reads from the package how to go on, offers personas, shows the whole setup and waits for your yes. Then it explores in one long answer and gives you the problems, the steps to repeat them, and the report.
+It reads from the package how to go on, offers personas, shows the whole setup and waits for your yes. Then it explores in one long answer.
+
+At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file, `report.html`, also when nothing was found. If the file is missing, ask for it. If Appwalk wrote tests, the assistant offers them. The [other files](reports.md) of the walk, such as `report.json`, you get when you ask for them.
 
 - **Claude**: allow the domain of your site under Settings > Capabilities first, which needs a paid plan, and start a new chat.
 - **ChatGPT**: no setting was needed when this was tried.
+
+## Only sites you may test
+
+Name only a site you own or have permission to test. Some personas try what a site should refuse, such as opening the records of another user, and with your permission a walk can change or delete data for real.
+
+What Appwalk reads on the site becomes part of the conversation, so it goes to the provider of the assistant. The report and the evidence stay on the computer where the assistant runs its code, which on the web is one of the provider, until it hands them to you. More in [Where your data goes](reports.md#where-your-data-goes).
 
 ## Commands
 
@@ -42,6 +50,8 @@ The settings are the fields of the [configuration file](configuration.md), check
 - `responses.maxVariants`: the assistant proposes the scenarios, so no model of their own is needed.
 
 By default Appwalk only reads. `safety.allow` in a chat takes only addresses of the tested application.
+
+Some sites collect statistics about their visitors on their own address. Appwalk stops those requests like any other, names them in the result, and leaves what it repeated without them unconfirmed. If nothing depends on such an address, say so: the assistant names it in [`safety.ignoreBlocked`](configuration.md#safety), and the next walk can confirm the result. It is still not sent.
 
 ## Sites that a page loads from
 

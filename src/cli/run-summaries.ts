@@ -8,6 +8,7 @@ import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import type { ReportFlow, ReportRuntimeError, ReportSafety, ReportStopReason } from '../report/contract.js';
 import { isInfrastructureUrl } from '../url.js';
 import type { ExpectationObservation } from '../types.js';
+import { distinctRequests } from '../safety/guard.js';
 import type { ReplayResult } from '../verify/replay.js';
 import type { FlowFinding, SafetyEvent } from './run-types.js';
 import type { ExplorationRun } from './orchestrate.js';
@@ -61,10 +62,11 @@ function distinctSamples(events: SafetyEvent[], limit: number): ReportSafety['sa
  * the application: counted, it would tell the agent each action was limited and keep every replay on such a site
  * from being confirmed. What a page loads by itself from a site the user left out is missing in the replay as it was
  * in the exploration, so it does not count either, unlike a link that was to open such a site. A beacon a host adds on
- * the application's own origin (`isInfrastructureUrl`) never counts.
+ * the application's own origin (`isInfrastructureUrl`) never counts, and neither does what the user said nothing
+ * depends on (`ignoreBlocked`), which covers the statistics an application collects on its own origin.
  */
 function countsAgainstRun(event: SafetyEvent, origins: ReadonlySet<string>): boolean {
-  if (isInfrastructureUrl(event.url)) return false;
+  if (event.ignored || isInfrastructureUrl(event.url)) return false;
   if (event.reason === 'site') return event.loads === 'page';
   return event.reason === 'url' || isFlowRequest(event.url, origins);
 }
@@ -81,12 +83,12 @@ export function leftOutSites(events: readonly SafetyEvent[]): string[] {
 }
 
 /** The blocked requests of one phase that count (`countsAgainstRun`). */
-export function blockedRequestCount(
+export function blockedRequestsThatCount(
   events: readonly SafetyEvent[],
   phase: SafetyEvent['phase'],
   origins: ReadonlySet<string>,
-): number {
-  return events.filter((event) => event.phase === phase && countsAgainstRun(event, origins)).length;
+): SafetyEvent[] {
+  return events.filter((event) => event.phase === phase && countsAgainstRun(event, origins));
 }
 
 export function summarizeSafety(
@@ -101,8 +103,8 @@ export function summarizeSafety(
   const leftOut = leftOutSites(rawEvents);
   return {
     blockedRequests: events.length,
-    explorationBlocked: blockedRequestCount(events, 'exploration', origins),
-    replayBlocked: blockedRequestCount(events, 'replay', origins),
+    explorationBlocked: blockedRequestsThatCount(events, 'exploration', origins).length,
+    replayBlocked: blockedRequestsThatCount(events, 'replay', origins).length,
     byMethod,
     samples: distinctSamples(events, 20),
     safetyRelatedRuntimeErrors: 0,
@@ -153,7 +155,7 @@ export function classifyReplayFailure(
     return 'authentication';
   if (/loading|skeleton|spinner/i.test(result.finalSnapshot)) return 'loading';
   // A request the guard blocked is the safety policy at work, whatever error the browser raised for it.
-  if (result.safetyBlocked > 0) return 'safety';
+  if (result.blockedRequests.length > 0) return 'safety';
   if (
     runtimeErrors.some(
       (error) => isApplicationError(error) && (error.kind === 'http_error' || error.kind === 'request_failed'),
@@ -193,6 +195,14 @@ export function hasMinimumChallengeEvidence(
   );
 }
 
+/** Why a replay in which the safety policy blocked something settles nothing. */
+export function limitedBySafety({ blockedRequests, sameResult }: ReplayResult): string {
+  const notSent = distinctRequests(blockedRequests).join(', ');
+  return sameResult
+    ? `The replay came to the same result, but the safety policy did not send everything: ${notSent}.`
+    : `The replay was limited by the safety policy, which did not send: ${notSent}.`;
+}
+
 /** What the report says about a replay that did not reproduce its flow. */
 export function replayFailureOf(
   replay: ReplayResult,
@@ -201,8 +211,8 @@ export function replayFailureOf(
   return {
     reason: replay.failedAt
       ? 'A recorded action could not be completed in the clean replay session.'
-      : replay.safetyBlocked > 0
-        ? 'Replay was limited by the safety policy.'
+      : replay.blockedRequests.length > 0
+        ? limitedBySafety(replay)
         : !replay.expectationsReproduced
           ? 'The replay did not reproduce the recorded expectation signals.'
           : 'The replay did not reach the recorded verification state.',
@@ -220,16 +230,14 @@ export function unconfirmedFlowReason(replay: ReplayResult): string {
   if (replay.failedAt)
     return `replay could not complete the ${replay.failedAt.action} action at step ${replay.failedAt.step}`;
   if (!replay.expectationsReproduced) return 'expected result was not reproduced';
-  if (replay.safetyBlocked > 0)
-    return `replay was limited by safety policy (${replay.safetyBlocked} request${replay.safetyBlocked === 1 ? '' : 's'} blocked)`;
+  if (replay.blockedRequests.length > 0) return limitedBySafety(replay);
   return 'expected final state was not reached';
 }
 
 /** Why a replay does not confirm the problem an agent reported in an unverified challenge flow, or nothing when it does. */
 export function unconfirmedFindingReason(replay: ReplayResult, hasEvidence: boolean): string | undefined {
   if (replay.failedAt) return `step ${replay.failedAt.step}, ${replay.failedAt.action}: ${replay.failedAt.error}`;
-  if (replay.safetyBlocked > 0)
-    return `Replay was limited by safety policy: ${replay.safetyBlocked} request${replay.safetyBlocked === 1 ? '' : 's'} blocked.`;
+  if (replay.blockedRequests.length > 0) return limitedBySafety(replay);
   if (!replay.expectationsReproduced) return 'The replay did not reproduce one or more expectation signals.';
   if (replay.verificationPassed) return 'The replay defended the application on the clean session.';
   if (!hasEvidence)

@@ -37,7 +37,7 @@ function renderPersonaCard(run: RunView): string {
 
 /** Runs that found something first; the order of the runs decides between equals. */
 function bySeverity(a: RunView, b: RunView): number {
-  for (const state of ['bad', 'check', 'ok'] as const) {
+  for (const state of ['bad', 'check', 'ok', 'limited'] as const) {
     const difference = countIn(b, state) - countIn(a, state);
     if (difference !== 0) return difference;
   }

@@ -1,6 +1,7 @@
 import type { JSHandle, Page } from 'playwright';
 import type { StepResult } from '../types.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
+import { formatBrowserMessage, readBrowserMessage } from './browser-message.js';
 import { looksGeneratedId } from './generated-id.js';
 import { detectPageFaults, formatPageFaults, type PageFault } from './page-faults.js';
 
@@ -44,6 +45,7 @@ interface PageObservation {
   framesOmitted: number;
   /** Objective signals for the agent and for replay, whether or not screenshots are enabled. */
   faults: PageFault[];
+  browserMessage?: string;
 }
 
 export async function captureSnapshot(page: Page, redactor: Redactor = defaultRedactor): Promise<string> {
@@ -94,9 +96,10 @@ async function capturePageObservation(page: Page): Promise<PageObservation> {
 }
 
 async function capturePageObservationOnce(page: Page): Promise<PageObservation> {
-  const [accessibilityTree, faults, domHandle] = await Promise.all([
+  const [accessibilityTree, faults, browserMessage, domHandle] = await Promise.all([
     page.locator('body').ariaSnapshot(),
     detectPageFaults(page),
+    readBrowserMessage(page),
     page.evaluateHandle(() => {
       const selector = [
         'a',
@@ -354,7 +357,12 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         delete element.locatorCandidates;
       }),
     );
-    return { accessibilityTree: truncateAccessibilityTree(accessibilityTree), faults, ...domObservation };
+    return {
+      accessibilityTree: truncateAccessibilityTree(accessibilityTree),
+      faults,
+      browserMessage,
+      ...domObservation,
+    };
   } finally {
     // A navigation that destroyed the page's context has released the handle already.
     await domHandle.dispose().catch(() => undefined);
@@ -423,7 +431,7 @@ function formatPageObservation(observation: PageObservation): string {
   const framesNote = observation.framesOmitted
     ? `\n... ${observation.framesOmitted} more frames are on the page and not listed`
     : '';
-  return `${formatPageFaults(observation.faults)}Accessibility tree:\n${observation.accessibilityTree}\n\nInteractive elements:\n${interactive}${interactiveNote}\n\nFrames:\n${frames}${framesNote}`;
+  return `${formatPageFaults(observation.faults)}Accessibility tree:\n${observation.accessibilityTree}\n\nInteractive elements:\n${interactive}${interactiveNote}\n\nFrames:\n${frames}${framesNote}${formatBrowserMessage(observation.browserMessage)}`;
 }
 
 export async function captureScreenshot(page: Page, options: { maskInputs?: boolean } = {}): Promise<string> {

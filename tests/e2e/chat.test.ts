@@ -68,6 +68,15 @@ async function withChat(use: (chat: Chat) => Promise<void>): Promise<void> {
     if (request.method === 'POST') writes.push(request.url ?? '');
     if (request.headers.host?.startsWith('localhost')) fromOtherSite.push(request.url ?? '');
     response.setHeader('content-type', 'text/html');
+    // Counts its visitors on its own address, and shows the size whether that is sent or not.
+    if (request.url === '/lamp') {
+      return response.end(`<main><h1>Lamp</h1><button>Size</button><p role="status"></p><script>
+        document.querySelector('button').onclick = () => {
+          fetch('/visits', { method: 'POST' }).catch(() => {});
+          document.querySelector('p').textContent = '40 cm';
+        };
+      </script></main>`);
+    }
     response.end(
       request.url === '/order'
         ? '<main><h1>Order 1</h1><p role="status">Paid</p></main>'
@@ -147,7 +156,8 @@ describe('appwalk chat', { concurrency: true }, () => {
       assert.match(text, /## Confirmed problems\nNone\.[\s\S]*Open an order: works, and worked again/);
       const report = /^Report: (.*)$/m.exec(text)![1]!;
       assert.match(readFileSync(report, 'utf8'), /Open an order/);
-      assert.match(text, /1 Playwright test\(s\)/);
+      assert.match(text, /give them the original report\.html/i);
+      assert.match(text, /Tests to offer: 1 Playwright test\(s\)/);
       assert.ok(existsSync(join(dirname(report), 'discovered.spec.ts')));
       assert.equal((await run('look')).text, text, 'the result stays after the walk has ended');
     });
@@ -269,6 +279,32 @@ describe('appwalk chat', { concurrency: true }, () => {
       const report = /^Report: (.*)$/m.exec(text)![1]!;
       assert.match(readFileSync(report, 'utf8'), /Pages were shown without what they load from 1 other site/);
       assert.deepEqual(fromOtherSite, []);
+    });
+  });
+
+  test('statistics on the own address stay unsent, and count until the user says that nothing depends on them', async () => {
+    await withChat(async ({ site, writes, run, act }) => {
+      const walk = async (safety?: Record<string, unknown>) => {
+        await run('prepare', JSON.stringify({ url: `${site}/lamp`, runs: [{ persona: 'noah' }], safety }));
+        await run('start');
+        const clicked = await act('click', { locator: 'role=button[name="Size"]' });
+        await act('verifyExpectation', { ...paid, value: '40 cm' });
+        await act('flowComplete', asExpected);
+        const { text } = await run('finish');
+        return { clicked, text, report: readFileSync(/^Report: (.*)$/m.exec(text)![1]!, 'utf8') };
+      };
+      const counted = await walk();
+      assert.ok(counted.clicked.includes(`would have sent to the application: POST ${site}/visits.`));
+      assert.ok(counted.text.includes(`the same result when repeated, but Appwalk did not send POST ${site}/visits`));
+      assert.match(counted.text, /offer to walk again with it in `safety\.ignoreBlocked`/);
+      assert.match(counted.report, /What was not sent[^]*POST http[^<]*\/visits/);
+      assert.match(counted.report, /1 flow repeated with requests that were not sent/);
+
+      const ignored = await walk({ ignoreBlocked: [`${site}/visits`] });
+      assert.doesNotMatch(ignored.clicked, /safety policy/);
+      assert.match(ignored.text, /works, and worked again/);
+      assert.match(ignored.text, /Tests to offer: 1/);
+      assert.deepEqual(writes, []);
     });
   });
 

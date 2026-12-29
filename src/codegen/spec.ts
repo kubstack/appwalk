@@ -1,6 +1,7 @@
 import type { EvidenceEntry } from '../evidence/log.js';
 import { assertValidBurstCount } from '../limits.js';
 import { type ResponseFixture, type ResponseVariant } from '../response/variants.js';
+import { showsBrowserMessage } from '../browser/browser-message.js';
 import { accessibilityTreeOf, firstHeadingName, treeLineText } from '../browser/aria-snapshot.js';
 import { successLines } from '../agent/success.js';
 import { resolveCredentialReferences } from './credential-code.js';
@@ -555,6 +556,15 @@ function checksItsEnd(toolCalls: EvidenceEntry[], reportsProblem: boolean): bool
   );
 }
 
+/** For a flow that ended with the browser refusing a form: it leaves the focus in the field it refused. The words of its
+ * message depend on the browser and its language. */
+function refusalAssertion(entries: EvidenceEntry[]): string | null {
+  const last = entries.findLast((entry) => entry.result)?.result;
+  return last && showsBrowserMessage(last.snapshot)
+    ? "await expect(page.locator(':focus:invalid')).toHaveCount(1);"
+    : null;
+}
+
 function confirmationAssertion(entries: EvidenceEntry[]): string | null {
   const confirmation = newConfirmationText(entries);
   if (!confirmation) return null;
@@ -731,7 +741,8 @@ function flowToTest(
   const assertion =
     expected === 'fail'
       ? null
-      : (confirmationAssertion(entries) ??
+      : ((reportsProblem ? null : refusalAssertion(entries)) ??
+        confirmationAssertion(entries) ??
         (checksItsEnd(toolCalls, reportsProblem) ? null : lastPageAssertion(entries)));
   // A recorded final expectation can already express the flow completion signal. Avoid emitting
   // the same assertion again as a generic confirmation fallback.

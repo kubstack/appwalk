@@ -25,7 +25,7 @@ import {
   type TraceSession,
 } from './browser-observability.js';
 import { appLogger } from './logger-state.js';
-import { blockedRequestCount, leftOutSites } from './run-summaries.js';
+import { blockedRequestsThatCount, leftOutSites } from './run-summaries.js';
 import type { SafetyEvent } from './run-types.js';
 
 export async function navigateOrLogin(
@@ -60,6 +60,7 @@ function loadSafetyConfig({ safetyRules, safetyConfigPath }: CliArgs): SafetyCon
   return {
     allow: [...(file.allow ?? []), ...(safetyRules.allow ?? [])],
     block: [...(file.block ?? []), ...(safetyRules.block ?? [])],
+    ignoreBlocked: [...(file.ignoreBlocked ?? []), ...(safetyRules.ignoreBlocked ?? [])],
   };
 }
 
@@ -175,8 +176,8 @@ export class RunSession {
     }
   }
 
-  blockedRequests(phase: SafetyEvent['phase']): number {
-    return blockedRequestCount(this.safetyEvents, phase, this.guardOptions.originPolicy.allowed);
+  blockedRequests(phase: SafetyEvent['phase']): SafetyEvent[] {
+    return blockedRequestsThatCount(this.safetyEvents, phase, this.guardOptions.originPolicy.allowed);
   }
 
   /** What pages wanted to load from sites the user did not name, so far. */
@@ -185,7 +186,7 @@ export class RunSession {
   }
 
   warnOfBlockedRequests(phase: SafetyEvent['phase']): void {
-    const blocked = this.blockedRequests(phase);
+    const blocked = this.blockedRequests(phase).length;
     if (blocked === 0) return;
     this.logger.warn(`Safety policy blocked ${blocked} destructive request${blocked === 1 ? '' : 's'} during ${phase}`);
   }

@@ -15,7 +15,7 @@ function renderSafetyNote(report: ExecutionReport): string {
   const samples = new Set(
     report.runs.flatMap((run) => run.safety.samples).map((sample) => `${sample.method} ${sample.url}`),
   );
-  return `<div class="problem check"><h4>Safety policy blocked ${plural(blocked, 'request')}</h4><p>By default only ${SAFE_METHODS_TEXT} requests reach the application, so paths that change data (checkout, forms, deletes) stay under-covered. Against a disposable environment, pass <code>--allow-destructive</code> (<code>safety.allowDestructive</code>) to cover them, or let single addresses through with a URL allow rule.</p>
+  return `<div class="problem check"><h4>Safety policy blocked ${plural(blocked, 'request')}</h4><p>By default only ${SAFE_METHODS_TEXT} requests reach the application, so paths that change data (checkout, forms, deletes) stay under-covered. Against a disposable environment, pass <code>--allow-destructive</code> (<code>safety.allowDestructive</code>) to cover them, or let single addresses through with a URL allow rule. An address nothing depends on, such as visit statistics, can be named in <code>safety.ignoreBlocked</code>: it is still not sent, but no longer counts here.</p>
     <p class="small">Blocked by method: ${[...byMethod].map(([method, count]) => `${escapeHtml(method)} ×${count}`).join(', ')}</p>
     <ul>${[...samples]
       .slice(0, 5)

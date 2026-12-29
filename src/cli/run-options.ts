@@ -87,7 +87,10 @@ export function optionsFromConfig(config: AppwalkConfig, resolvePath: (path: str
     allowDestructive: safety?.allowDestructive,
     allowOrigins: safety?.allowOrigins?.map(normalizeOrigin),
     loadOnlyFrom: safety?.loadOnlyFrom?.map(normalizeOrigin),
-    safetyRules: safety?.allow || safety?.block ? { allow: safety.allow, block: safety.block } : undefined,
+    safetyRules:
+      safety?.allow || safety?.block || safety?.ignoreBlocked
+        ? { allow: safety.allow, block: safety.block, ignoreBlocked: safety.ignoreBlocked }
+        : undefined,
     safetyConfigPath: path(safety?.config),
     uploadsDir: path(config.uploads?.dir),
     scope: config.scope,

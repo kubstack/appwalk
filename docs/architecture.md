@@ -82,6 +82,8 @@ A page that is wider than the screen, shows nothing or shows a broken value such
 
 A persona that judges the look of the application (`judgesLook`) is also told what was measured about it (`src/agent/look-survey.ts`): the display faults of single elements (`src/browser/display-faults.ts`) and the styles of the page (`src/browser/page-look.ts`). This is a note next to the observation and not part of it, so it is not stored as evidence. What the persona makes of it is recorded with the `lacksFault` check, which runs the same measurement in the exploration, in the replay and in the generated test.
 
+A form that the browser itself refuses to send (an empty `required` field, a malformed email) changes nothing on the page: the message is in a bubble of the browser's own. The observation repeats it on a `Browser message:` line (`src/browser/browser-message.ts`) for as long as the user is at that field, and it counts as a rejection. A generated test for a flow that ends there checks that the focus is in an invalid field, because the words differ between browsers. Forms inside an iframe are not watched.
+
 Locator selection follows this order: `data-testid`, stable `id` or app-owned attribute, role and accessible name, stable visible text, then a CSS structure selector. The address of a link counts as an attribute and is offered with `nth=0`: when another state of the page has a second link to the same place, either will do. Screenshots remain an optional visual supplement rather than the primary page representation.
 
 ## Testing strategy

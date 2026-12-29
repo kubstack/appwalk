@@ -116,6 +116,7 @@ export function exploredBatch(directory: string, options: ExploredBatchOptions):
       safety: emptySafety(),
       runtimeErrors: [],
       replayFailures: {},
+      repeatedWithout: {},
     };
   });
   return {

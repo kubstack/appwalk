@@ -13,6 +13,7 @@ import type { ResponseExpectation, ResponseFixtureSelector } from '../response/v
 import type { ExpectationObservation, StepResult } from '../types.js';
 import type { Logger } from '../logging/logger.js';
 import { flowOrigins, isFlowRequest } from '../agent/state-change.js';
+import type { BlockedRequest } from '../safety/guard.js';
 import { pageFaultSightings, type PageFaultSighting } from './page-fault-sightings.js';
 
 export interface ReplayResult {
@@ -24,8 +25,10 @@ export interface ReplayResult {
   /** The step that failed, counted from 1 like the steps in the report. */
   failedAt?: { step: number; action: string; error: string };
   expectationsReproduced: boolean;
-  /** Number of requests intentionally blocked by Appwalk safety during this replay. */
-  safetyBlocked: number;
+  /** Whether everything but `blockedRequests` speaks for a confirmation: the replay got where the recording did. */
+  sameResult: boolean;
+  /** What the safety policy did not send during this replay. */
+  blockedRequests: readonly BlockedRequest[];
   finalSnapshot: string;
   /** What is wrong with the pages this replay went through, whatever the flow was about. */
   pageFaults: PageFaultSighting[];
@@ -125,7 +128,7 @@ export async function replay(
   expectedExpectations: ExpectationObservation[] = [],
   variantExpectation?: ResponseExpectation,
   logger?: Logger,
-  getSafetyBlockCount?: () => number,
+  getBlockedRequests?: () => readonly BlockedRequest[],
   variantSource?: { selector: ResponseFixtureSelector; isMatched: () => boolean },
   /** Called whenever a replayed action switches the active page (a new tab, a reopened
    * browser) — the caller re-applies whatever is page-scoped, such as the evidence recorder's listeners. (The safety
@@ -154,7 +157,8 @@ export async function replay(
   let variantExpectationResult: import('../agent/tools.js').ToolCallResult | undefined;
   let variantExpectationStep: number | undefined;
   let finalUrl = flowStartUrl;
-  const safetyCountBefore = getSafetyBlockCount?.() ?? 0;
+  const blockedBefore = getBlockedRequests?.().length ?? 0;
+  const blockedSinceStart = () => getBlockedRequests?.().slice(blockedBefore) ?? [];
 
   const pageFaults = (emptyFault?: PageFaultSighting): PageFaultSighting[] => [
     ...pageFaultSightings({ url: flowStartUrl, snapshot: flowStartSnapshot }, steps).filter(
@@ -238,7 +242,8 @@ export async function replay(
         finalSnapshot: steps[steps.length - 1]?.snapshot ?? flowStartSnapshot,
         pageFaults: pageFaults(),
         failedAt: { step: index + 1, action: action.name, error: (err as Error).message },
-        safetyBlocked: Math.max(0, (getSafetyBlockCount?.() ?? safetyCountBefore) - safetyCountBefore),
+        sameResult: false,
+        blockedRequests: blockedSinceStart(),
         finalPage: page,
         variantSourceMatched: variantSource ? sourceMatched() : undefined,
       };
@@ -282,15 +287,12 @@ export async function replay(
       ...(variantExpectationResult?.expectation ? [variantExpectationResult.expectation] : []),
     ],
   });
-  const safetyBlocked = Math.max(0, (getSafetyBlockCount?.() ?? safetyCountBefore) - safetyCountBefore);
+  const blockedRequests = blockedSinceStart();
   const variantSourceMatched = variantSource ? sourceMatched() : undefined;
   const variantExpectationReproduced = !variantExpectation || variantExpectationResult?.expectation?.status === 'met';
-  const reproduced =
-    safetyBlocked === 0 &&
-    expectationsReproduced &&
-    verificationPassed &&
-    variantSourceMatched !== false &&
-    variantExpectationReproduced;
+  const sameResult =
+    expectationsReproduced && verificationPassed && variantSourceMatched !== false && variantExpectationReproduced;
+  const reproduced = sameResult && blockedRequests.length === 0;
   if (variantSource && !variantSourceMatched) {
     logger?.debug('response_variant.source_not_observed', 'Variant source response was not observed during replay', {
       method: variantSource.selector.method,
@@ -301,7 +303,7 @@ export async function replay(
   // Only the page the flow ended on is looked at for this long: waiting between steps would change how they run. A page
   // of a scenario is left out, because Appwalk changed what the server answered.
   const emptyFault =
-    recorder && !variantSource && safetyBlocked === 0
+    recorder && !variantSource && blockedRequests.length === 0
       ? await emptyFinalPage(page, flowStartUrl, () => finalPage.of(recorder.network, recorder.runtimeErrors))
       : undefined;
   logger?.debug('replay.completed', 'Replay verification completed', {
@@ -310,7 +312,7 @@ export async function replay(
     expectationsReproduced,
     variantSourceMatched,
     variantExpectationObserved: variantExpectationResult?.expectation?.status === 'met',
-    safetyBlocked,
+    safetyBlocked: blockedRequests.length,
     steps: steps.length,
     finalUrl,
   });
@@ -323,7 +325,8 @@ export async function replay(
     finalSnapshot,
     pageFaults: pageFaults(emptyFault),
     finalPage: page,
-    safetyBlocked,
+    sameResult,
+    blockedRequests,
     variantExpectationResult,
     variantExpectationStep,
     variantSourceMatched,

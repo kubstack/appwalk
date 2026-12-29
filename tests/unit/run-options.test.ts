@@ -19,7 +19,11 @@ test('a config gives only the options it sets, with its paths resolved', () => {
 });
 
 test('URL rules can stand in the config itself', () => {
-  const safety = { allow: ['https://shop.test/api/cart'], block: ['https://shop.test/admin/**'] };
+  const safety = {
+    allow: ['https://shop.test/api/cart'],
+    block: ['https://shop.test/admin/**'],
+    ignoreBlocked: ['https://shop.test/visits'],
+  };
   const config = validateConfig({ version: 1, safety }, 'test');
   assert.deepEqual(optionsFromConfig(config, inConfigFolder).safetyRules, safety);
   assert.throws(

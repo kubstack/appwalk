@@ -2,7 +2,7 @@ import type { Page } from 'playwright';
 import type { BrowserLifecycle, BrowserRestartHooks } from '../browser/actions.js';
 import type { EvidenceRecorder } from '../evidence/recorder.js';
 import type { Logger } from '../logging/logger.js';
-import type { SafetyRequestOptions } from '../safety/guard.js';
+import type { BlockedRequest, SafetyRequestOptions } from '../safety/guard.js';
 import type { Redactor } from '../security/redaction.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import type { LoopStep } from './loop-types.js';
@@ -28,8 +28,8 @@ export interface AgentLoopOptions {
   expectations?: string[];
   /** Rebuild the provider context after this many tool actions. Set to 0 to disable. */
   contextCheckpointActions?: number;
-  /** Returns the number of safety-blocked requests observed by the active browser session. */
-  getSafetyBlockCount?: () => number;
+  /** The requests the safety policy has blocked so far and that count against the run. */
+  getBlockedRequests?: () => readonly BlockedRequest[];
   /** The other sites pages wanted to load from but may not, each with what was left out. */
   getLeftOutSites?: () => string[];
   /** Opens the page the next flow starts on: a fresh, prepared, not yet navigated page whose browser state is the

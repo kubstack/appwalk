@@ -3,6 +3,7 @@ import { expect } from 'playwright/test';
 import * as actions from '../browser/actions.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { DISPLAY_FAULTS, displayFaultsOf, isDisplayFault } from '../browser/display-faults.js';
+import { textsOf } from '../browser/element-text.js';
 import { pageFitsWidth } from '../browser/page-width.js';
 import { toStepResult } from '../browser/snapshot.js';
 import { resolveLocator } from '../browser/locator.js';
@@ -150,7 +151,7 @@ const MAX_MATCHED_TEXT_CHARS = 500;
 /** What the elements of a check say. Only a note on the check, so an element that is already gone leaves it out. */
 async function textOf(locator: Locator, count: number): Promise<string[] | undefined> {
   if (count > MAX_MATCHED_TEXTS) return undefined;
-  const texts = await locator.allInnerTexts().catch(() => undefined);
+  const texts = await textsOf(locator).catch(() => undefined);
   return texts?.map((text) => text.slice(0, MAX_MATCHED_TEXT_CHARS));
 }
 

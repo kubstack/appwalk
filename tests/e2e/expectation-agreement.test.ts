@@ -20,6 +20,7 @@ const PAGE = `
     <input type="checkbox" id="terms" checked>
     <button id="save" disabled>Save</button>
     <p id="gone" hidden>Removed</p>
+    <svg role="img" id="jacket" width="20" height="20"><title>Olive jacket</title><rect width="20" height="20"/></svg>
   </main>`;
 
 const CHECKS: Array<Omit<ExpectationCheck, 'expectationIndex'>> = [
@@ -28,6 +29,7 @@ const CHECKS: Array<Omit<ExpectationCheck, 'expectationIndex'>> = [
   { assertion: 'containsText', locator: 'main', value: 'Missing text' },
   { assertion: 'visible', locator: 'text="Orders"' },
   { assertion: 'visible', locator: '#gone' },
+  { assertion: 'visible', locator: '#jacket' },
   { assertion: 'hidden', locator: '#gone' },
   { assertion: 'value', locator: '#email', value: 'ada@example.test' },
   { assertion: 'value', locator: '#email', value: 'someone@else.test' },

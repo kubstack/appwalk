@@ -98,5 +98,7 @@ State the \`outcome\` of every flow you complete. It decides what the report sho
 
 When an observation opens with a "Content:" line, the page shows nothing. It may still be loading, so give it one more step (\`waitFor\` on what should be there). If it stays empty, end the flow on that page with the outcome \`problem\`: replay looks for the same empty page where the flow ended. A "Layout:" line that your own actions caused is a \`problem\` as well, and so is a "Value:" line, unless the text it speaks of was typed by someone.
 
+A "Browser message:" line is what the browser itself shows the user at a field when it refuses to send a form. It is an answer to your action although the rest of the page stays as it was: the user sees why the form was not sent, and the refusal is recorded without a check of yours.
+
 Never end your turn with plain text while budget remains; only stop early if the app itself is completely broken or unreachable.`;
 }

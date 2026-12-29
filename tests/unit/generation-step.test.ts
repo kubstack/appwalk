@@ -65,6 +65,7 @@ function withBatch(
       safety: emptySafety(),
       runtimeErrors: [],
       replayFailures: {},
+      repeatedWithout: {},
     }));
     run(
       {

@@ -30,7 +30,7 @@ export {
   startTracing,
   stopTracing,
 } from './browser-observability.js';
-export { runOutcome, summarizeSafety, hasMinimumChallengeEvidence, blockedRequestCount } from './run-summaries.js';
+export { runOutcome, summarizeSafety, hasMinimumChallengeEvidence, blockedRequestsThatCount } from './run-summaries.js';
 export { writeDiscoveryArtifacts } from './discovery-manifest-writer.js';
 
 export interface ExplorationRun {
@@ -47,6 +47,7 @@ export interface ExplorationRun {
   safety: ReportSafety;
   runtimeErrors: ReportRuntimeError[];
   replayFailures: Record<number, NonNullable<ReportFlow['replayFailure']>>;
+  repeatedWithout: Record<number, NonNullable<ReportFlow['repeatedWithout']>>;
   error?: string;
   /** The user cancelled the execution while this run was in progress or before it started, so its work is partial. */
   cancelled?: true;
@@ -260,6 +261,7 @@ export async function exploreRuns(
         safety: emptySafety(),
         runtimeErrors: [],
         replayFailures: {},
+        repeatedWithout: {},
         ...outcome,
       });
       if (signal?.aborted) {

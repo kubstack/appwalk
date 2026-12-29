@@ -34,6 +34,7 @@ import { pageRequestsNote } from './page-requests.js';
 import { buildSystemPrompt } from './system-prompt.js';
 import { executeToolCall, TOOL_DEFINITIONS, type TabRegistryHandle, type ToolRuntime } from './tools.js';
 import { validateToolInput } from './validation.js';
+import { distinctRequests, type BlockedRequest } from '../safety/guard.js';
 import type { VerificationMode } from './verification.js';
 
 const FLOW_COMPLETE = TOOL_DEFINITIONS.find((tool) => tool.name === 'flowComplete')!;
@@ -420,7 +421,7 @@ export class Exploration {
 
   /** Carries out one tool call, records it as a step of the flow and charges it to the action budget. */
   private async act(flow: ActiveFlow, toolCall: ToolCall): Promise<ActionOutcome> {
-    const { logger, maxSteps, recorder, getSafetyBlockCount } = this.options;
+    const { logger, maxSteps, recorder, getBlockedRequests } = this.options;
     // Any other tool call spends action budget, so it bounds the run itself and ends a streak of invalid endings.
     this.invalidFlowCompletes = 0;
     if (!belongsToCheck({ type: 'tool_call', toolCall })) this.ending = false;
@@ -429,7 +430,7 @@ export class Exploration {
     logger?.verbose(`${action}: ${actionDescription(toolCall.name, toolCall.input)}`);
     logger?.debug('agent.tool_call_requested', 'Agent requested a tool call', { ...context, input: toolCall.input });
 
-    const blockedBefore = getSafetyBlockCount?.() ?? 0;
+    const blockedBefore = getBlockedRequests?.().length ?? 0;
     const before = markRecords(recorder);
     const refusal = this.refusalOf(toolCall);
     // The full requested count is charged. A burst may stop part-way through after an individual
@@ -453,7 +454,8 @@ export class Exploration {
     }
     if (toolCall.name === 'burst' && !error) flow.burstFinished(before);
 
-    const safetyBlocked = Math.max(0, (getSafetyBlockCount?.() ?? blockedBefore) - blockedBefore);
+    const blocked = getBlockedRequests?.().slice(blockedBefore) ?? [];
+    const safetyBlocked = blocked.length;
     if (safetyBlocked > 0) {
       const requests = `${safetyBlocked} request${safetyBlocked === 1 ? '' : 's'}`;
       logger?.verbose(`${action} limited by safety policy: ${requests} blocked`);
@@ -463,7 +465,7 @@ export class Exploration {
       });
     }
 
-    const notes = [...notesOn(flow, toolCall, result, safetyBlocked, before), ...this.leftOutNotes()];
+    const notes = [...notesOn(flow, toolCall, result, blocked, before), ...this.leftOutNotes()];
     const step: LoopStep = {
       toolCall: { name: toolCall.name, input: toolCall.input },
       result,
@@ -582,7 +584,7 @@ function notesOn(
   flow: ActiveFlow,
   toolCall: ToolCall,
   result: StepResult | undefined,
-  safetyBlocked: number,
+  blocked: readonly BlockedRequest[],
   before: RecordMarks,
 ): string[] {
   const notes: string[] = [];
@@ -590,9 +592,9 @@ function notesOn(
     const { expectationIndex, status, detail } = result.expectation;
     notes.push(`Expectation ${expectationIndex}: ${status} — ${detail}`);
   }
-  if (safetyBlocked > 0) {
+  if (blocked.length > 0) {
     notes.push(
-      `Safety policy blocked ${safetyBlocked} network request${safetyBlocked === 1 ? '' : 's'} during this action. The request was not sent; do not repeat the same action. Choose a different safe path or leave the flow incomplete.`,
+      `The safety policy did not send what this action would have sent to the application: ${distinctRequests(blocked).join(', ')}. If the action was meant to save or submit something, do not repeat it: choose a different safe path or leave the flow incomplete. If the page went on as it should, go on too, since a page also sends data nothing depends on, such as statistics.`,
     );
   }
   if (!result) return notes;

@@ -23,7 +23,7 @@ function isReproduced({ flow, state }: FlowView): boolean {
 /** How far a problem got, in a few words for a list. */
 export function proofFacts(view: FlowView): string[] {
   return [
-    isReproduced(view) ? 'reproduced' : 'not reproduced',
+    isReproduced(view) ? 'reproduced' : view.flow.repeatedWithout ? 'repeated, not all sent' : 'not reproduced',
     view.flow.test ? 'test written, not run yet' : 'no test',
   ];
 }
@@ -43,7 +43,9 @@ export function renderProof(view: FlowView, { report }: ReportView): string {
       : 'Appwalk repeated the steps in a clean browser and got the same result.';
   const reproduced = isReproduced(view)
     ? item('done', 'Reproduced', same)
-    : item('none', 'Not reproduced', 'The reason is below.');
+    : flow.repeatedWithout
+      ? item('open', 'Repeated, not all sent', `${same} Something was not sent, see below.`)
+      : item('none', 'Not reproduced', 'The reason is below.');
   const { test } = flow;
   const tests = test
     ? [
@@ -60,7 +62,9 @@ export function renderProof(view: FlowView, { report }: ReportView): string {
           'No test',
           report.command === 'explore'
             ? '<code>explore</code> does not write tests.'
-            : 'This flow did not become a test.',
+            : flow.repeatedWithout
+              ? 'Only a confirmed flow becomes a test.'
+              : 'This flow did not become a test.',
         ),
       ];
   return `<ol class="proof">${[reproduced, ...tests].join('')}</ol>`;
