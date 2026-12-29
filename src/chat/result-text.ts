@@ -154,7 +154,7 @@ function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
       : []),
     ...(summary.safetyBlockedRequests > 0
       ? [
-          `- ${summary.safetyBlockedRequests} request(s) were stopped by the safety settings, so what depends on them is untested: ${notSent.join(', ')}. Tell the user what was not sent. If they say that nothing depends on an address, such as statistics of visits, offer to walk again with it in \`safety.ignoreBlocked\`: it is still not sent, but what repeats without it is confirmed.`,
+          `- ${summary.safetyBlockedRequests} request(s) were stopped by the safety settings, so what depends on them is untested: ${notSent.join(', ')}. Tell the user what was not sent. If something should have been saved there, offer to walk again with the address in \`safety.allow\`, on a test copy of the site, because what is saved is then real. If they say that nothing depends on an address, such as statistics of visits, offer to walk again with it in \`safety.ignoreBlocked\`: it is still not sent, but what repeats without it is confirmed.`,
         ]
       : []),
     ...(leftOut.length > 0

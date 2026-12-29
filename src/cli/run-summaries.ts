@@ -224,6 +224,7 @@ export function replayFailureOf(
     error: replay.failedAt?.error,
     lastUrl: replay.finalUrl,
     lastSnapshot: replay.finalSnapshot,
+    ...(replay.blockedRequests.length > 0 ? { notSent: distinctRequests(replay.blockedRequests) } : {}),
     ...(changedData ? { changedData } : {}),
   };
 }

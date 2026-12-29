@@ -136,6 +136,7 @@ export function validateEvidenceEntry(value: unknown, line: number): ArtifactVal
       'console',
       'runtimeErrors',
       'safetyBlocked',
+      'notSent',
       'webSocketFrames',
     ]),
     path,
@@ -150,6 +151,10 @@ export function validateEvidenceEntry(value: unknown, line: number): ArtifactVal
   optionalString(object, 'error', path, issues);
   optionalString(object, 'finalText', path, issues);
   optionalInteger(object, 'safetyBlocked', path, issues, 0);
+  const notSent = has(object, 'notSent') ? arrayAt(object.notSent, `${path}.notSent`, issues) : undefined;
+  notSent?.forEach((request, index) => {
+    if (typeof request !== 'string') issue(issues, `${path}.notSent[${index}]`, 'must be a string');
+  });
 
   const toolCall = has(object, 'toolCall') ? recordAt(object.toolCall, `${path}.toolCall`, issues) : undefined;
   if (toolCall) {

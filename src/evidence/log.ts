@@ -27,6 +27,8 @@ export interface EvidenceEntry {
   runtimeErrors?: RuntimeErrorEntry[];
   /** Number of network requests intentionally blocked by safety during this action. */
   safetyBlocked?: number;
+  /** The requests behind `safetyBlocked` ("POST" and the address), each once. */
+  notSent?: string[];
   /** WebSocket frames sent/received during this step — a real-time target (live inventory, chat,
    * price tickers) pushes state over a channel HTTP-only capture can't see at all. */
   webSocketFrames?: WebSocketFrameEntry[];

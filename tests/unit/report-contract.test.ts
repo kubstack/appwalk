@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildExecutionReport, type ReportSafety } from '../../src/report/contract.js';
+import { replayFailureOf } from '../../src/cli/run-summaries.js';
+import { buildExecutionReport, type ReportFlow, type ReportSafety } from '../../src/report/contract.js';
 import { renderHtmlReport } from '../../src/report/html-report.js';
 import { renderExecutionSummary } from '../../src/report/terminal-summary.js';
+import type { ReplayResult } from '../../src/verify/replay.js';
 
 const safety: ReportSafety = {
   blockedRequests: 2,
@@ -1199,4 +1201,42 @@ test('what a persona did without recording a result is shown, with its checks', 
   assert.match(alone.html, /ended without saying what came of these steps[^]*<ol class="steps"><li>[^]*Hold/);
   assert.doesNotMatch(alone.html, /No flows discovered in this run|no flows</);
   assert.match(render([flow]).html, /Search[^]*<h3>2 more steps without a result<\/h3>/);
+});
+
+test('a replay that the safety policy limited says how to let through what it did not send', () => {
+  const page = (failedAt?: { step: number; action: string; error: string }) => {
+    const input = reportInput();
+    const replayFailure = replayFailureOf(
+      {
+        blockedRequests: [{ method: 'POST', url: 'https://example.test/api/cart', reason: 'method' }],
+        sameResult: false,
+        expectationsReproduced: false,
+        finalUrl: 'https://example.test/',
+        finalSnapshot: '- main',
+        failedAt,
+      } as unknown as ReplayResult,
+      [],
+    );
+    const flow: ReportFlow = {
+      id: 'run-1-flow-1',
+      title: 'Add to the cart',
+      summary: 'Added a lamp.',
+      origin: 'discovered',
+      discoveryVerified: true,
+      replayConfirmed: false,
+      runtimeIssues: [],
+      steps: [],
+      replayFailure,
+    };
+    return renderHtmlReport(buildExecutionReport({ ...input, runs: [{ ...input.runs[0]!, flows: [flow] }] }));
+  };
+  const limited = page();
+  assert.match(limited, /which did not send: POST https:\/\/example\.test\/api\/cart/);
+  assert.match(limited, /let this address through on a test copy/);
+  assert.doesNotMatch(limited, /which may be the reason/);
+  // A failed step is the reason then, so what was not sent has to be named apart.
+  assert.match(
+    page({ step: 2, action: 'click', error: 'gone' }),
+    /which may be the reason:<\/p>[^]*POST https:\/\/example\.test\/api\/cart[^]*let this address through on a test copy/,
+  );
 });
