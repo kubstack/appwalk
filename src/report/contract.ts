@@ -145,6 +145,10 @@ export interface ReportFlow {
     error?: string;
     lastUrl: string;
     lastSnapshot: string;
+    /** Set when the application probably still held what exploring, or an earlier replay, had changed: where the
+     * replay first came across it (0 is the page the flow starts on, n the one after its step n) and what the page
+     * said while exploring and in the replay. */
+    changedData?: { afterStep: number; url: string; texts: Array<{ explored: string; replayed: string }> };
   };
   /** Set when the replay came to the same result, but the safety policy did not send these requests ("POST" and the
    * address) in it. That keeps the flow from being confirmed, because only the application's owner knows whether

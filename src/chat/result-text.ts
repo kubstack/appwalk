@@ -126,6 +126,9 @@ function flowOutcome(flow: ReportFlow): string {
   if (flow.repeatedWithout) {
     return `came to the same result when repeated, but Appwalk did not send ${flow.repeatedWithout.join(', ')}`;
   }
+  if (flow.replayFailure?.changedData) {
+    return 'seemed to work, but could not be repeated, probably because exploring had already changed the data it needs';
+  }
   return flow.replayFailure ? 'seemed to work, but could not be repeated' : 'its outcome could not be verified';
 }
 
