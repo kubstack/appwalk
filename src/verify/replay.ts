@@ -5,7 +5,7 @@ import type { VerificationMode } from '../agent/verification.js';
 import { FinalPageMarks, verifyFlow } from '../agent/verification.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { captureSnapshot } from '../browser/snapshot.js';
-import { lastingEmptyFault } from '../browser/page-faults.js';
+import { isEmptyFault, lastingEmptyFault } from '../browser/page-faults.js';
 import { isApplicationError } from '../evidence/application-error.js';
 import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
 import type { ToolCall } from '../providers/provider.js';
@@ -170,7 +170,7 @@ export async function replay(
   const blockedSinceStart = () => getBlockedRequests?.().slice(blockedBefore) ?? [];
 
   const pageFaults = (emptyFault?: PageFaultSighting): PageFaultSighting[] => [
-    ...pageFaultSightings(start, steps).filter(({ fault }) => fault === 'wide' || fault === 'broken-value'),
+    ...pageFaultSightings(start, steps).filter(({ fault }) => !isEmptyFault(fault)),
     ...(emptyFault ? [emptyFault] : []),
   ];
   const sourceMatched = () => variantSource?.isMatched() ?? true;

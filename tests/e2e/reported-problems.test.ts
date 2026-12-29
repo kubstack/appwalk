@@ -53,6 +53,10 @@ function application() {
         `<main><h1>Benefit</h1><input aria-label="Income"><button onclick="document.querySelector('p').textContent = '$' + parseFloat(document.querySelector('input').value)">Calculate</button><p></p></main>`,
       );
     }
+    if (req.url === '/meetings') {
+      res.statusCode = 500;
+      return res.end('<main><h1>Something went wrong</h1><p>Please try again later.</p></main>');
+    }
     if (req.url === '/api/projects/9') {
       res.statusCode = 404;
       return res.end('{}');
@@ -479,4 +483,60 @@ test('a persona that reports the fault of a page itself reports the same problem
     /^On a screen 402 px wide, where the page is laid out 980 px wide, .* past the right edge\. The persona reported: The table cannot be read/,
   );
   assert.match(tests!, /the test fails until the problem is fixed\.\n[^\n]*pageFitsWidth/);
+});
+
+test('a page the server failed to make is a confirmed problem, told once with the words of the persona', async () => {
+  const { json, tests, code, log } = await report(
+    'noah',
+    (base) => [
+      call('navigate', { url: `${base}/meetings` }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'text="Meetings"' }),
+      call('flowComplete', {
+        title: 'Open the meetings',
+        summary: 'Opened the meetings.',
+        outcome: 'problem',
+        problem: 'An error is shown instead of the meetings.',
+        failedChecks: [1],
+        pageFault: 'Server',
+      }),
+    ],
+    2,
+  );
+  assert.deepEqual(
+    json.findings.map(({ status, title, summary }: Record<string, unknown>) => [status, title, summary]),
+    [
+      [
+        'confirmed',
+        'The page /meetings answers with a server error',
+        'The server answered HTTP 500. The persona reported: An error is shown instead of the meetings.',
+      ],
+    ],
+    log,
+  );
+  assert.equal(code, 1, log);
+  assert.match(tests!, /the test fails until the problem is fixed\.\n[^\n]*Meetings/);
+});
+
+test('a flow in which the persona tested nothing is not confirmed to work, and a crash is no refusal', async () => {
+  const opened = (path: string) => (base: string) => [
+    call('navigate', { url: `${base}${path}` }),
+    call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'h1' }),
+    call('flowComplete', { summary: 'Opened a page; no limit was shown.', outcome: 'not_tested' }),
+  ];
+  const [refused, crashed] = await Promise.all([
+    report('gail', opened('/orders/1'), 2),
+    report('gail', opened('/meetings'), 2),
+  ]);
+  for (const { json, tests, log } of [refused, crashed]) {
+    assert.equal(json.summary.replayConfirmed, 0, log);
+    assert.equal(json.runs[0].flows[0].replayFailure, undefined, log);
+    assert.equal(tests, undefined, log);
+  }
+  assert.deepEqual(refused.json.findings, [], refused.log);
+  assert.match(refused.html, /there was nothing to confirm/);
+  assert.deepEqual(
+    crashed.json.findings.map(({ status, title }: Record<string, unknown>) => [status, title]),
+    [['confirmed', 'The page /meetings answers with a server error']],
+    crashed.log,
+  );
 });

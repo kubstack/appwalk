@@ -213,6 +213,10 @@ export class FlowVerification {
     // A problem that is the fault of the page is told with that fault, and not a second time.
     if (reported.length === 0 && (problemConfirmed || ruleBroken)) this.addConfirmedFinding(replay);
     if (problemConfirmed) return;
+    if (flow.outcome === 'not_tested') {
+      logger.warn(`Flow ${index + 1} not confirmed: the persona could not tell whether it works`);
+      return;
+    }
     if (!result.reproduced) {
       if (reported.length > 0) return;
       if (result.sameResult && flow.verified) {
@@ -432,6 +436,8 @@ function reportsPageFault(
   { fault }: PageFaultSighting,
 ): boolean {
   if (problem === undefined) return false;
+  // On a page the server failed to make, every check for what belongs there fails, so none tells of another problem.
+  if (fault === 'server-error' && problemPageFault === faultLabelOf(fault)) return true;
   const measured = checks.filter(({ assertion }) => assertion === 'fitsWidth');
   // Checks that nobody named may have failed for any reason, so they do not speak against what the agent said.
   if (problemChecks !== undefined && measured.length < checks.length) return false;

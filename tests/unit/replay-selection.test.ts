@@ -50,3 +50,17 @@ test("an unverified challenge flow is replayed only if it performed the persona'
     [0, 2],
   );
 });
+
+test('an unverified flow in which the persona tested nothing is replayed only for a faulty page', () => {
+  const flows = [{ ...flow(false), outcome: 'not_tested' as const }];
+  assert.equal(selectFlowsForReplay(flows, challenge, () => acted).length, 0);
+  assert.equal(
+    selectFlowsForReplay(
+      flows,
+      challenge,
+      () => acted,
+      () => true,
+    ).length,
+    1,
+  );
+});

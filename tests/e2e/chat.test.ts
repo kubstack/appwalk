@@ -377,7 +377,7 @@ describe('appwalk chat', { concurrency: true }, () => {
       const report = readFileSync(/^Report: (.*)$/m.exec(text)![1]!, 'utf8');
       assert.match(
         report,
-        /so the flow was not replayed\.<\/p><p>The safety policy stopped a request on the way[^]*POST http[^<]*\/visits[^]*<code>safety\.allow<\/code>/,
+        /so there was nothing to confirm\.<\/p><p>The safety policy stopped a request on the way[^]*POST http[^<]*\/visits[^]*<code>safety\.allow<\/code>/,
       );
     });
   });

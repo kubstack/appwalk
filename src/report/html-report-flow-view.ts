@@ -217,10 +217,10 @@ function renderNotSent(requests: string[]): string {
     <p class="muted">If nothing depends on ${it}, such as visit statistics, name the address in <code>safety.ignoreBlocked</code>. It is still not sent, and the flow can be confirmed in the next run.</p>`;
 }
 
-/** Why a flow was never replayed. */
+/** Why a flow that did not verify while exploring is not confirmed. */
 function renderUnverified(steps: ReportStep[]): string {
   const notSent = [...new Set(steps.flatMap((step) => step.notSent ?? []))];
-  return `<p>The persona did not reach a result that could be verified, so the flow was not replayed.</p>${notSent.length > 0 ? renderStopped(notSent) : ''}`;
+  return `<p>The persona did not reach a result that could be verified, so there was nothing to confirm.</p>${notSent.length > 0 ? renderStopped(notSent) : ''}`;
 }
 
 function renderProblem(state: ProblemView['state'], summary: string): string {

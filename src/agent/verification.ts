@@ -334,6 +334,9 @@ function showsSomethingNew(expectation: ExpectationObservation, ctx: Verificatio
  * When the agent reported a problem, a check that failed is what shows it. For a challenge persona such a flow stays
  * unverified, as that is what makes it a finding to confirm.
  *
+ * When the agent says that it tested nothing, no mode applies: what the page shows by itself, such as a failed request
+ * that looks like a refusal, does not make a result of it.
+ *
  * A flow in which the persona's defining action was not performed says nothing about what the persona is for, so its own
  * modes do not apply. What such a flow checked by itself still counts, as in any other flow.
  */
@@ -343,6 +346,7 @@ export function verificationModesFor(
   persona: Pick<Persona, 'intent' | 'coreActionTypes'> | undefined,
   steps: ReadonlyArray<{ toolCall?: { name: string }; error?: string }>,
 ): VerificationMode[] {
+  if (outcome === 'not_tested') return [];
   const modes = performedCoreAction(persona?.coreActionTypes, steps) ? [mode].flat() : [];
   if (outcome === 'problem') return persona?.intent === 'challenge' ? modes : [...modes, 'contradicted'];
   const takesNoWord = modes.some((candidate) => candidate === 'preservation' || candidate === 'recovery');

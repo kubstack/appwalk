@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { detectPageFaults, lastingEmptyFault, type PageFault } from '../../src/browser/page-faults.js';
+import { simulateFailure } from '../../src/browser/network-simulation.js';
+import {
+  detectPageFaults,
+  lastingEmptyFault,
+  observePageFaults,
+  type PageFault,
+} from '../../src/browser/page-faults.js';
+import { listen } from './scripted-model.js';
 
 // A fault counts as a confirmed bug, so a page that is fine must never have one.
 const PAGES: Array<{ what: string; html: string; faults: PageFault[] }> = [
@@ -107,5 +115,41 @@ test('an empty page is a fault once content does not come and no message stays',
     assert.equal(await lastingEmptyFault(page), 'no-content', 'a notification that closes itself');
   } finally {
     await browser.close();
+  }
+});
+
+test('a page has a server error only when the application failed to make that page', async () => {
+  const answers: Record<string, [status: number, type: string, body: string]> = {
+    '/crash': [500, 'text/html', '<p style="width: 3000px">Oops</p>'],
+    '/crash-text': [503, 'text/plain', 'Service Unavailable'],
+    '/crash-json': [500, 'application/json', '{}'],
+    '/missing': [404, 'text/html', '<h1>Not found</h1>'],
+    '/shop': [200, 'text/html', `<h1>Shop</h1><script>fetch('/crash-json')</script>`],
+  };
+  const server = createServer((req, res) => {
+    const [status, type, body] = answers[req.url!] ?? [404, 'text/plain', ''];
+    res.writeHead(status, { 'content-type': type }).end(body);
+  });
+  const base = `http://127.0.0.1:${await listen(server)}`;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const faultsAt = async (path: string) => {
+      await page.goto(base + path, { waitUntil: 'networkidle' });
+      return observePageFaults(page);
+    };
+    const crash = (status: number) => [{ fault: 'server-error', detail: `The server answered HTTP ${status}.` }];
+    assert.deepEqual(await faultsAt('/crash-text'), crash(503));
+    assert.deepEqual(await faultsAt('/crash'), crash(500), 'its width comes from the same failure');
+    await page.evaluate(() => history.pushState({}, '', '/elsewhere'));
+    assert.deepEqual(await detectPageFaults(page), ['wide'], 'a page the application opened by itself');
+    assert.deepEqual(await faultsAt('/missing'), [], 'a page that does not exist');
+    assert.deepEqual(await faultsAt('/shop'), [], 'a failed request of a script');
+    assert.deepEqual(await faultsAt('/crash-json'), [], 'an answer that is not a page');
+    await simulateFailure(page, '**/shop', '500');
+    assert.deepEqual(await faultsAt('/shop'), [], 'a failure staged by Appwalk');
+  } finally {
+    await browser.close();
+    server.close();
   }
 });
