@@ -46,6 +46,22 @@ test('a faulty page is told on every flow whose persona reported it, and is stil
   assert.equal(results.get(noah)!.byFlow.size, 0, 'a flow that only came across it keeps its own result');
 });
 
+test('a flow tells a faulty page with what was measured on its own screen', () => {
+  const measured = (detail: string): ConfirmedPageFault => ({
+    flowIndex: 0,
+    sighting: { fault: 'wide', url: 'https://a.test/hours', detail },
+    reported: 'It scrolls.',
+  });
+  const audrey = run([measured('On a screen 1280 px wide.')]);
+  const mia = run([measured('On a screen 402 px wide.')]);
+  const results = pageFaultFindings([audrey, mia]);
+  const [desktop, phone] = [audrey, mia].map((each) => results.get(each)!.byFlow.get(0)![0]!);
+  assert.match(desktop!.summary, /1280 px/);
+  assert.match(phone!.summary, /402 px/);
+  assert.equal(phone!.title, desktop!.title, 'it is still the same problem');
+  assert.equal(results.get(mia)!.findings.length, 0);
+});
+
 test('a scenario counts its own check among those of its flow', () => {
   const actions = ['click', 'verifyExpectation', 'click', 'verifyExpectation'].map((name) => ({
     id: name,
