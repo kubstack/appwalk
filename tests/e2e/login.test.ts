@@ -180,3 +180,93 @@ for (const [name, body] of Object.entries(UNCHANGED_ADDRESS_PAGES)) {
     }
   });
 }
+
+const GOOGLE = '<button type="button" onclick="document.body.textContent = \'Google\'">Sign in with Google</button>';
+const NEWSLETTER =
+  '<footer><form><input type="email" aria-label="Newsletter"><button>Subscribe</button></form></footer>';
+
+/** Logins that ask for the username first, each as the pages of its application by path. */
+const USERNAME_FIRST_SITES: Record<string, Record<string, string>> = {
+  'a password on the next page, beside other ways to sign in': {
+    '/': `<a href="/enter">Log in</a>${NEWSLETTER}`,
+    '/enter': `<form action="/password"><input type="email" name="user"><button>Next</button></form>${GOOGLE}`,
+    '/password': `<form action="/account"><input type="email" name="user" value="standard_user@app.test" hidden>
+      <input type="password" name="secret"><button>Continue</button>${GOOGLE}</form>`,
+    '/account': '<h1>Account</h1>',
+  },
+  'steps without a form, in another language': {
+    '/': `<main><input autocomplete="username webauthn"><button>Weiter</button></main><script>
+      const main = document.querySelector('main');
+      document.querySelector('button').onclick = () => {
+        main.innerHTML = '<div><input type="password"><button type="submit">Anmelden</button></div>';
+        document.querySelector('button').onclick = () => { main.innerHTML = '<h1>Account</h1>'; };
+      };
+    </script>`,
+  },
+};
+
+const NOT_COMPLETED_SITES: Record<string, { pages: Record<string, string>; error: RegExp }> = {
+  'a code instead of a password': {
+    pages: {
+      '/': '<form action="/code"><input type="email"><button>Send me a code</button></form>',
+      '/code': '<input autocomplete="one-time-code">',
+    },
+    error: /did not ask for a password/,
+  },
+  'a code after the password': {
+    pages: {
+      '/': '<form action="/code"><input type="email"><input type="password"><button>Go</button></form>',
+      '/code': '<input autocomplete="one-time-code">',
+    },
+    error: /asks for a code after the password/,
+  },
+};
+
+/** Signs in to an application made of these pages, as a run does and as a generated test does. */
+async function signInBothWays(
+  pages: Record<string, string>,
+  judge: (signIn: () => Promise<unknown>, page: import('playwright').Page) => Promise<void>,
+): Promise<void> {
+  const directory = mkdtempSync(join(tmpdir(), 'appwalk-login-steps-'));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    writeGeneratedSuite(directory, [{ name: 'Login', entries: [] }], {
+      url: 'https://app.test/',
+      accounts: { default: { username: 'standard_user@app.test', password: 'secret' } },
+    });
+    const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?steps=${Date.now()}`)) as {
+      loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
+    };
+    const open = async () => {
+      const page = await browser.newPage();
+      await page.route('https://app.test/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: pages[new URL(route.request().url()).pathname] ?? '' }),
+      );
+      return page;
+    };
+    const [runtimePage, generatedPage] = [await open(), await open()];
+    await generatedPage.goto('https://app.test/');
+    await Promise.all([
+      judge(() => login(runtimePage, 'https://app.test/', 'standard_user@app.test', 'secret'), runtimePage),
+      judge(() => generatedAuth.loginWithConfiguredCredentials(generatedPage, 'default'), generatedPage),
+    ]);
+  } finally {
+    await browser.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+for (const [name, pages] of Object.entries(USERNAME_FIRST_SITES)) {
+  test(`login asks for the username first: ${name}`, async () => {
+    await signInBothWays(pages, async (signIn, page) => {
+      await signIn();
+      assert.equal(await page.locator('h1').innerText(), 'Account');
+    });
+  });
+}
+
+for (const [name, { pages, error }] of Object.entries(NOT_COMPLETED_SITES)) {
+  test(`a login with ${name} is not taken for a completed one`, async () => {
+    await signInBothWays(pages, (signIn) => assert.rejects(signIn(), error));
+  });
+}

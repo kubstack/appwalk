@@ -70,7 +70,7 @@ A step in the stored evidence typed or checked the login username or password, s
 
 ## Login is not available
 
-Do not pass dummy credentials to a public application. Omit `--email` and `--password` for anonymous exploration. For SSO, MFA, CAPTCHA, or a non-standard login, capture a Playwright storage state and pass `--storage-state`.
+Do not pass dummy credentials to a public application. Omit `--email` and `--password` for anonymous exploration. A login form is filled in whether it asks for the username and the password together or one after the other. For SSO, MFA, CAPTCHA, a code by e-mail, or another login, [capture a Playwright storage state](getting-started.md#3-run-a-first-exploration) and pass `--storage-state`.
 
 ## A mutation is blocked
 

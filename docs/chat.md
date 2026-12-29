@@ -79,7 +79,7 @@ A connection that breaks, or gets no answer, while Appwalk opens the start page 
 
 ## Signing in
 
-Rosa, Iris and Gail explore as a signed-in user, Owen and Logan always start signed out, and any other persona can do either. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**. Where the assistant runs on your own computer, put the password into an environment variable instead and tell it the name; it then writes `${NAME}` in the settings. A stored Playwright session (`auth.storageState`) works too.
+Rosa, Iris and Gail explore as a signed-in user, Owen and Logan always start signed out, and any other persona can do either. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**. Where the assistant runs on your own computer, put the password into an environment variable instead and tell it the name; it then writes `${NAME}` in the settings. A stored Playwright session (`auth.storageState`) works too, for a login that a form cannot do: see [how to capture one](getting-started.md#3-run-a-first-exploration).
 
 The password does not appear in the report or in what Appwalk prints. It is in `~/.appwalk/walks/<walk>/setup.json`, readable only by you, until the walk is removed (see [Commands](#commands)), and in the file `.secrets.json` beside the generated tests.
 

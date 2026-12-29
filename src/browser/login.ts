@@ -18,11 +18,17 @@ async function findByLabelOrRole(root: Page | Locator, ...patterns: RegExp[]): P
   return null;
 }
 
-// English label text (getByLabel/getByRole "username"/"password"/"log in") only works on
-// English-language UIs. HTML input types are language-independent — every site that masks
-// password input must use type="password" regardless of UI language — so structural signals
-// (input type, position within the form) are tried first, with English text as a fallback,
-// not the other way around.
+/**
+ * Signs in through the site's own login form, which asks for the username and the password together or one after the
+ * other.
+ *
+ * English label text (getByLabel/getByRole "username"/"password"/"log in") only works on English-language UIs. HTML
+ * input types are language-independent: every site that masks password input must use type="password" regardless of UI
+ * language. So structural signals (input type, position within the form) are tried first, with English text as a
+ * fallback, not the other way around.
+ *
+ * The generated tests do the same by themselves (`codegen/templates/auth-template.ts`): keep both in step.
+ */
 export async function login(
   page: Page,
   url: string,
@@ -34,121 +40,16 @@ export async function login(
   await openStartPage(page, url);
   // A consent banner can cover the login form itself, so it must clear before looking for one.
   await dismissKnownConsentBanner(page);
-  const initialUrl = page.url();
-
-  let passwordField = page.locator(LOGIN_CONTRACT.passwordSelector).first();
-  const loginTrigger = page
-    .getByRole('button', { name: new RegExp(LOGIN_CONTRACT.triggerPattern, 'i') })
-    .or(page.getByRole('link', { name: new RegExp(LOGIN_CONTRACT.triggerPattern, 'i') }));
-  // A page counts as loaded before its scripts have drawn anything. Whatever shows first says how to sign in.
-  await page
-    .locator(LOGIN_CONTRACT.passwordSelector)
-    .or(loginTrigger)
-    .or(page.getByLabel(/password/i))
-    .filter({ visible: true })
-    .first()
-    .waitFor({ timeout: LOGIN_CONTRACT.formTimeoutMs })
-    .catch(() => undefined);
-  if ((await passwordField.count()) === 0 && (await loginTrigger.count()) > 0) {
-    await loginTrigger.first().click();
-    await passwordField.waitFor({ state: 'visible', timeout: LOGIN_CONTRACT.formTimeoutMs });
+  try {
+    await openLoginForm(page);
+    const usernameFirst = await usernameComesFirst(page);
+    if (usernameFirst) await submitUsername(page, username);
+    await submitPassword(page, usernameFirst ? undefined : username, password);
+  } catch (error) {
+    logger?.warn((error as Error).message);
+    logger?.debug('auth.login_failed', 'Login did not reach a signed-in page', { url: page.url() });
+    throw error;
   }
-  const loginPageUrl = page.url();
-  if ((await passwordField.count()) === 0) {
-    const byLabel = await findByLabelOrRole(page, /password/i);
-    if (!byLabel) {
-      logger?.debug('auth.login_form_not_found', 'No password field was found', { url: page.url() });
-      throw new Error('Login form not found. Use --storage-state if the site uses SSO, 2FA, or has no password login.');
-    }
-    passwordField = byLabel;
-  }
-
-  const form = page.locator(LOGIN_CONTRACT.formSelector).first();
-  const loginScope =
-    (await form.count()) > 0
-      ? form
-      : passwordField.locator("xpath=ancestor::*[.//button or .//input[@type='submit']][1]");
-
-  let usernameField = loginScope.locator(LOGIN_CONTRACT.usernameSelector).first();
-  if ((await usernameField.count()) === 0) {
-    const byLabel = await findByLabelOrRole(loginScope, /username/i, /e-?mail/i);
-    if (byLabel) {
-      usernameField = byLabel;
-    } else {
-      // Positional fallback: the username field is virtually always the text input
-      // immediately preceding the password field in the same form, regardless of language.
-      usernameField = loginScope.locator(LOGIN_CONTRACT.usernameFallbackSelector).first();
-    }
-  }
-
-  await usernameField.fill(username);
-  await passwordField.fill(password);
-
-  const loginPattern = new RegExp(LOGIN_CONTRACT.triggerPattern, 'i');
-  const localLoginButtons = loginScope.getByRole('button', { name: loginPattern });
-  if ((await localLoginButtons.count()) > 0) {
-    // Prefer the visible semantic control. Some SPA forms expose a submit button but
-    // handle its click separately from native form submission.
-    await localLoginButtons.last().click();
-  } else {
-    const formSubmit = loginScope.locator(LOGIN_CONTRACT.submitSelector).first();
-    if ((await formSubmit.count()) > 0) {
-      await formSubmit.click();
-    } else {
-      const pageLoginButtons = page.getByRole('button', { name: loginPattern });
-      if ((await pageLoginButtons.count()) === 0) {
-        throw new Error('Login submit control not found. Use --storage-state if the site uses a custom login flow.');
-      }
-      await pageLoginButtons.last().click();
-    }
-  }
-
-  // SPA redirects can leave the login form mounted briefly after the submit succeeds. Wait for
-  // either the URL or the password field to settle before the caller starts exploring or replaying.
-  await Promise.race([
-    page.waitForURL((nextUrl) => nextUrl.toString() !== loginPageUrl, { timeout: 10000 }),
-    passwordField.waitFor({ state: 'hidden', timeout: 10000 }),
-  ]).catch(() => undefined);
-
-  let stillOnPasswordField = await page
-    .locator(LOGIN_CONTRACT.passwordSelector)
-    .first()
-    .isVisible()
-    .catch(() => false);
-  if (stillOnPasswordField && page.url() !== loginPageUrl) {
-    // A successful SPA redirect can commit the new route before React removes the old
-    // login panel. Give that stale panel a moment to unmount before judging the result.
-    await page
-      .locator(LOGIN_CONTRACT.passwordSelector)
-      .first()
-      .waitFor({ state: 'hidden', timeout: 10000 })
-      .catch(() => undefined);
-    stillOnPasswordField = await page
-      .locator(LOGIN_CONTRACT.passwordSelector)
-      .first()
-      .isVisible()
-      .catch(() => false);
-  }
-  const finalPath = new URL(page.url()).pathname.toLowerCase();
-  const remainsOnLoginRoute = new RegExp(LOGIN_CONTRACT.loginRoutePattern).test(finalPath);
-  // A changed URL is not proof of authentication: some apps route failed submits to /login.
-  // Do not start exploration until the login has at least left the login route and hidden the
-  // password field. A modal login keeps the address, so an unchanged URL is not a failure by itself.
-  if (stillOnPasswordField || remainsOnLoginRoute) {
-    const message = stillOnPasswordField
-      ? 'Login did not complete. Check credentials or use --storage-state for 2FA, SSO, or CAPTCHA.'
-      : 'Login outcome could not be verified. Use --storage-state if the app keeps the login route after authentication.';
-    logger?.warn(message);
-    logger?.debug('auth.login_rejected', 'Login did not reach an independently verifiable authenticated route', {
-      url: page.url(),
-      urlChanged: page.url() !== loginPageUrl,
-      initialUrl,
-      passwordVisible: stillOnPasswordField,
-      remainsOnLoginRoute,
-    });
-    throw new Error(message);
-  }
-
   logger?.debug(
     'auth.login_succeeded',
     'Login completed: no password field remains and the route is not a login route',
@@ -156,4 +57,136 @@ export async function login(
   );
 
   return toStepResult(page);
+}
+
+function passwordFieldOf(page: Page): Locator {
+  return page.locator(LOGIN_CONTRACT.passwordSelector).first();
+}
+
+function usernameFieldOf(root: Page | Locator): Locator {
+  return root.locator(LOGIN_CONTRACT.usernameSelector).first();
+}
+
+function scopeOf(field: Locator): Locator {
+  return field.locator(LOGIN_CONTRACT.scopeSelector).first();
+}
+
+/** Waits for whatever the page shows first of its login, and opens the form when that is only a way to it. */
+async function openLoginForm(page: Page): Promise<void> {
+  const anyField = page
+    .locator(LOGIN_CONTRACT.passwordSelector)
+    .or(page.locator(LOGIN_CONTRACT.usernameSelector))
+    .or(page.getByLabel(/password/i));
+  const name = new RegExp(LOGIN_CONTRACT.triggerPattern, 'i');
+  const trigger = page
+    .getByRole('button', { name })
+    .or(page.getByRole('link', { name }))
+    // The button of a form that asks for the username submits it.
+    .and(page.locator(`:not(form:has(${LOGIN_CONTRACT.usernameSelector}) *)`));
+  // A page counts as loaded before its scripts have drawn anything. Whatever shows first says how to sign in.
+  await firstVisible(anyField.or(trigger));
+  if ((await passwordFieldOf(page).count()) > 0 || (await trigger.count()) === 0) return;
+  await trigger.first().click();
+  await firstVisible(anyField);
+}
+
+async function firstVisible(candidates: Locator): Promise<void> {
+  await candidates
+    .filter({ visible: true })
+    .first()
+    .waitFor({ timeout: LOGIN_CONTRACT.formTimeoutMs })
+    .catch(() => undefined);
+}
+
+/** Whether the form asks for the username alone. A field for an e-mail address may also belong to something else on the
+ * page, such as a newsletter, while the login is still being drawn. */
+async function usernameComesFirst(page: Page): Promise<boolean> {
+  if ((await usernameFieldOf(page).count()) === 0) return false;
+  return passwordFieldOf(page)
+    .waitFor({ timeout: LOGIN_CONTRACT.passwordAfterUsernameMs })
+    .then(
+      () => false,
+      () => true,
+    );
+}
+
+async function submitUsername(page: Page, username: string): Promise<void> {
+  const field = usernameFieldOf(page);
+  await field.fill(username);
+  await submit(field, field.locator('xpath=following::button[1]'));
+  await passwordFieldOf(page)
+    .waitFor({ timeout: LOGIN_CONTRACT.formTimeoutMs })
+    .catch(() => {
+      throw new Error(LOGIN_CONTRACT.errors.noPassword);
+    });
+}
+
+/** Completes the form that asks for the password, and for the username too unless an earlier step did. */
+async function submitPassword(page: Page, username: string | undefined, password: string): Promise<void> {
+  const passwordField =
+    (await passwordFieldOf(page).count()) > 0 ? passwordFieldOf(page) : await findByLabelOrRole(page, /password/i);
+  if (!passwordField) throw new Error(LOGIN_CONTRACT.errors.noForm);
+  if (username !== undefined) await fillUsername(scopeOf(passwordField), username);
+  await passwordField.fill(password);
+  const passwordPageUrl = page.url();
+  const name = new RegExp(LOGIN_CONTRACT.triggerPattern, 'i');
+  await submit(passwordField, page.getByRole('button', { name }).last());
+  await assertSignedIn(page, passwordField, passwordPageUrl);
+}
+
+async function fillUsername(form: Locator, username: string): Promise<void> {
+  const known = usernameFieldOf(form);
+  const field =
+    (await known.count()) > 0
+      ? known
+      : ((await findByLabelOrRole(form, /username/i, /e-?mail/i)) ??
+        // Positional fallback: the username field is virtually always the text input
+        // immediately preceding the password field in the same form, regardless of language.
+        form.locator(LOGIN_CONTRACT.usernameFallbackSelector).first());
+  if ((await field.count()) === 0) throw new Error(LOGIN_CONTRACT.errors.noUsername);
+  await field.fill(username);
+}
+
+/** Submits the form around a field: with the button named after it, else with its submit button, else with `other`. */
+async function submit(field: Locator, other: Locator): Promise<void> {
+  const form = scopeOf(field);
+  const candidates = [
+    // Prefer the visible semantic control. Some SPA forms expose a submit button but
+    // handle its click separately from native form submission.
+    form.getByRole('button', { name: new RegExp(LOGIN_CONTRACT.triggerPattern, 'i') }).last(),
+    form.locator(LOGIN_CONTRACT.submitSelector).first(),
+    field.locator(LOGIN_CONTRACT.untypedSubmitSelector).first(),
+    other,
+  ];
+  for (const candidate of candidates) {
+    if ((await candidate.count()) > 0) return candidate.click();
+  }
+  throw new Error(LOGIN_CONTRACT.errors.noSubmit);
+}
+
+/**
+ * A changed URL is not proof of authentication: some apps route failed submits to /login. Do not start exploration
+ * until the login has at least left the login route and hidden the password field. A modal login keeps the address, so
+ * an unchanged URL is not a failure by itself.
+ */
+async function assertSignedIn(page: Page, passwordField: Locator, passwordPageUrl: string): Promise<void> {
+  // SPA redirects can leave the login form mounted briefly after the submit succeeds. Wait for
+  // either the URL or the password field to settle before the caller starts exploring or replaying.
+  await Promise.race([
+    page.waitForURL((nextUrl) => nextUrl.toString() !== passwordPageUrl, { timeout: 10000 }),
+    passwordField.waitFor({ state: 'hidden', timeout: 10000 }),
+  ]).catch(() => undefined);
+  const remaining = passwordFieldOf(page);
+  if (page.url() !== passwordPageUrl) {
+    // A successful SPA redirect can commit the new route before React removes the old
+    // login panel. Give that stale panel a moment to unmount before judging the result.
+    await remaining.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => undefined);
+  }
+  if (await remaining.isVisible().catch(() => false)) throw new Error(LOGIN_CONTRACT.errors.notCompleted);
+  if ((await page.locator(LOGIN_CONTRACT.codeSelector).count()) > 0) {
+    throw new Error(LOGIN_CONTRACT.errors.codeNeeded);
+  }
+  if (new RegExp(LOGIN_CONTRACT.loginRoutePattern).test(new URL(page.url()).pathname.toLowerCase())) {
+    throw new Error(LOGIN_CONTRACT.errors.notVerified);
+  }
 }

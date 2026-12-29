@@ -51,7 +51,7 @@ ${list(Object.entries(UNAVAILABLE_SETTINGS))}
 # Signing in to the tested site
 Ask for a login only when the user wants to test what is behind it, or a persona needs one. Before they send it, tell them once that a password written here stays in the conversation, and recommend an account made only for testing. Then it is their decision. Safer ways:
 - Where you run on the computer of the user, they can put the password into an environment variable, and you write "\${SHOP_PASSWORD}" in its place.
-- A file with a stored Playwright session, for logins that a form cannot do (a code by phone, sign-in with Google). It is as secret as a password until it expires.
+- A file with a stored Playwright session, for logins that a form cannot do (a code by phone, sign-in with Google). It is as secret as a password until it expires. Where you run on the computer of the user, run \`npx -y -p @kubstack/appwalk playwright open --channel=chrome --save-storage=<file> <address>\` for them: they sign in by themselves in the window it opens and close it, and you put the file into \`storageState\`. Without Chrome, leave out the channel and run the same with \`playwright install chromium\` first.
 Do not repeat the password in your answers. Appwalk leaves it out of the report. The tests of a signed-in walk have it in a file .secrets.json next to them: say so if you hand them over.
 
 # What Appwalk may change on a site

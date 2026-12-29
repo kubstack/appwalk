@@ -59,7 +59,7 @@ The action budget is per persona run. A run can discover several flows, but a fl
 If the application is public, omit `--email` and `--password`. If it has authentication, choose one of these approaches:
 
 ```bash
-# Credential login, when the application has a normal username/password flow.
+# Credential login, when the application asks for a username and a password, on one page or one after the other.
 npx @kubstack/appwalk run https://your-app.example \
   --email "$APP_USERNAME" \
   --password "$APP_PASSWORD" \
@@ -71,7 +71,16 @@ npx @kubstack/appwalk run https://your-app.example \
   --provider "$PROVIDER" --model "$MODEL" --persona mia
 ```
 
-Use `--storage-state` for SSO, MFA, CAPTCHA, or login flows that cannot be completed by a simple credential form. If you pass both a storage state and credentials, the storage state is used, the credentials are ignored (Appwalk says so), and the generated suite contains no login helper or credentials file.
+Use `--storage-state` for SSO, MFA, CAPTCHA, or login flows that cannot be completed by a simple credential form. To capture one, sign in by yourself in a window that Playwright opens, and close it when you are signed in:
+
+```bash
+npx -y -p @kubstack/appwalk playwright open --channel=chrome \
+  --save-storage=./auth/storage-state.json https://your-app.example
+```
+
+Without Chrome installed, leave out `--channel=chrome` and run `npx -y -p @kubstack/appwalk playwright install chromium` first. The file signs in anyone who has it until the session expires, so keep it out of the repository.
+
+If you pass both a storage state and credentials, the storage state is used, the credentials are ignored (Appwalk says so), and the generated suite contains no login helper or credentials file.
 
 ## 4. Read the result
 

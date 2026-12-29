@@ -3,8 +3,9 @@ import { GENERATED_CREDENTIALS_FILE } from '../generated-file-names.js';
 
 // Generated login stays standalone for the user's test project. Its selectors and route rules
 // come from LOGIN_CONTRACT, so the runtime and generated helper share the same login assumptions.
-// English label text only works on English-language UIs; HTML input types are language-independent,
-// so structural signals are tried first, with English text as a fallback.
+// The steps are those of browser/login.ts, which says why: keep both in step.
+const text = (value: string): string => JSON.stringify(value);
+
 export const GENERATED_AUTH_HELPER = `import type { Locator, Page } from 'playwright/test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -55,7 +56,14 @@ export function credentials(account: string): Credentials {
   return readCredentials(account);
 }
 
-async function findLoginField(root: Page | Locator, ...patterns: RegExp[]): Promise<Locator | null> {
+export async function loginWithCredentials(page: Page, username: string, password: string): Promise<void> {
+  await openLoginForm(page);
+  const usernameFirst = await usernameComesFirst(page);
+  if (usernameFirst) await submitUsername(page, username);
+  await submitPassword(page, usernameFirst ? undefined : username, password);
+}
+
+async function findByLabelOrRole(root: Page | Locator, ...patterns: RegExp[]): Promise<Locator | null> {
   for (const pattern of patterns) {
     const byLabel = root.getByLabel(pattern);
     if ((await byLabel.count()) > 0) return byLabel.first();
@@ -67,90 +75,115 @@ async function findLoginField(root: Page | Locator, ...patterns: RegExp[]): Prom
   return null;
 }
 
-export async function loginWithCredentials(page: Page, username: string, password: string): Promise<void> {
-  let passwordField = page.locator('${LOGIN_CONTRACT.passwordSelector}').first();
-  const loginTrigger = page.getByRole('button', { name: /${LOGIN_CONTRACT.triggerPattern}/i })
-    .or(page.getByRole('link', { name: /${LOGIN_CONTRACT.triggerPattern}/i }));
-  // A page counts as loaded before its scripts have drawn anything. Whatever shows first says how to sign in.
-  await page
-    .locator('${LOGIN_CONTRACT.passwordSelector}')
-    .or(loginTrigger)
-    .or(page.getByLabel(/password/i))
+function passwordFieldOf(page: Page): Locator {
+  return page.locator(${text(LOGIN_CONTRACT.passwordSelector)}).first();
+}
+
+function usernameFieldOf(root: Page | Locator): Locator {
+  return root.locator(${text(LOGIN_CONTRACT.usernameSelector)}).first();
+}
+
+function scopeOf(field: Locator): Locator {
+  return field.locator(${text(LOGIN_CONTRACT.scopeSelector)}).first();
+}
+
+async function openLoginForm(page: Page): Promise<void> {
+  const anyField = page
+    .locator(${text(LOGIN_CONTRACT.passwordSelector)})
+    .or(page.locator(${text(LOGIN_CONTRACT.usernameSelector)}))
+    .or(page.getByLabel(/password/i));
+  const name = /${LOGIN_CONTRACT.triggerPattern}/i;
+  const trigger = page
+    .getByRole('button', { name })
+    .or(page.getByRole('link', { name }))
+    .and(page.locator(${text(`:not(form:has(${LOGIN_CONTRACT.usernameSelector}) *)`)}));
+  await firstVisible(anyField.or(trigger));
+  if ((await passwordFieldOf(page).count()) > 0 || (await trigger.count()) === 0) return;
+  await trigger.first().click();
+  await firstVisible(anyField);
+}
+
+async function firstVisible(candidates: Locator): Promise<void> {
+  await candidates
     .filter({ visible: true })
     .first()
     .waitFor({ timeout: ${LOGIN_CONTRACT.formTimeoutMs} })
     .catch(() => undefined);
-  if ((await passwordField.count()) === 0 && (await loginTrigger.count()) > 0) {
-    await loginTrigger.first().click();
-    await passwordField.waitFor({ state: 'visible', timeout: ${LOGIN_CONTRACT.formTimeoutMs} });
-  }
-  const loginPageUrl = page.url();
-  if ((await passwordField.count()) === 0) {
-    const byLabel = await findLoginField(page, /password/i);
-    if (!byLabel) throw new Error('Login form not found. Use --storage-state if the site uses SSO, 2FA, or has no password login.');
-    passwordField = byLabel;
-  }
+}
 
-  const form = page.locator('${LOGIN_CONTRACT.formSelector}').first();
-  const loginScope = (await form.count()) > 0
-    ? form
-    : passwordField.locator("xpath=ancestor::*[.//button or .//input[@type='submit']][1]");
+async function usernameComesFirst(page: Page): Promise<boolean> {
+  if ((await usernameFieldOf(page).count()) === 0) return false;
+  return passwordFieldOf(page)
+    .waitFor({ timeout: ${LOGIN_CONTRACT.passwordAfterUsernameMs} })
+    .then(
+      () => false,
+      () => true,
+    );
+}
 
-  let usernameField = loginScope.locator('${LOGIN_CONTRACT.usernameSelector}').first();
-  if ((await usernameField.count()) === 0) {
-    const byLabel = await findLoginField(loginScope, /username/i, /e-?mail/i);
-    if (byLabel) {
-      usernameField = byLabel;
-    } else {
-      usernameField = loginScope.locator('${LOGIN_CONTRACT.usernameFallbackSelector}').first();
-    }
-  }
+async function submitUsername(page: Page, username: string): Promise<void> {
+  const field = usernameFieldOf(page);
+  await field.fill(username);
+  await submit(field, field.locator('xpath=following::button[1]'));
+  await passwordFieldOf(page)
+    .waitFor({ timeout: ${LOGIN_CONTRACT.formTimeoutMs} })
+    .catch(() => {
+      throw new Error(${text(LOGIN_CONTRACT.errors.noPassword)});
+    });
+}
 
-  await usernameField.fill(username);
+async function submitPassword(page: Page, username: string | undefined, password: string): Promise<void> {
+  const passwordField =
+    (await passwordFieldOf(page).count()) > 0 ? passwordFieldOf(page) : await findByLabelOrRole(page, /password/i);
+  if (!passwordField) throw new Error(${text(LOGIN_CONTRACT.errors.noForm)});
+  if (username !== undefined) await fillUsername(scopeOf(passwordField), username);
   await passwordField.fill(password);
+  const passwordPageUrl = page.url();
+  const name = /${LOGIN_CONTRACT.triggerPattern}/i;
+  await submit(passwordField, page.getByRole('button', { name }).last());
+  await assertSignedIn(page, passwordField, passwordPageUrl);
+}
 
-  const loginPattern = /${LOGIN_CONTRACT.triggerPattern}/i;
-  const localLoginButtons = loginScope.getByRole('button', { name: loginPattern });
-  if ((await localLoginButtons.count()) > 0) {
-    await localLoginButtons.last().click();
-  } else {
-    const formSubmit = loginScope.locator('${LOGIN_CONTRACT.submitSelector}').first();
-    if ((await formSubmit.count()) > 0) {
-      await formSubmit.click();
-    } else {
-      const pageLoginButtons = page.getByRole('button', { name: loginPattern });
-      if ((await pageLoginButtons.count()) === 0) {
-        throw new Error('Login submit control not found. Use --storage-state if the site uses a custom login flow.');
-      }
-      await pageLoginButtons.last().click();
-    }
+async function fillUsername(form: Locator, username: string): Promise<void> {
+  const known = usernameFieldOf(form);
+  const field =
+    (await known.count()) > 0
+      ? known
+      : ((await findByLabelOrRole(form, /username/i, /e-?mail/i)) ??
+        form.locator(${text(LOGIN_CONTRACT.usernameFallbackSelector)}).first());
+  if ((await field.count()) === 0) throw new Error(${text(LOGIN_CONTRACT.errors.noUsername)});
+  await field.fill(username);
+}
+
+async function submit(field: Locator, other: Locator): Promise<void> {
+  const form = scopeOf(field);
+  const candidates = [
+    form.getByRole('button', { name: /${LOGIN_CONTRACT.triggerPattern}/i }).last(),
+    form.locator(${text(LOGIN_CONTRACT.submitSelector)}).first(),
+    field.locator(${text(LOGIN_CONTRACT.untypedSubmitSelector)}).first(),
+    other,
+  ];
+  for (const candidate of candidates) {
+    if ((await candidate.count()) > 0) return candidate.click();
   }
+  throw new Error(${text(LOGIN_CONTRACT.errors.noSubmit)});
+}
 
+async function assertSignedIn(page: Page, passwordField: Locator, passwordPageUrl: string): Promise<void> {
   await Promise.race([
-    page.waitForURL((nextUrl: URL) => nextUrl.toString() !== loginPageUrl, { timeout: 10000 }),
+    page.waitForURL((nextUrl) => nextUrl.toString() !== passwordPageUrl, { timeout: 10000 }),
     passwordField.waitFor({ state: 'hidden', timeout: 10000 }),
   ]).catch(() => undefined);
-
-  let stillOnPasswordField = await page
-    .locator('${LOGIN_CONTRACT.passwordSelector}')
-    .first()
-    .isVisible()
-    .catch(() => false);
-  if (stillOnPasswordField && page.url() !== loginPageUrl) {
-    await page.locator('${LOGIN_CONTRACT.passwordSelector}').first().waitFor({ state: 'hidden', timeout: 10000 }).catch(() => undefined);
-    stillOnPasswordField = await page
-      .locator('${LOGIN_CONTRACT.passwordSelector}')
-      .first()
-      .isVisible()
-      .catch(() => false);
+  const remaining = passwordFieldOf(page);
+  if (page.url() !== passwordPageUrl) {
+    await remaining.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => undefined);
   }
-  const finalPath = new URL(page.url()).pathname.toLowerCase();
-  const remainsOnLoginRoute = /${LOGIN_CONTRACT.loginRoutePattern}/.test(finalPath);
-  if (stillOnPasswordField || remainsOnLoginRoute) {
-    const message = stillOnPasswordField
-      ? 'Login did not complete. Check credentials or use --storage-state for 2FA, SSO, or CAPTCHA.'
-      : 'Login outcome could not be verified. Use --storage-state if the app keeps the login route after authentication.';
-    throw new Error(message);
+  if (await remaining.isVisible().catch(() => false)) throw new Error(${text(LOGIN_CONTRACT.errors.notCompleted)});
+  if ((await page.locator(${text(LOGIN_CONTRACT.codeSelector)}).count()) > 0) {
+    throw new Error(${text(LOGIN_CONTRACT.errors.codeNeeded)});
+  }
+  if (/${LOGIN_CONTRACT.loginRoutePattern}/.test(new URL(page.url()).pathname.toLowerCase())) {
+    throw new Error(${text(LOGIN_CONTRACT.errors.notVerified)});
   }
 }
 
