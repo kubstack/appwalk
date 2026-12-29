@@ -249,6 +249,33 @@ test('a failed check of what the user expects confirms the problem reported with
   assert.match(tests!, /\$347/, 'it still gets a test, which fails until the fare is right');
 });
 
+test('a failed check of what the user expects that looked in the wrong place stays out of the test', async () => {
+  const check = (value: string) =>
+    call('verifyExpectation', { expectationIndex: 1, assertion: 'containsText', locator: 'h1', value });
+  const readFare = (failedChecks: number[]) => (base: string) => [
+    call('navigate', { url: `${base}/fare` }),
+    check('Mistaken $347'),
+    check('Fare $347'),
+    call('flowComplete', {
+      title: 'Read the fare',
+      summary: 'Opened the fare.',
+      outcome: 'problem',
+      problem: 'The fare is not $347.',
+      failedChecks,
+    }),
+  ];
+  const expecting = ['--scope', 'Check the fare', '--expect', 'The fare is $347'];
+  const [named, denied] = await Promise.all([
+    report('noah', readFare([2]), 3, expecting),
+    report('noah', readFare([]), 3, expecting),
+  ]);
+  assert.equal(named.json.findings[0].status, 'confirmed', named.log);
+  assert.match(named.tests!, /Fare \$347/);
+  assert.doesNotMatch(named.tests!, /Mistaken/, 'it would fail also once the fare is right');
+  assert.equal(denied.json.findings[0].status, 'confirmed', 'the agent cannot wave the expectation aside');
+  assert.match(denied.tests!, /Mistaken \$347[^]*Fare \$347/);
+});
+
 test('a fault that Appwalk measures is a confirmed problem, and its test measures it again', async () => {
   const { json, tests, code, log } = await report(
     'clara',

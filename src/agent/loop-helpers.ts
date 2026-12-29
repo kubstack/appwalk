@@ -81,8 +81,9 @@ export function readCompletion(
   };
 }
 
-/** The failed checks the agent named, with those of the user's own expectations: whether these count is not the
- * agent's to decide. Undefined when it named none that failed, although it named some, or did not say. */
+/** The failed checks the agent named, with every failed check of a user's own expectation it named none of: which check
+ * looked in the wrong place is the agent's to say, but not that a broken expectation is no problem. Undefined when it
+ * named none that failed, although it named some, or did not say. */
 function namedChecks(
   named: readonly number[] | undefined,
   steps: readonly LoopStep[],
@@ -92,9 +93,11 @@ function namedChecks(
   const meant = named && failed.filter((number) => named.includes(number));
   if (!meant || (named.length > 0 && meant.length === 0)) return undefined;
   const checks = checksOf(steps);
-  const ofUser = (number: number): boolean =>
-    expectations[checks[number - 1]!.result!.expectation!.expectationIndex - 1] !== undefined;
-  return failed.filter((number) => meant.includes(number) || ofUser(number));
+  const expectationOf = (number: number): number => checks[number - 1]!.result!.expectation!.expectationIndex;
+  const answered = new Set(meant.map(expectationOf));
+  const leftOpen = (number: number): boolean =>
+    expectations[expectationOf(number) - 1] !== undefined && !answered.has(expectationOf(number));
+  return failed.filter((number) => meant.includes(number) || leftOpen(number));
 }
 
 /**

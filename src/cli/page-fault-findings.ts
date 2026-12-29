@@ -27,8 +27,10 @@ export function pageFaultFindings(runs: readonly ExplorationRun[]): Map<Explorat
   const keyOf = ({ sighting }: Sighted): string => pageKey(sighting);
   for (const key of new Set(sighted.map(keyOf))) {
     const told = flowsToTellItOn(sighted.filter((candidate) => keyOf(candidate) === key));
-    const { title, summary } = describePageFault(told[0]!.sighting);
-    told.forEach(({ run, flowIndex, reported }, position) => {
+    // One title names the problem everywhere, but each flow tells what was measured on its own screen.
+    const { title } = describePageFault(told[0]!.sighting);
+    told.forEach(({ run, flowIndex, sighting, reported }, position) => {
+      const { summary } = describePageFault(sighting);
       const words = reported === undefined ? summary : `${summary} The persona reported: ${reported}`;
       const { findings, byFlow } = results.get(run)!;
       byFlow.set(flowIndex, [...(byFlow.get(flowIndex) ?? []), { title, summary: words }]);
