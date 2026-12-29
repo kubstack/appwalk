@@ -1,4 +1,6 @@
 import { showsBrowserMessage } from '../browser/browser-message.js';
+import { pageFaultsOf } from '../browser/page-faults.js';
+import { CONTENT_OVERFLOWS, leavesOutElements } from '../browser/snapshot.js';
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import { hasNewSuccessLine, looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
 import { flowOrigins, hasSuccessfulStateChange, isFlowRequest, isSuccessfulStateChange } from './state-change.js';
@@ -76,7 +78,6 @@ export class FinalPageMarks {
 const ALERT_PATTERN = /-\s*alert:/i;
 const INVALID_FIELD_PATTERN = /\[invalid\]/i;
 const CONSISTENCY_ASSERTIONS = new Set(['containsText', 'value', 'count', 'checked', 'unchecked']);
-const VISUAL_SIGNAL_PATTERN = /(?:^|\n)Layout:|content-overflows/i;
 function hasExplicitMetExpectation(ctx: VerificationContext): boolean {
   return ctx.expectations?.some((expectation) => expectation.status === 'met') ?? false;
 }
@@ -93,6 +94,7 @@ const AFFIRMATIVE_ASSERTIONS = new Set<ExpectationAssertion>([
   'value',
   'fitsWidth',
   'lacksFault',
+  'keepsFocus',
 ]);
 
 function expectationLooksLikeSuccessSignal(expectation: ExpectationObservation): boolean {
@@ -160,12 +162,17 @@ function hasExplicitConsistencyExpectation(ctx: VerificationContext): boolean {
   );
 }
 
+const isWide = (snapshot: string): boolean => pageFaultsOf(snapshot).some(({ fault }) => fault === 'wide');
+
 function hasNewVisualSignal(ctx: VerificationContext): boolean {
-  const initialSignals = new Set(ctx.flowStartSnapshot.split('\n').filter((line) => VISUAL_SIGNAL_PATTERN.test(line)));
-  const observedSnapshots = [...(ctx.snapshots ?? []), ctx.finalSnapshot];
-  return observedSnapshots
+  const observed = [...(ctx.snapshots ?? []), ctx.finalSnapshot];
+  if (!isWide(ctx.flowStartSnapshot) && observed.some(isWide)) return true;
+  // On a page with more elements than are listed, one that was there all along can be listed only later.
+  if (leavesOutElements(ctx.flowStartSnapshot)) return false;
+  const initial = new Set(ctx.flowStartSnapshot.split('\n'));
+  return observed
     .flatMap((snapshot) => snapshot.split('\n'))
-    .some((line) => VISUAL_SIGNAL_PATTERN.test(line) && !initialSignals.has(line));
+    .some((line) => line.includes(CONTENT_OVERFLOWS) && !initial.has(line));
 }
 
 /** The origins whose requests say something about this flow (see `isFlowRequest`). */

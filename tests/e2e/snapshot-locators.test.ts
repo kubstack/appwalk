@@ -34,7 +34,7 @@ test('every locator the snapshot offers finds exactly its own control', async ()
       [/button "Search site"/, 'input type=image'],
       [/button "Open menu"/, 'role=button with aria-label'],
       [/textbox "Postal code"/, 'input with aria-label'],
-      [/button "Second test›"/, 'summary with its text split over two elements'],
+      [/^- "Second test›"/, 'summary with its text split over two elements'],
     ];
     for (const [identity, what] of wanted) {
       const line = interactive.split('\n').find((candidate) => identity.test(candidate));
@@ -42,6 +42,45 @@ test('every locator the snapshot offers finds exactly its own control', async ()
       const locator = /\| locator: (.+?)(?: \||$)/.exec(line!)?.[1];
       assert.ok(locator, `${what}: no locator in ${line}`);
       assert.equal(await page.locator(locator!).count(), 1, `${what}: ${locator} should match one element`);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+// The agent also builds locators of its own from the role and the name it reads.
+test('every control is found by the role and the name it is listed under', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const types =
+      'text email tel url password search number range date time month week datetime-local color file checkbox radio submit reset image made-up';
+    // What stands on a button is its name, not what is written next to it.
+    const inputs = types
+      .split(' ')
+      .map(
+        (type) =>
+          `<label>${type} <input type="${type}"></label><label>${type} from a list <input type="${type}" list="known"></label>`,
+      )
+      .join('');
+    await page.setContent(`
+      <datalist id="known"><option>One</option></datalist>${inputs}
+      <label>One of <select><option>Red</option></select></label>
+      <label>Some of <select multiple><option>Red</option></select></label>
+      <label>Rows of <select size="3"><option>Red</option></select></label>
+      <label>Long <textarea></textarea></label><a href="#">Link</a><a tabindex="0">No link</a><button>Button</button>
+      <details><summary>Question</summary>Answer</details>
+    `);
+    const list = (await captureSnapshot(page)).split('Interactive elements:')[1]!.split('\n\n')[0]!;
+    const lines = list.trim().split('\n');
+    assert.equal(lines.length, 2 * types.split(' ').length + 8);
+    for (const line of lines) {
+      const [, role, name] = /^- (?:([a-z]+) )?"([^"]+)"/.exec(line) ?? [];
+      assert.ok(name, line);
+      const offered = /\| locator: (.+?)(?: \||$)/.exec(line)![1]!;
+      const named = page.locator(`role=${role}[name=${JSON.stringify(name)}s]`);
+      if (role) assert.equal(await named.and(page.locator(offered)).count(), 1, line);
+      else assert.match(line, /"(?:Question|No link)"/, 'an element without a role is listed without one');
     }
   } finally {
     await browser.close();

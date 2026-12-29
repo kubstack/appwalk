@@ -1,3 +1,5 @@
+import { accessibilityTreeOf } from '../browser/aria-snapshot.js';
+
 // A URL is read as words, not as a string to search: `autocomplete`, `incomplete` and `unsuccessful` are
 // other words and must not count as "complete" or "success". Words glued together without a separator
 // (`ordercomplete`) are not recognized; camelCase (`orderComplete`) is.
@@ -79,9 +81,10 @@ export function looksLikeSuccessBySnapshot(snapshot: string): boolean {
 
 /**
  * Whether `after` reports a success that `before` did not. Compared line by line: a page that already greets the
- * user ("Welcome back") or shows an older confirmation must not hide a new one, and must not count as one either.
+ * user ("Welcome back") or shows an older confirmation must not hide a new one, and must not count as one either. Only
+ * the page itself is read: the list of its elements changes with what the screen shows.
  */
 export function hasNewSuccessLine(before: string, after: string): boolean {
   const earlier = new Set(before.split('\n').map((line) => line.trim()));
-  return successLines(after).some((line) => !earlier.has(line));
+  return successLines(accessibilityTreeOf(after)).some((line) => !earlier.has(line));
 }

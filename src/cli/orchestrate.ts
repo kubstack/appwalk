@@ -18,7 +18,7 @@ import type { Logger } from '../logging/logger.js';
 import type { LlmProvider } from '../providers/provider.js';
 import { RedactingProvider } from '../providers/redacting.js';
 import { RunSession } from './run-session.js';
-import type { ConfirmedFlow, FlowFinding, RuntimeErrorPhaseEntry } from './run-types.js';
+import type { ConfirmedFlow, ConfirmedPageFault, FlowFinding, RuntimeErrorPhaseEntry } from './run-types.js';
 import { emptySafety, runOutcome, summarizeSafety, summarizeRuntimeErrors } from './run-summaries.js';
 
 export { deviceContextOptions } from './browser-lifecycle.js';
@@ -43,6 +43,7 @@ export interface ExplorationRun {
   confirmedFlows: ConfirmedFlow[];
   replayConfirmedIds: number[];
   findings: FlowFinding[];
+  pageFaults: ConfirmedPageFault[];
   responseVariantAudits: ReportResponseVariantAudit[];
   safety: ReportSafety;
   runtimeErrors: ReportRuntimeError[];
@@ -257,6 +258,7 @@ export async function exploreRuns(
         confirmedFlows: [],
         replayConfirmedIds: [],
         findings: [],
+        pageFaults: [],
         responseVariantAudits: [],
         safety: emptySafety(),
         runtimeErrors: [],
@@ -287,6 +289,7 @@ export async function exploreRuns(
             flowsFound: run.discovery?.flows.length ?? 0,
             replayConfirmed: run.replayConfirmedIds.length,
             findings: run.findings.length,
+            pageFaults: run.pageFaults.length,
           },
         );
         if (runOutcome(run).stopReason !== 'completed') {

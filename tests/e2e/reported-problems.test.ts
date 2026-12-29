@@ -37,6 +37,12 @@ function application() {
         `<main><h1>Labels</h1><button onclick="document.querySelector('p').textContent = 'long'.repeat(900)">Add</button><p></p></main>`,
       );
     }
+    if (req.url === '/plans') {
+      return res.end(
+        `<main><h1>Plans</h1><button onclick="this.closest('main').querySelector('div').innerHTML = '<button onclick=&quot;this.remove()&quot;>Close</button>'">Tour</button><div></div>
+        <table style="width: 1500px"><caption>What each plan includes</caption><tr><td>Basic</td></tr></table></main>`,
+      );
+    }
     if (req.url === '/benefit') {
       return res.end(
         `<main><h1>Benefit</h1><input aria-label="Income"><button onclick="document.querySelector('p').textContent = '$' + parseFloat(document.querySelector('input').value)">Calculate</button><p></p></main>`,
@@ -296,15 +302,11 @@ test('a page the flow made wider than the screen is a confirmed problem, and the
     3,
   );
   assert.deepEqual(
-    json.findings.map(({ status, summary }: { status: string; summary: string }) => ({ status, summary })),
-    [
-      {
-        status: 'confirmed',
-        summary: 'The page /labels is wider than the screen: its content runs past the right edge.',
-      },
-    ],
+    json.findings.map(({ status, title }: { status: string; title: string }) => ({ status, title })),
+    [{ status: 'confirmed', title: 'The page /labels is wider than the screen' }],
     log,
   );
+  assert.match(json.findings[0].summary, /^On a screen 1280 px wide, "[long]+…" runs \d+ px past the right edge\.$/);
   assert.equal(json.summary.replayConfirmed, 1, log);
   assert.ok(tests, log);
   assert.equal(code, 1, log);
@@ -317,7 +319,7 @@ test('a page left empty by a failed request is a confirmed problem, and one that
   ];
   const [empty, explained] = await Promise.all([report('iris', opened(9), 1), report('iris', opened(8), 1)]);
   assert.equal(empty.json.findings[0]?.status, 'confirmed', empty.log);
-  assert.match(empty.json.findings[0].summary, /^The page \/projects\/9 stays empty after an error/);
+  assert.equal(empty.json.findings[0].title, 'The page /projects/9 stays empty after an error');
   assert.deepEqual(explained.json.findings, [], explained.log);
 });
 
@@ -343,14 +345,80 @@ test('a value the page failed to make is a confirmed problem, and one the person
     ),
   ]);
   assert.deepEqual(
-    failed.json.findings.map(({ status, summary }: { status: string; summary: string }) => ({ status, summary })),
-    [
-      {
-        status: 'confirmed',
-        summary: 'The page /benefit shows NaN, [object Object] or Invalid Date where a value belongs.',
-      },
-    ],
+    failed.json.findings.map(({ status, title }: { status: string; title: string }) => ({ status, title })),
+    [{ status: 'confirmed', title: 'The page /benefit shows a broken value' }],
     failed.log,
   );
   assert.deepEqual(typed.json.findings, [], typed.log);
+});
+
+test('a faulty page is one problem beside what a persona found there, and a test holds only what shows its problem', async () => {
+  const check = (locator: string) => call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator });
+  const { json, html, tests, code, log } = await report(
+    'kai',
+    (base) => [
+      call('navigate', { url: `${base}/plans` }),
+      call('pressKey', { locator: 'role=button[name="Tour"]', key: 'Enter' }),
+      call('pressKey', { locator: 'role=button[name="Close"]', key: 'Enter' }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'keepsFocus' }),
+      check('text="Nowhere"'),
+      call('flowComplete', {
+        title: 'Take the tour',
+        summary: 'Took and closed the tour.',
+        outcome: 'problem',
+        problem: 'Closing the tour loses the focus.',
+        failedChecks: [1],
+        pageFault: 'none',
+      }),
+      call('navigate', { url: `${base}/plans` }),
+      check('text="Elsewhere"'),
+      check('text="Basic"'),
+      call('flowComplete', { title: 'Read the plans', summary: 'Read the plans.', outcome: 'as_expected' }),
+    ],
+    8,
+  );
+  assert.deepEqual(
+    json.findings.map(({ title, summary, flowIndex }: Record<string, unknown>) => [flowIndex, title, summary]),
+    [
+      [
+        1,
+        'The page /plans is wider than the screen',
+        'On a screen 1280 px wide, "What each plan includes" runs 228 px past the right edge.',
+      ],
+      [0, undefined, 'Closing the tour loses the focus.'],
+    ],
+    log,
+  );
+  assert.equal(json.summary.confirmedFindings, 2, log);
+  assert.equal(code, 1, log);
+  assert.match(html, /<h1>2 confirmed problems<\/h1>/);
+  assert.match(tests!, /poll\(\(\) => page\.evaluate\(hasKeyboardFocus\)\)\.toBe\(true\);/);
+  assert.match(tests!, /getByText|text="Basic"/);
+  assert.doesNotMatch(tests!, /Nowhere|Elsewhere/, 'a check that failed by mistake would never pass');
+});
+
+test('a persona that reports the fault of a page itself reports the same problem, not a second one', async () => {
+  const { json, tests, log } = await report(
+    'mia',
+    (base) => [
+      call('navigate', { url: `${base}/plans` }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'fitsWidth' }),
+      call('flowComplete', {
+        title: 'Read the plans on a phone',
+        summary: 'Read the plans.',
+        outcome: 'problem',
+        problem: 'The table cannot be read without scrolling sideways.',
+        failedChecks: [1],
+        pageFault: 'Layout',
+      }),
+    ],
+    2,
+  );
+  assert.equal(json.findings.length, 1, log);
+  // The page has no mobile layout, so a phone lays it out for a wider screen than it has.
+  assert.match(
+    json.findings[0].summary,
+    /^On a screen 402 px wide, where the page is laid out 980 px wide, .* past the right edge\. The persona reported: The table cannot be read/,
+  );
+  assert.match(tests!, /the test fails until the problem is fixed\.\n[^\n]*pageFitsWidth/);
 });

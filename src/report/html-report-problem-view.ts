@@ -1,13 +1,13 @@
 import type { ExecutionReport, ReportSafety } from './contract.js';
 import { escapeHtml, plural, summarizeReason } from './html-report-format.js';
 import { dot } from './html-report-flow-view.js';
-import type { FlowView, ReportView } from './html-report-model.js';
+import type { ProblemView, ReportView } from './html-report-model.js';
 import { proofFacts } from './html-report-proof-view.js';
 
-function renderProblemRow(view: FlowView): string {
-  const { flow, run, state } = view;
+function renderProblemRow({ state, title, summary, flow: view }: ProblemView): string {
+  const { flow, run } = view;
   const facts = [escapeHtml(run.name), `${plural(flow.steps.length, 'step')} to repeat it`, ...proofFacts(view)];
-  return `<a class="problem-row" href="#${escapeHtml(flow.id)}">${dot(state)}<span class="text"><b>${escapeHtml(flow.title)}</b><span>${escapeHtml(summarizeReason(flow.finding!.summary))}</span><span class="muted small">${facts.join(' · ')}</span></span><span class="arrow" aria-hidden="true">›</span></a>`;
+  return `<a class="problem-row" href="#${escapeHtml(flow.id)}">${dot(state)}<span class="text"><b>${escapeHtml(title)}</b><span>${escapeHtml(summarizeReason(summary))}</span><span class="muted small">${facts.join(' · ')}</span></span><span class="arrow" aria-hidden="true">›</span></a>`;
 }
 
 /** The problems of the execution itself, not of the application: evidence that could not be read, flows that could not
@@ -63,9 +63,9 @@ function renderLeftOutNote(report: ExecutionReport): string {
 
 export function renderProblemsView(view: ReportView): string {
   const group = (state: 'bad' | 'check', heading: string, note: string): string => {
-    const flows = view.problems.filter((flow) => flow.state === state);
-    if (flows.length === 0) return '';
-    return `<h2>${heading} (${flows.length})</h2><p class="lead">${note}</p>${flows.map(renderProblemRow).join('')}`;
+    const problems = view.problems.filter((problem) => problem.state === state);
+    if (problems.length === 0) return '';
+    return `<h2>${heading} (${problems.length})</h2><p class="lead">${note}</p>${problems.map(renderProblemRow).join('')}`;
   };
   const groups = [
     group(

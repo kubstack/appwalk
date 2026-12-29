@@ -83,8 +83,16 @@ export interface ReportFinding {
   runName: string;
   flowIndex: number;
   status: 'confirmed' | 'suspected';
+  /** Set for a faulty page. The problem of a flow goes by the title of the flow. */
+  title?: string;
   summary: string;
   failure?: string;
+}
+
+/** What is wrong with a page whatever the application is for, told on a flow that came across it. */
+export interface ReportPageFault {
+  title: string;
+  summary: string;
 }
 
 export interface ReportStep {
@@ -142,11 +150,14 @@ export interface ReportFlow {
    * address) in it. That keeps the flow from being confirmed, because only the application's owner knows whether
    * anything depends on them; `safety.ignoreBlocked` says that nothing does. */
   repeatedWithout?: string[];
+  /** The problem the persona reported. */
   finding?: {
     status: 'confirmed' | 'suspected';
     summary: string;
     failure?: string;
   };
+  /** The confirmed faulty pages that are told on this flow. Other flows may have come across them too. */
+  pageFaults?: ReportPageFault[];
   /** Set when a test was generated from the flow. */
   test?: ReportFlowTest;
 }
@@ -434,7 +445,9 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
   const needsReview = runs.reduce(
     (total, run) =>
       total +
-      run.flows.filter((flow) => (flow.finding ? flow.finding.status === 'suspected' : !flow.replayConfirmed)).length,
+      run.flows.filter(({ finding, pageFaults, replayConfirmed }) =>
+        finding ? finding.status === 'suspected' : !pageFaults && !replayConfirmed,
+      ).length,
     0,
   );
   const errors = runs.filter((run) => Boolean(run.error)).length;

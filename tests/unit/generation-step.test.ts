@@ -61,6 +61,7 @@ function withBatch(
       confirmedFlows,
       replayConfirmedIds: [],
       findings: [],
+      pageFaults: [],
       responseVariantAudits: [],
       safety: emptySafety(),
       runtimeErrors: [],

@@ -3,6 +3,7 @@ import { pageContent } from '../agent/page-content.js';
 import { isApplicationError } from '../evidence/application-error.js';
 import { distinctRequests } from '../safety/guard.js';
 import type { ExecutionReport, ReportFinding, ReportFlow, ReportRun, ReportStep } from '../report/contract.js';
+import { flowState } from '../report/html-report-model.js';
 
 const SHOWN_ERRORS = 5;
 
@@ -39,10 +40,10 @@ export function describeResult(report: ExecutionReport, directory: string): stri
 
 function describeTests({ summary, runs }: ExecutionReport, directory: string): string[] {
   if (summary.generatedTests === 0) return [];
-  const ofProblems = runs.flatMap(({ flows }) => flows).filter((flow) => flow.test && flow.finding);
+  const tested = runs.flatMap(({ flows }) => flows).filter((flow) => flow.test);
   const titles = (flows: ReportFlow[]) => flows.map((flow) => `"${flow.test!.title}"`).join(', ');
-  const failing = titles(ofProblems.filter(({ test }) => test!.expected === 'fail'));
-  const passing = titles(ofProblems.filter(({ test }) => test!.expected !== 'fail'));
+  const failing = titles(tested.filter(({ test }) => test!.expected === 'fail'));
+  const passing = titles(tested.filter(({ test }) => test!.expected === 'unsure'));
   return [
     [
       `Tests to offer: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}. Appwalk wrote them but did not run them.`,
@@ -60,7 +61,7 @@ function describeProblem(report: ExecutionReport, finding: ReportFinding, number
   const run = report.runs.find(({ id }) => id === finding.runId)!;
   const flow = run.flows.filter(({ origin }) => origin === 'discovered')[finding.flowIndex];
   return [
-    `${number}. ${finding.summary}`,
+    `${number}. ${finding.title ? `${finding.title}. ` : ''}${finding.summary}`,
     `   Found by: ${run.personaTitle ?? run.name}`,
     `   To repeat it, start at ${report.url}`,
     ...(flow ? repeatableSteps(flow) : []),
@@ -118,8 +119,10 @@ function describeScenarios({ responseVariants }: ReportRun): string[] {
 }
 
 function flowOutcome(flow: ReportFlow): string {
-  if (flow.finding) return flow.finding.status === 'confirmed' ? 'a confirmed problem' : 'a problem to check';
-  if (flow.replayConfirmed) return 'works, and worked again when repeated';
+  const state = flowState(flow);
+  if (state === 'bad') return 'a confirmed problem';
+  if (state === 'check') return 'a problem to check';
+  if (state === 'ok') return 'works, and worked again when repeated';
   if (flow.repeatedWithout) {
     return `came to the same result when repeated, but Appwalk did not send ${flow.repeatedWithout.join(', ')}`;
   }

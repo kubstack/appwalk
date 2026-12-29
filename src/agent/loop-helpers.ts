@@ -6,6 +6,7 @@ import type { ExpectationResult, FlowOutcome, FlowResult, LoopStep } from './loo
 import type { Redactor } from '../security/redaction.js';
 import type { StepResult } from '../types.js';
 import { actionLabel } from './action-labels.js';
+import { checksOf, failedChecks } from './flow-checks.js';
 import { pageContent } from './page-content.js';
 
 export function actionBudgetCost(toolCall: { name: string; input: Record<string, unknown> }): number {
@@ -60,14 +61,73 @@ export function belongsToCheck(turn: ProviderTurn): boolean {
 export function readCompletion(
   input: Record<string, unknown>,
   redactor: Redactor,
-): Pick<FlowResult, 'finalText' | 'title' | 'outcome' | 'problem'> {
+  steps: readonly LoopStep[] = [],
+  expectations: readonly string[] = [],
+): Pick<FlowResult, 'finalText' | 'title' | 'outcome' | 'problem' | 'problemChecks' | 'problemPageFault'> {
   const finalText = redactor.text(input.summary as string);
   const title = typeof input.title === 'string' ? redactor.text(input.title) : undefined;
   const outcome = input.outcome as FlowOutcome;
   if (outcome !== 'problem') return { finalText, title, outcome, problem: undefined };
   // A problem named without its own description is still described by the summary.
   const problem = typeof input.problem === 'string' ? redactor.text(input.problem) : finalText;
-  return { finalText, title, outcome, problem };
+  const problemPageFault = input.pageFault as FlowResult['problemPageFault'];
+  return {
+    finalText,
+    title,
+    outcome,
+    problem,
+    problemChecks: namedChecks(input.failedChecks as number[] | undefined, steps, expectations),
+    problemPageFault,
+  };
+}
+
+/** The failed checks the agent named, with those of the user's own expectations: whether these count is not the
+ * agent's to decide. Undefined when it named none that failed, although it named some, or did not say. */
+function namedChecks(
+  named: readonly number[] | undefined,
+  steps: readonly LoopStep[],
+  expectations: readonly string[],
+): number[] | undefined {
+  const failed = failedChecks(steps);
+  const meant = named && failed.filter((number) => named.includes(number));
+  if (!meant || (named.length > 0 && meant.length === 0)) return undefined;
+  const checks = checksOf(steps);
+  const ofUser = (number: number): boolean =>
+    expectations[checks[number - 1]!.result!.expectation!.expectationIndex - 1] !== undefined;
+  return failed.filter((number) => meant.includes(number) || ofUser(number));
+}
+
+/**
+ * What is still to be said about a problem before it can be judged and tested, or nothing: which of the failed checks
+ * show it, and whether it is the fault of the page that Appwalk announced.
+ */
+export function openQuestionsAbout(
+  { outcome, problemChecks, problemPageFault }: ReturnType<typeof readCompletion>,
+  steps: readonly LoopStep[],
+  announced: readonly string[],
+): string | undefined {
+  if (outcome !== 'problem') return undefined;
+  const checks = checksOf(steps);
+  const failed = failedChecks(steps).map((number) => `${number}. ${describeCheck(checks[number - 1]!)}`);
+  const questions = [
+    ...(problemChecks === undefined && failed.length > 0
+      ? [
+          `Which of these failed checks show the problem? Name them in \`failedChecks\`, without any that failed only because you looked in the wrong place or expected a wrong value ([] if none shows it):\n${failed.join('\n')}`,
+        ]
+      : []),
+    ...(problemPageFault === undefined && announced.length > 0
+      ? [
+          `Is the problem what Appwalk said about the page? Answer in \`pageFault\` with the first word of that line, or with none:\n${announced.join('\n')}`,
+        ]
+      : []),
+  ];
+  if (questions.length === 0) return undefined;
+  return `Not completed yet: call flowComplete again as it was, with the answer added. Any other action completes this flow the way you described it.\n\n${questions.join('\n\n')}`;
+}
+
+function describeCheck({ result }: LoopStep): string {
+  const { assertion, value, detail } = result!.expectation!;
+  return `${assertion}${value === undefined ? '' : ` ${JSON.stringify(value)}`}: ${detail}`;
 }
 
 /** Whether a check backs the outcome: one that held, or for a problem also one that failed. */

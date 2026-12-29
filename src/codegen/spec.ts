@@ -29,6 +29,8 @@ import { UNIQUE_VARIABLE, useUniqueVariable } from './fresh-names.js';
 import { EXPECTATION_MATCHERS, isMeasured } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { DISPLAY_FAULTS_NAME, DISPLAY_FAULTS_SOURCE } from '../browser/display-faults.js';
+import { checksOfProblem } from '../agent/flow-checks.js';
+import { HAS_KEYBOARD_FOCUS_NAME, HAS_KEYBOARD_FOCUS_SOURCE } from '../browser/keyboard-focus.js';
 import { PAGE_FITS_WIDTH_NAME, PAGE_FITS_WIDTH_SOURCE } from '../browser/page-width.js';
 import { SCROLL_ONE_SCREEN_NAME, SCROLL_ONE_SCREEN_SOURCE } from '../browser/page-scroll.js';
 
@@ -76,6 +78,9 @@ export interface FlowEntries {
   origin?: 'discovered' | 'derived';
   /** The agent reported a problem in the flow, so a check that did not hold is what the application gets wrong. */
   reportsProblem?: boolean;
+  /** The failed checks that show that problem, by their number in the flow (`checksOf`). Undefined when the agent did
+   * not say which. */
+  problemChecks?: number[];
   /** Name of a Playwright `devices` entry the flow was discovered/replayed under (e.g. "iPhone 17").
    * A device profile is only settable at context creation, so a flow that needs one gets its own
    * explicit context in the generated test instead of the shared ambient `page` fixture — otherwise
@@ -360,34 +365,43 @@ const PROBLEM_UNCHECKED_COMMENT =
   '// Appwalk saw a problem in this flow, but no check failed: the test repeats what happened and does not catch the problem.';
 const PROBLEM_CHECK_COMMENT = '// Did not hold when Appwalk ran this flow: the test fails until the problem is fixed.';
 
+/** The checks that show the problem of a flow, or undefined for a flow that reports none. */
+type ProblemChecks = ReadonlySet<EvidenceEntry> | undefined;
+
+function problemChecksIn(entries: readonly EvidenceEntry[], flow: FlowEntries): ProblemChecks {
+  return flow.reportsProblem ? new Set(checksOfProblem(entries, flow.problemChecks)) : undefined;
+}
+
 /**
- * The lines that repeat the check of one step. In a flow that reports a problem, a check that did not hold is written
- * the way it should hold, so the test fails while the application has the problem. A later check of the same
+ * The lines that repeat the check of one step. A check that did not hold is only written when it shows the problem the
+ * flow reports, for the agent may as well have looked in the wrong place. It is written the way it should hold, so the test fails while the application has the problem. A later check of the same
  * expectation that did hold only records the wrong result, so it is left out: it would fail once the problem is fixed.
  */
-function checkStatements(entry: EvidenceEntry, earlier: EvidenceEntry[], reportsProblem: boolean): string[] {
+function checkStatements(
+  entry: EvidenceEntry,
+  earlier: readonly EvidenceEntry[],
+  problemChecks: ProblemChecks,
+): string[] {
   const observation = validateCodegenExpectation(entry.result?.expectation);
   if (!observation) return [];
   const statement = expectationToStatement(observation);
   if (!statement) return [];
-  if (!reportsProblem) return observation.status === 'met' ? [statement] : [];
-  if (observation.status === 'violated') return [PROBLEM_CHECK_COMMENT, statement];
-  const alreadyViolated = earlier.some(({ result }) => {
-    const check = result?.expectation;
-    return check?.status === 'violated' && check.expectationIndex === observation.expectationIndex;
-  });
-  return alreadyViolated ? [] : [statement];
+  if (observation.status === 'violated') return problemChecks?.has(entry) ? [PROBLEM_CHECK_COMMENT, statement] : [];
+  const showsWrongResult = earlier.some(
+    (other) =>
+      problemChecks?.has(other) && other.result?.expectation?.expectationIndex === observation.expectationIndex,
+  );
+  return showsWrongResult ? [] : [statement];
 }
 
 /** What a test should do as long as the application stays as it is: a test of a problem fails until that is fixed, unless
  * nothing in it checks the problem. */
 export type ExpectedTestResult = 'pass' | 'fail' | 'unsure';
 
-function expectedResultOf({ entries, reportsProblem }: FlowEntries): ExpectedTestResult {
-  if (!reportsProblem) return 'pass';
-  const showsProblem = entries.some(
-    (entry) => entry.toolCall && !entry.error && checkStatements(entry, [], true).includes(PROBLEM_CHECK_COMMENT),
-  );
+function expectedResultOf(flow: FlowEntries): ExpectedTestResult {
+  const problemChecks = problemChecksIn(flow.entries, flow);
+  if (!problemChecks) return 'pass';
+  const showsProblem = [...problemChecks].some((entry) => checkStatements(entry, [], problemChecks).length > 0);
   return showsProblem ? 'fail' : 'unsure';
 }
 
@@ -398,6 +412,7 @@ function expectationToStatement(observation: ExpectationObservation): string | n
   let subject: string;
   if (matcher.subject === 'page') subject = 'expect(page)';
   else if (matcher.subject === 'width') subject = `expect.poll(() => page.evaluate(${PAGE_FITS_WIDTH_NAME}))`;
+  else if (matcher.subject === 'focus') subject = `expect.poll(() => page.evaluate(${HAS_KEYBOARD_FOCUS_NAME}))`;
   else if (!observation.locator) return null;
   else if (matcher.subject === 'display')
     subject = `expect.poll(() => ${toLocatorExpression(observation.locator)}.evaluate(${DISPLAY_FAULTS_NAME}))`;
@@ -454,6 +469,7 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
     'count',
     'fitsWidth',
     'lacksFault',
+    'keepsFocus',
     'unknown',
   ]);
   if (typeof observation.assertion !== 'string' || !assertions.has(observation.assertion)) {
@@ -546,13 +562,13 @@ const LOOKING = new Set(['verifyExpectation', 'waitFor']);
 
 /** Whether the test already checks how the flow ended with a check of the flow itself, one after its last action. That
  * a page fits the screen, or how an element is shown, says nothing about it. */
-function checksItsEnd(toolCalls: EvidenceEntry[], reportsProblem: boolean): boolean {
+function checksItsEnd(toolCalls: EvidenceEntry[], problemChecks: ProblemChecks): boolean {
   const lastAction = toolCalls.findLastIndex(({ toolCall }) => !LOOKING.has(toolCall!.name));
   return toolCalls.some(
     (entry, index) =>
       index > lastAction &&
       !isMeasured(entry.result?.expectation?.assertion) &&
-      checkStatements(entry, toolCalls.slice(0, index), reportsProblem).length > 0,
+      checkStatements(entry, toolCalls.slice(0, index), problemChecks).length > 0,
   );
 }
 
@@ -711,6 +727,7 @@ function flowToTest(
         'registerPopupPage(page);',
       ]
     : [];
+  const problemChecks = problemChecksIn(entries, flow);
   // Preserve the original timeline: an expectation may describe an intermediate state (e.g. an
   // item is present in the cart) and must run before later actions navigate away from that state.
   const bodyLines = toolCalls
@@ -722,7 +739,7 @@ function flowToTest(
         needsTabRegistry,
         flow.devicePreset,
       ),
-      ...checkStatements(entry, toolCalls.slice(0, index), flow.reportsProblem ?? false),
+      ...checkStatements(entry, toolCalls.slice(0, index), problemChecks),
     ])
     .filter((line): line is string => line !== null)
     .map((line) => resolveCredentialReferences(line, accountName));
@@ -735,15 +752,14 @@ function flowToTest(
     ? `// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.\n// Replace every ${REDACTED_VALUE} below (${ENCODED_REDACTED_VALUE} inside an address) with the real value, then change test.fixme to test.\ntest.fixme`
     : 'test';
   const testHeader = `${problemNote}${testCall}`;
-  const reportsProblem = flow.reportsProblem ?? false;
   // The check that shows a problem is what its test is about. How the flow ended was seen with the problem there, so it
   // may be part of it, and a test that also asked for that could fail for another reason or after the problem is fixed.
   const assertion =
     expected === 'fail'
       ? null
-      : ((reportsProblem ? null : refusalAssertion(entries)) ??
+      : ((problemChecks ? null : refusalAssertion(entries)) ??
         confirmationAssertion(entries) ??
-        (checksItsEnd(toolCalls, reportsProblem) ? null : lastPageAssertion(entries)));
+        (checksItsEnd(toolCalls, problemChecks) ? null : lastPageAssertion(entries)));
   // A recorded final expectation can already express the flow completion signal. Avoid emitting
   // the same assertion again as a generic confirmation fallback.
   const finalAssertion = assertion && bodyLines.includes(assertion) ? null : assertion;
@@ -1004,6 +1020,11 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   if (checksWith('fitsWidth')) {
     parts.push(
       `// Whether the page fits the width of the screen: it neither scrolls sideways nor cuts off a text there.\n${PAGE_FITS_WIDTH_SOURCE}`,
+    );
+  }
+  if (checksWith('keepsFocus')) {
+    parts.push(
+      `// Whether an element has the keyboard focus, so that a person without a mouse can go on from there.\n${HAS_KEYBOARD_FOCUS_SOURCE}`,
     );
   }
   if (checksWith('lacksFault')) {

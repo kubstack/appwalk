@@ -3,7 +3,18 @@ import type { StepResult } from '../types.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 import { formatBrowserMessage, readBrowserMessage } from './browser-message.js';
 import { looksGeneratedId } from './generated-id.js';
-import { detectPageFaults, formatPageFaults, type PageFault } from './page-faults.js';
+import { formatPageFaults, observePageFaults, type SeenPageFault } from './page-faults.js';
+
+/** The mark of a listed element whose content does not fit it. */
+export const CONTENT_OVERFLOWS = 'content-overflows';
+
+const ELEMENTS_LEFT_OUT =
+  'more interactive elements are on the page, farther from what the screen shows: scroll there to have them listed';
+
+/** Whether the page has more interactive elements than its snapshot lists. */
+export function leavesOutElements(snapshot: string): boolean {
+  return snapshot.includes(ELEMENTS_LEFT_OUT);
+}
 
 interface InteractiveElementObservation {
   tag: string;
@@ -44,7 +55,7 @@ interface PageObservation {
   interactiveOmitted: number;
   framesOmitted: number;
   /** Objective signals for the agent and for replay, whether or not screenshots are enabled. */
-  faults: PageFault[];
+  faults: SeenPageFault[];
   browserMessage?: string;
 }
 
@@ -98,9 +109,9 @@ async function capturePageObservation(page: Page): Promise<PageObservation> {
 async function capturePageObservationOnce(page: Page): Promise<PageObservation> {
   const [accessibilityTree, faults, browserMessage, domHandle] = await Promise.all([
     page.locator('body').ariaSnapshot(),
-    detectPageFaults(page),
+    observePageFaults(page),
     readBrowserMessage(page),
-    page.evaluateHandle(() => {
+    page.evaluateHandle((contentOverflows) => {
       const selector = [
         'a',
         'button',
@@ -146,18 +157,19 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         const label = htmlElement.getAttribute('aria-label')?.trim();
         const associatedLabel =
           'labels' in htmlElement && (htmlElement as HTMLInputElement).labels?.[0]
-            ? shownText((htmlElement as HTMLInputElement).labels![0]!).trim()
+            ? shownText((htmlElement as HTMLInputElement).labels![0]!, htmlElement).trim()
             : undefined;
         const placeholder = htmlElement.getAttribute('placeholder')?.trim();
-        // A button made of an `<input>` is named by its `value` (an image button by its `alt`), not by text content.
+        // A button made of an `<input>` is named by its `value`, whatever its label says (an image button by its label
+        // or its `alt`), not by text content.
         const inputType = tag === 'input' ? (htmlElement.getAttribute('type') || 'text').toLowerCase() : undefined;
-        const buttonInputName =
-          inputType === 'button' || inputType === 'submit' || inputType === 'reset'
-            ? htmlElement.getAttribute('value')?.trim() ||
-              (inputType === 'submit' ? 'Submit' : inputType === 'reset' ? 'Reset' : undefined)
-            : inputType === 'image'
-              ? htmlElement.getAttribute('alt')?.trim() || 'Submit'
-              : undefined;
+        const isTextButton = inputType === 'button' || inputType === 'submit' || inputType === 'reset';
+        const buttonInputName = isTextButton
+          ? htmlElement.getAttribute('value')?.trim() ||
+            (inputType === 'submit' ? 'Submit' : inputType === 'reset' ? 'Reset' : undefined)
+          : inputType === 'image'
+            ? htmlElement.getAttribute('alt')?.trim() || 'Submit'
+            : undefined;
         const text =
           tag === 'select'
             ? Array.from((htmlElement as HTMLSelectElement).options)
@@ -166,7 +178,9 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
                 .join(' ')
             : shownText(htmlElement).replace(/\s+/g, ' ').trim();
         const ownText = clipText(text);
-        const name = clipText(label || associatedLabel || placeholder || buttonInputName || text);
+        const name = clipText(
+          label || (isTextButton ? buttonInputName : associatedLabel || placeholder || buttonInputName || text),
+        );
         const testId = htmlElement.getAttribute('data-testid')?.trim();
         const id = htmlElement.id.trim();
         const nameAttribute = htmlElement.getAttribute('name')?.trim();
@@ -223,7 +237,7 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         const overflowsVertically =
           !isLineClamped && htmlElement.scrollHeight > htmlElement.clientHeight + CLIP_TOLERANCE_PX;
         if (overflowsHorizontally || overflowsVertically) {
-          state.push('content-overflows');
+          state.push(contentOverflows);
         }
 
         const multiple = tag === 'select' && (htmlElement as HTMLSelectElement).multiple;
@@ -267,18 +281,33 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
                 : undefined,
         };
       });
+      const listed = nearestToScreen(interactiveNodes, 80);
       return {
         observation: {
-          interactiveElements: interactiveElements.slice(0, 80),
-          interactiveOmitted: Math.max(0, interactiveElements.length - 80),
+          interactiveElements: listed.map((index) => interactiveElements[index]!),
+          interactiveOmitted: interactiveNodes.length - listed.length,
           frames,
           framesOmitted: Math.max(0, allFrames.length - 20),
         },
-        nodes: interactiveNodes.slice(0, 80),
+        nodes: listed.map((index) => interactiveNodes[index]!),
       };
 
       // Helpers are declared below the return, like the ones after it: the TypeScript loader marks each named
       // function with a call to a helper the page does not have, and a call placed after the return never runs.
+      /** The positions of the elements to list, in the order of the page: what the screen shows, then what is closest to
+       * it, so on a long page the list moves along as the page is scrolled. */
+      function nearestToScreen(nodes: readonly HTMLElement[], limit: number): number[] {
+        const distances = nodes.map((node) => {
+          const { top, bottom, left, right } = node.getBoundingClientRect();
+          return Math.max(-bottom, top - innerHeight, 0) + Math.max(-right, left - innerWidth, 0);
+        });
+        return distances
+          .map((_, index) => index)
+          .sort((one, other) => distances[one]! - distances[other]! || one - other)
+          .slice(0, limit)
+          .sort((one, other) => one - other);
+      }
+
       function matchesOnlyOneElement(cssSelector: string): boolean {
         try {
           return document.querySelectorAll(cssSelector).length === 1;
@@ -287,39 +316,64 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         }
       }
 
+      /** The role Playwright finds the element by. The agent names a control by the role it reads here, so an element
+       * without one (a `summary`) has none here either. */
       function implicitRole(element: HTMLElement): string | undefined {
         switch (element.tagName.toLowerCase()) {
           case 'a':
             return element.hasAttribute('href') ? 'link' : undefined;
           case 'button':
             return 'button';
-          case 'input': {
-            const type = (element.getAttribute('type') || 'text').toLowerCase();
-            return type === 'checkbox'
-              ? 'checkbox'
-              : type === 'radio'
-                ? 'radio'
-                : type === 'submit' || type === 'button' || type === 'reset' || type === 'image'
-                  ? 'button'
-                  : 'textbox';
-          }
+          case 'input':
+            return inputRole(element as HTMLInputElement);
           case 'select':
-            return 'combobox';
+            return (element as HTMLSelectElement).multiple || (element as HTMLSelectElement).size > 1
+              ? 'listbox'
+              : 'combobox';
           case 'textarea':
             return 'textbox';
-          case 'summary':
-            return 'button';
           default:
             return undefined;
         }
       }
 
-      /** An element's text as Playwright matches it: without the source of a stylesheet or script inside it. */
-      function shownText(node: Node): string {
+      function inputRole({ type, list }: HTMLInputElement): string | undefined {
+        switch (type) {
+          case 'checkbox':
+          case 'radio':
+            return type;
+          case 'submit':
+          case 'button':
+          case 'reset':
+          case 'image':
+          case 'file':
+            return 'button';
+          case 'number':
+            return 'spinbutton';
+          case 'range':
+            return 'slider';
+          case 'search':
+            return list ? 'combobox' : 'searchbox';
+          case 'text':
+          case 'email':
+          case 'tel':
+          case 'url':
+            return list ? 'combobox' : 'textbox';
+          default:
+            return 'textbox';
+        }
+      }
+
+      /** An element's text as Playwright matches it: without the source of a stylesheet or script inside it. The text
+       * of a label leaves out the control it is around, such as the options of a select. */
+      function shownText(node: Node, without?: Node): string {
+        if (node === without) return '';
         if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? '';
         if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return '';
         if (['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(node.nodeName)) return '';
-        return Array.from(node.childNodes).map(shownText).join('');
+        return Array.from(node.childNodes)
+          .map((child) => shownText(child, without))
+          .join('');
       }
 
       function clipText(value: string | undefined): string | undefined {
@@ -340,7 +394,7 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         );
         return candidate ? `${tag}[class~=${JSON.stringify(candidate)}]` : undefined;
       }
-    }),
+    }, CONTENT_OVERFLOWS),
   ]);
   try {
     const domObservation = await domHandle.evaluate((dom) => dom.observation);
@@ -418,7 +472,7 @@ function formatPageObservation(observation: PageObservation): string {
         .join('\n')
     : '(none detected)';
   const interactiveNote = observation.interactiveOmitted
-    ? `\n... ${observation.interactiveOmitted} more interactive elements are on the page and not listed`
+    ? `\n... ${observation.interactiveOmitted} ${ELEMENTS_LEFT_OUT}`
     : '';
   const frames = observation.frames.length
     ? observation.frames

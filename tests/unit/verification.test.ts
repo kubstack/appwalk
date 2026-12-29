@@ -425,7 +425,7 @@ test('consistency and visual do not fall back to completion', () => {
 
 test('visual accepts a new layout signal observed after the flow started', () => {
   const layoutSignal =
-    'Layout: the page is wider than its own viewport (unexpected horizontal scroll).\nAccessibility tree:';
+    'Layout: the page is wider than its own viewport (its content runs past the right edge).\nAccessibility tree:';
   assert.equal(
     verifyFlow(
       'visual',
@@ -438,9 +438,20 @@ test('visual accepts a new layout signal observed after the flow started', () =>
   );
 });
 
+test('visual takes an element that is only listed later for no new signal', () => {
+  const line = '- button "Pay" | locator: [id="pay"] | content-overflows';
+  const list = (body: string) => `Accessibility tree:\n- main\n\nInteractive elements:\n${body}`;
+  const cut =
+    '... 9 more interactive elements are on the page, farther from what the screen shows: scroll there to have them listed';
+  const sees = (start: string): boolean =>
+    verifyFlow('visual', context({ flowStartSnapshot: list(start), finalSnapshot: list(line), snapshots: [] }));
+  assert.equal(sees('- link "Home"'), true);
+  assert.equal(sees(`- link "Home"\n${cut}`), false);
+});
+
 test('visual ignores a layout signal that already existed before the flow', () => {
   const layoutSignal =
-    'Layout: the page is wider than its own viewport (unexpected horizontal scroll).\nAccessibility tree:';
+    'Layout: the page is wider than its own viewport (its content runs past the right edge).\nAccessibility tree:';
   assert.equal(
     verifyFlow(
       'visual',

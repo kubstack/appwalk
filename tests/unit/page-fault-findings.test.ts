@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { ExplorationRun } from '../../src/cli/orchestrate.js';
+import { pageFaultFindings } from '../../src/cli/page-fault-findings.js';
+import { problemChecksInScenario } from '../../src/cli/response-variant-support.js';
+import type { ConfirmedPageFault } from '../../src/cli/run-types.js';
+
+const wide = (flowIndex: number, url: string, reported?: string): ConfirmedPageFault => ({
+  flowIndex,
+  sighting: { fault: 'wide', url, detail: `Seen at ${url}.` },
+  reported,
+});
+const run = (pageFaults: ConfirmedPageFault[], flowsWithFinding: number[] = []): ExplorationRun =>
+  ({
+    pageFaults,
+    findings: flowsWithFinding.map((flowIndex) => ({ flowIndex, status: 'suspected', summary: 'Odd' })),
+  }) as unknown as ExplorationRun;
+
+test('a faulty page is one finding for all runs, told on a flow without a problem of its own', () => {
+  const kai = run([wide(0, 'https://a.test/tasks/7')], [0]);
+  const noah = run([wide(0, 'https://a.test/tasks/8'), wide(1, 'https://a.test/tasks/8'), wide(1, 'https://a.test/')]);
+  const results = pageFaultFindings([kai, noah]);
+  assert.deepEqual(results.get(kai)!.findings, []);
+  assert.equal(results.get(kai)!.byFlow.size, 0);
+  assert.deepEqual(
+    results.get(noah)!.findings.map(({ flowIndex, title }) => [flowIndex, title]),
+    [
+      [0, 'The page /tasks/8 is wider than the screen'],
+      [1, 'The page / is wider than the screen'],
+    ],
+  );
+  const alone = pageFaultFindings([kai]).get(kai)!;
+  assert.equal(alone.findings.length, 1, 'it is told even when every flow has a problem of its own');
+});
+
+test('a faulty page is told on every flow whose persona reported it, and is still one finding', () => {
+  const noah = run([wide(0, 'https://a.test/')]);
+  const mia = run([wide(2, 'https://a.test/', 'It scrolls.')]);
+  const hana = run([wide(1, 'https://a.test/', 'It is cut.')]);
+  const results = pageFaultFindings([noah, mia, hana]);
+  assert.deepEqual(
+    [noah, mia, hana].map((each) => results.get(each)!.findings.map(({ summary }) => summary)),
+    [[], ['Seen at https://a.test/. The persona reported: It scrolls.'], []],
+  );
+  assert.match(results.get(hana)!.byFlow.get(1)![0]!.summary, /It is cut\.$/);
+  assert.equal(results.get(noah)!.byFlow.size, 0, 'a flow that only came across it keeps its own result');
+});
+
+test('a scenario counts its own check among those of its flow', () => {
+  const actions = ['click', 'verifyExpectation', 'click', 'verifyExpectation'].map((name) => ({
+    id: name,
+    name,
+    input: {},
+  }));
+  assert.deepEqual(problemChecksInScenario([1, 2], actions, -1), [2, 3]);
+  assert.deepEqual(problemChecksInScenario([1, 2], actions, 2), [1, 3]);
+  assert.deepEqual(problemChecksInScenario([1, 2], actions, 3), [1, 2]);
+  assert.deepEqual(problemChecksInScenario([1, 2], actions), [1, 2]);
+  assert.equal(problemChecksInScenario(undefined, actions), undefined);
+});

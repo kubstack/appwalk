@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { DiscoveryManifest, DiscoveryManifestFlow, DiscoveryManifestRun } from './manifest.js';
 import { resolveAuthMethod } from '../auth-method.js';
 import { runOutcome } from './run-summaries.js';
-import type { ExplorationBatch } from './orchestrate.js';
+import type { ExplorationBatch, ExplorationRun } from './orchestrate.js';
 import type { FlowFinding } from './run-types.js';
 
 /** A flow's finding as the manifest records it: on the flow it belongs to, so without the run's flow index. */
@@ -11,6 +11,14 @@ function manifestFinding(finding: FlowFinding | undefined): DiscoveryManifestFlo
   if (!finding) return undefined;
   const { status, summary, failure } = finding;
   return { status, summary, ...(failure === undefined ? {} : { failure }) };
+}
+
+/** What the persona reported in a flow: a problem of the flow, or the fault of a page, which is a finding of the run. */
+function problemOfFlow({ findings, pageFaults }: ExplorationRun, flowIndex: number): FlowFinding | undefined {
+  const ownFinding = findings.find((finding) => finding.flowIndex === flowIndex);
+  if (ownFinding) return ownFinding;
+  const summary = pageFaults.find((fault) => fault.flowIndex === flowIndex && fault.reported !== undefined)?.reported;
+  return summary === undefined ? undefined : { flowIndex, status: 'confirmed', summary };
 }
 
 function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
@@ -39,7 +47,8 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
         ownNames: confirmed?.ownNames,
         responseFixtures: confirmed?.responseFixtures,
         origin: 'discovered',
-        finding: manifestFinding(run.findings.find((finding) => finding.flowIndex === runFlowIndex)),
+        finding: manifestFinding(problemOfFlow(run, runFlowIndex)),
+        problemChecks: flow.problemChecks,
       });
     }
     for (const derived of run.confirmedFlows.filter((flow) => flow.origin === 'derived')) {
@@ -64,6 +73,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
         sourceFlowId: source.id,
         scenarioId: derived.scenarioId,
         responseVariant: derived.responseVariant,
+        problemChecks: derived.problemChecks,
       });
     }
     const outcome = runOutcome(run);

@@ -43,6 +43,8 @@ export interface DiscoveryManifestFlow {
     summary: string;
     failure?: string;
   };
+  /** The failed checks that show the problem, by their number in the flow (`checksOf`). */
+  problemChecks?: number[];
 }
 
 export interface DiscoveryManifest {
@@ -149,6 +151,7 @@ export function flowsFromManifest(
       origin: flow.origin,
       fixtureBaseId: fixtureBaseId(flow.runId, flow.runFlowIndex),
       reportsProblem: (source ?? flow).finding !== undefined,
+      problemChecks: flow.problemChecks,
       baseResponseFixtures: source?.responseFixtures,
       responseVariant: flow.responseVariant,
       devicePreset: run.devicePreset,

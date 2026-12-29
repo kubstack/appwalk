@@ -30,7 +30,7 @@ The point is to confirm every interactive element you rely on to complete the fl
 
 Move between controls with Tab the way a keyboard user does instead of jumping to each one. The \`pressKey\` result says where the keyboard focus is after the key: press the next one on that element (naming another element moves the focus there first, which hides what the keyboard alone would do). Look for these as well:
 - A trap: press Tab, then Shift+Tab, then Escape followed by Tab, in every kind of field you use, above all in rich text editors, dialogs, menus and date pickers. If none of them leaves the field, a keyboard user is stuck there. A text editor that uses Tab to indent is only a problem when nothing else gets out.
-- Lost focus: after you activate a control, close a dialog or remove an item, the focus should stay near the place where you were. When it is on no element, the user starts again from the top of the page.
+- Lost focus: after you activate a control, close a dialog or remove an item, the focus should stay near the place where you were. When it is on no element, the user starts again from the top of the page. Record it with the \`keepsFocus\` check right after that key.
 - Order: Tab should follow the order in which the page is read, and the main task should not lie behind dozens of stops without a way to skip them.
 - Visibility: with screenshots, you should be able to see which element has the focus.
 

@@ -239,7 +239,7 @@ test('page observation supplements accessibility tree with stable DOM hints', as
     assert.match(snapshot, /div.*\[class~="account-menu"\]/);
     assert.match(snapshot, /button "Submit".*disabled/);
     assert.match(snapshot, /textbox "Email".*\[id="email"\].*required/);
-    assert.match(snapshot, /combobox "Czechia Slovakia".*multiple.*options: Czechia=cz \(selected\), Slovakia=sk/);
+    assert.match(snapshot, /listbox "Czechia Slovakia".*multiple.*options: Czechia=cz \(selected\), Slovakia=sk/);
     assert.match(snapshot, /Frames:/);
     assert.match(snapshot, /Payment provider/);
   } finally {
@@ -298,6 +298,10 @@ test("page observation flags real page-level horizontal overflow, and only when 
     await overflowPage.setContent(`<div style="width: 900px; height: 20px;">Too wide for the viewport</div>`);
     const overflowSnapshot = await captureSnapshot(overflowPage);
     assert.match(overflowSnapshot, /^Layout: the page is wider than its own viewport/);
+    assert.match(
+      overflowSnapshot.split('\n')[0]!,
+      /On a screen 400 px wide, "Too wide for the viewport" runs 508 px past the right edge\.$/,
+    );
 
     const fittedPage = await browser.newPage({ viewport: { width: 400, height: 300 } });
     await fittedPage.setContent(`<div style="width: 200px; height: 20px;">Fits within the viewport</div>`);
@@ -1270,9 +1274,28 @@ test('a flow completed without a check of its outcome is sent back once, and ver
 
     const missing = turn('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: '#undo' });
     const problem = { outcome: 'problem', summary: 'Removed the item.', problem: 'It cannot be undone.' };
-    const shown = await run([remove, missing, turn('flowComplete', problem)], 9);
+    const named = turn('flowComplete', { ...problem, failedChecks: [1] });
+    const shown = await run([remove, missing, named], 9);
     assert.equal(shown.asked, 0, 'the check that failed shows the problem');
+    assert.match(shown.answers[1]!, /Expectation 1: violated — .* This is check 1 of this flow\./);
     assert.equal(shown.flows[0]?.verified, true);
+    assert.deepEqual(shown.flows[0]?.problemChecks, [1]);
+
+    const unnamed = turn('flowComplete', problem);
+    const asked = await run(
+      [remove, missing, check, unnamed, turn('flowComplete', { ...problem, failedChecks: [] })],
+      9,
+    );
+    assert.equal(asked.asked, 1, 'which of the failed checks it means is only known to the agent');
+    assert.match(asked.answers.at(-1)!, /failedChecks[^]*\n1\. visible: Locator #undo is not visible\.$/);
+    assert.deepEqual(asked.flows[0]?.problemChecks, []);
+
+    const silent = await run([remove, missing, unnamed, unnamed], 9);
+    assert.equal(silent.asked, 1);
+    assert.equal(silent.flows[0]?.problemChecks, undefined);
+
+    const ofUser = await run([remove, missing, turn('flowComplete', { ...problem, failedChecks: [] })], 9, ['Undo']);
+    assert.deepEqual(ofUser.flows[0]?.problemChecks, [1], 'an expectation of the user counts, whatever the agent says');
 
     const noBudget = await run([remove, complete], 1);
     assert.equal(noBudget.asked, 1);
