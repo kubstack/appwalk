@@ -9,6 +9,7 @@ import type { ReportFlow, ReportRuntimeError, ReportSafety, ReportStopReason } f
 import { isInfrastructureUrl } from '../url.js';
 import type { ExpectationObservation } from '../types.js';
 import { distinctRequests } from '../safety/guard.js';
+import type { ChangedData } from '../verify/changed-data.js';
 import type { ReplayResult } from '../verify/replay.js';
 import type { FlowFinding, SafetyEvent } from './run-types.js';
 import type { ExplorationRun } from './orchestrate.js';
@@ -207,6 +208,7 @@ export function limitedBySafety({ blockedRequests, sameResult }: ReplayResult): 
 export function replayFailureOf(
   replay: ReplayResult,
   runtimeErrors: RuntimeErrorEntry[],
+  changedData?: ChangedData,
 ): NonNullable<ReportFlow['replayFailure']> {
   return {
     reason: replay.failedAt
@@ -222,6 +224,7 @@ export function replayFailureOf(
     error: replay.failedAt?.error,
     lastUrl: replay.finalUrl,
     lastSnapshot: replay.finalSnapshot,
+    ...(changedData ? { changedData } : {}),
   };
 }
 

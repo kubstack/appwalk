@@ -8,6 +8,7 @@ function result(overrides: Partial<ReplayResult> = {}): ReplayResult {
   return {
     reproduced: false,
     verificationPassed: false,
+    start: { url: 'https://example.test/', snapshot: '- main' },
     finalUrl: 'https://example.test/products',
     steps: [],
     expectationsReproduced: true,

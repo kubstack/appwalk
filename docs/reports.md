@@ -121,7 +121,7 @@ The report uses five simple flow results. Discovery and replay remain supporting
 | To check               | The agent described a problem that Appwalk could not settle. The note on the flow says why. Check it by hand: it may not be a bug, even when replay reached the same result and the flow has a test.                                                                                                                                                                        |
 | Confirmed problem      | The agent reported a problem and replay reproduced the evidence for it, a check of one of your [expectations](getting-started.md#6-use-a-focused-exploration) or a measured check (`fitsWidth`, `lacksFault`, `keepsFocus`) failed in both because of it. Also a flow on which a [faulty page](#faulty-pages) is told.                                                      |
 | Repeated, not all sent | Replay came to the same result, but the safety policy stopped requests to the application in it. The flow page and `runs[].flows[].repeatedWithout` name them. Appwalk cannot tell whether something should have been saved, so the flow is not confirmed and gets no test. If nothing depends on an address, name it in [`safety.ignoreBlocked`](configuration.md#safety). |
-| Not confirmed          | Replay did not confirm the flow, or the evidence was insufficient. The flow page includes the failed step, error, last URL, and last captured page state when an action failed. It is not proof of a bug.                                                                                                                                                                   |
+| Not confirmed          | Replay did not confirm the flow, or the evidence was insufficient. The flow page includes the failed step, error, last URL, and last captured page state when an action failed. If it says that [the data had probably already changed](#data-that-had-already-changed), the flow used up something the replay needed. It is not proof of a bug.                            |
 
 Supporting facts shown on a flow are:
 
@@ -130,6 +130,12 @@ Supporting facts shown on a flow are:
 - **Test written**: a Playwright test was generated from the flow. The report says what it should do now, in `report.json` as `runs[].flows[].test.expected`: `pass`, `fail` until the problem is fixed, or `unsure` when no check of the test shows the problem.
 - **Test not run yet**: Appwalk only writes tests, so nobody has seen this one pass or fail.
 - **Derived**: the flow came from a response variant of a confirmed base flow.
+
+## Data that had already changed
+
+Replay starts in a clean browser, not in a clean application: what the exploration saved is still there. A flow that takes a gift each account gets once cannot be repeated, although it worked. When such a replay fails, its flow page shows what the page said while exploring and what it said when the flow was repeated, in `report.json` as `runs[].flows[].replayFailure.changedData`.
+
+Appwalk concludes this from the order of things: the replay came across a text that exploring saw only later, after a request that saves something. A clock or a random number does not match that, but a value that moves on slowly by itself can. So it is a likely reason, not a certain one, and the flow stays unconfirmed. When the pages show nothing of the kind, the report says nothing about it.
 
 ## Report interpretation
 

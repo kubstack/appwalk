@@ -12,10 +12,17 @@ import { logError, type Logger } from '../logging/logger.js';
 import type { LlmProvider } from '../providers/provider.js';
 import type { ReportFlow, ReportResponseVariantAudit } from '../report/contract.js';
 import { extractResponseFixtures } from '../response/variants.js';
+import { findChangedData, type ChangedData } from '../verify/changed-data.js';
 import { renameForReplay, type RenamedReplay } from '../verify/own-names.js';
-import { expectedObservations, extractActions, type ReplayableStep, type ReplayResult } from '../verify/replay.js';
+import {
+  expectedObservations,
+  extractActions,
+  isRepeated,
+  type ReplayableStep,
+  type ReplayResult,
+} from '../verify/replay.js';
 import { pageFaultSightings, samePage, type PageFaultSighting } from '../verify/page-fault-sightings.js';
-import type { ExpectationObservation } from '../types.js';
+import type { ExpectationObservation, StepResult } from '../types.js';
 import type { RunRecord } from './application-exploration.js';
 import { closeBrowserWithTimeout, closeTrackedContexts, type FlowBaselineState } from './browser-lifecycle.js';
 import { endsSession, executeReplay, SessionStartError } from './replay-execution.js';
@@ -87,6 +94,8 @@ export class FlowVerification {
   };
   /** Why replay did not confirm the problem the agent reported, by flow. */
   private readonly unconfirmedReasons: Record<number, string> = {};
+  /** The pages the replays so far went through, without secrets. */
+  private readonly replayedPages: Array<Pick<StepResult, 'url' | 'snapshot'>> = [];
   private readonly contexts = new Set<BrowserContext>();
   private browser: Browser | undefined;
 
@@ -182,6 +191,7 @@ export class FlowVerification {
       return;
     }
     const { result, recorder } = replayed;
+    const changedData = this.changedData(replay, result);
     // An unverified challenge flow is replayed for the problem it may show: the application did not meet its condition.
     const findingCandidate = this.session.persona?.intent === 'challenge' && !flow.verified;
     const problemConfirmed = findingCandidate && this.confirmsFinding(replay, result, recorder);
@@ -208,8 +218,9 @@ export class FlowVerification {
       if (result.sameResult && flow.verified) {
         this.results.repeatedWithout[index] = distinctRequests(result.blockedRequests);
         this.unconfirmedReasons[index] = limitedBySafety(result);
-      } else this.results.replayFailures[index] = replayFailureOf(result, recorder.runtimeErrors);
-      logger.warn(`Flow ${index + 1} not confirmed: ${unconfirmedFlowReason(result)}`);
+      } else this.results.replayFailures[index] = replayFailureOf(result, recorder.runtimeErrors, changedData);
+      const why = changedData ? '; the data of the application had probably changed since it was explored' : '';
+      logger.warn(`Flow ${index + 1} not confirmed: ${unconfirmedFlowReason(result)}${why}`);
       return;
     }
     if (!flow.verified) {
@@ -239,6 +250,31 @@ export class FlowVerification {
       ...recorder.runtimeErrors.map((error) => ({ error, phase: 'replay' as const, flowIndex: index + 1 })),
     );
     return { result, recorder };
+  }
+
+  /** What the replay found already changed. Its pages are then kept, for the replays after it to be compared with. */
+  private changedData({ flow, index, entries, renamed }: FlowReplay, result: ReplayResult): ChangedData | undefined {
+    const { redactor } = this.session;
+    const pagesOf = (explored: readonly EvidenceEntry[]) =>
+      explored.flatMap(({ result: page, network }) => (page ? [{ ...page, network }] : []));
+    const withoutSecrets = ({ url, snapshot }: Pick<StepResult, 'url' | 'snapshot'>) =>
+      redactor.redact({ url, snapshot }) as Pick<StepResult, 'url' | 'snapshot'>;
+    const replayed = [result.start, ...result.steps].map(withoutSecrets);
+    const changed = result.sameResult
+      ? undefined
+      : findChangedData({
+          before: pagesOf(this.record.entries.filter(({ flowIndex }) => flowIndex < index)),
+          explored: [
+            withoutSecrets({ url: flow.startUrl, snapshot: flow.startSnapshot }),
+            ...pagesOf(entries.filter(isRepeated)),
+          ],
+          after: pagesOf(this.record.entries.filter(({ flowIndex }) => flowIndex > index)),
+          earlierReplays: this.replayedPages,
+          replayed,
+          ownNames: renamed.ownNames,
+        });
+    this.replayedPages.push(...replayed);
+    return changed;
   }
 
   /** What every replay of a flow is given, whether of the flow itself or of a scenario derived from it. */
