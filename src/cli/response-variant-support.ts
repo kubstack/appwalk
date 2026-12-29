@@ -76,6 +76,19 @@ export async function proposeResponseVariants(
   return result;
 }
 
+/**
+ * The numbers of the checks that show the problem of a flow, in a scenario derived from it. The scenario has one check
+ * more, its own, after the step with the given position (-1 before the first), so those after it move by one.
+ */
+export function problemChecksInScenario(
+  problemChecks: readonly number[] | undefined,
+  actions: readonly ToolCall[],
+  ownCheckAfter = actions.length,
+): number[] | undefined {
+  const before = actions.slice(0, ownCheckAfter + 1).filter(({ name }) => name === 'verifyExpectation').length;
+  return problemChecks?.map((number) => (number > before ? number + 1 : number));
+}
+
 export function derivedEvidenceEntries(
   actions: ToolCall[],
   steps: StepResult[],

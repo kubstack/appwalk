@@ -3,7 +3,13 @@ import { renderCoverageView } from './html-report-coverage-view.js';
 import { REPORT_CSS } from './html-report-css.js';
 import { renderFlowPage } from './html-report-flow-view.js';
 import { escapeHtml, formatDate, formatDuration, plural } from './html-report-format.js';
-import { buildReportView, FLOW_STATE_LABEL, FLOW_STATES, type ReportView } from './html-report-model.js';
+import {
+  buildReportView,
+  FLOW_STATE_LABEL,
+  FLOW_STATES,
+  type ProblemView,
+  type ReportView,
+} from './html-report-model.js';
 import { renderFlowsView, renderPersonasView, renderRunPage } from './html-report-persona-view.js';
 import { renderProblemsView } from './html-report-problem-view.js';
 import { REPORT_SCRIPT } from './html-report-script.js';
@@ -16,30 +22,36 @@ import { hasVariants, renderVariantsView } from './html-report-variant-view.js';
  * persona and every flow.
  */
 
+function problemCount({ problems }: ReportView, state: ProblemView['state']): number {
+  return problems.filter((problem) => problem.state === state).length;
+}
+
 /** The result in one line. What went wrong with the execution itself comes before what it found. */
-function headline({ report, counts }: ReportView): string {
+function headline(view: ReportView): string {
+  const { report } = view;
+  const [bad, check] = [problemCount(view, 'bad'), problemCount(view, 'check')];
   if (report.summary.cancelled) return 'Stopped before finishing';
   if (report.summary.errors > 0 || report.issues.some((issue) => issue.severity === 'error')) {
     return 'The run did not finish cleanly';
   }
-  if (counts.bad > 0) {
-    return `${plural(counts.bad, 'confirmed problem')}${counts.check > 0 ? `, ${counts.check} to check` : ''}`;
-  }
-  if (counts.check > 0) return `${plural(counts.check, 'problem')} to check`;
+  if (bad > 0) return `${plural(bad, 'confirmed problem')}${check > 0 ? `, ${check} to check` : ''}`;
+  if (check > 0) return `${plural(check, 'problem')} to check`;
   return 'No problems found';
 }
 
 /** How the flows ended, as a bar in proportion and as numbers that lead to the flows behind them. */
-function renderBreakdown({ flows, counts }: ReportView): string {
+function renderBreakdown(view: ReportView): string {
+  const { flows, counts } = view;
   if (flows.length === 0) return '';
   const segments = FLOW_STATES.filter((state) => counts[state] > 0).map(
     (state) => `<i class="${state}" style="flex-grow:${counts[state]}"></i>`,
   );
   // Few reports have a flow of this kind, and an empty number would only raise a question.
-  const numbers = FLOW_STATES.filter((state) => state !== 'limited' || counts.limited > 0).map(
-    (state) =>
-      `<a data-filter="${state}" href="#${state === 'bad' || state === 'check' ? 'problems' : 'flows'}"><span class="dot ${state}"></span><b>${counts[state]}</b><span>${FLOW_STATE_LABEL[state]}</span></a>`,
-  );
+  const numbers = FLOW_STATES.filter((state) => state !== 'limited' || counts.limited > 0).map((state) => {
+    const isProblem = state === 'bad' || state === 'check';
+    const count = isProblem ? problemCount(view, state) : counts[state];
+    return `<a data-filter="${state}" href="#${isProblem ? 'problems' : 'flows'}"><span class="dot ${state}"></span><b>${count}</b><span>${FLOW_STATE_LABEL[state]}</span></a>`;
+  });
   return `<div class="bar" aria-hidden="true">${segments.join('')}</div><div class="breakdown">${numbers.join('')}</div>`;
 }
 

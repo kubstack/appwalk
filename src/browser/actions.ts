@@ -1,5 +1,5 @@
 import { stat } from 'node:fs/promises';
-import type { Browser, BrowserContext, BrowserContextOptions, Download, JSHandle, Page } from 'playwright';
+import type { Browser, BrowserContext, BrowserContextOptions, Download, Page } from 'playwright';
 import { describeFileContent } from './downloaded-file.js';
 import { toStepResult } from './snapshot.js';
 import { resolveLocator } from './locator.js';
@@ -14,6 +14,7 @@ import { trackInFlight } from './in-flight.js';
 import { arrive } from './open-page.js';
 import { QUIET_MS, SETTLE_MS, settle } from './settle.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
+import { describeFocus, focusedElement, hasKeyboardFocus, rememberKey } from './keyboard-focus.js';
 
 export * from './dialog.js';
 export * from './network-simulation.js';
@@ -233,34 +234,17 @@ export async function select(page: Page, locator: string, value: string | string
   return actAndRead(page, () => resolveLocator(page, locator).selectOption(value));
 }
 
-/** The element with the keyboard focus, also inside a web component. Runs in the page. */
-function focusedElement(): Element | null {
-  let focused = document.activeElement;
-  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
-  return focused === document.body || focused === document.documentElement ? null : focused;
-}
+/** How long an application may take to move the focus to where the next key is meant to go. */
+const FOCUS_MOVE_MS = 1000;
 
-/** Says where the focus is after a key, which the accessibility tree does not show, or nothing if the page has left. */
-async function describeFocus(page: Page, before: JSHandle<Element | null>): Promise<string | undefined> {
-  const now = await page.evaluateHandle(focusedElement);
-  try {
-    const focus = await now.evaluate((element, previous) => {
-      if (!element) return { name: '', stayed: false };
-      const label = element.getAttribute('aria-label') ?? (element as HTMLInputElement).labels?.[0]?.textContent;
-      const isField = element.matches('input, select, textarea, [contenteditable]');
-      const text = label ?? element.getAttribute('placeholder') ?? (isField ? '' : element.textContent) ?? '';
-      const role = element.getAttribute('role') ?? element.tagName.toLowerCase();
-      return {
-        name: `${role} ${text.trim() ? `"${text.trim().replace(/\s+/g, ' ').slice(0, 80)}"` : 'without a name'}`,
-        // A frame has a focus of its own, so from outside it is not known whether the key moved it.
-        stayed: element === previous && element.tagName !== 'IFRAME',
-      };
-    }, before);
-    if (!focus.name) return 'the focus is on no element, so the next Tab starts from the top of the page or nearby.';
-    return `the focus ${focus.stayed ? 'stayed' : 'is now'} on ${focus.name}.`;
-  } catch {
-    return undefined;
-  }
+/** A key meant for whatever has the focus has nowhere to go when nothing has it, which waiting longer does not change. */
+async function requireFocus(page: Page, locator: string, key: string): Promise<void> {
+  const target = resolveLocator(page, locator);
+  await target.waitFor({ state: 'attached', timeout: FOCUS_MOVE_MS }).catch(() => undefined);
+  if ((await target.count()) > 0 || (await hasKeyboardFocus(page))) return;
+  throw new Error(
+    `pressKey: the focus is on no element, so nothing on the page can receive ${key}. A key on \`body\` goes to the page, where Tab starts again from the top.`,
+  );
 }
 
 /**
@@ -270,6 +254,7 @@ async function describeFocus(page: Page, before: JSHandle<Element | null>): Prom
  * can use it at all.
  */
 export async function pressKey(page: Page, locator: string, key: string): Promise<StepResult> {
+  if (locator.includes(':focus')) await requireFocus(page, locator, key);
   const target = resolveLocator(page, locator);
   const focusable = await target.evaluate((element) => {
     (element as HTMLElement).focus();
@@ -279,8 +264,9 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
     );
   });
   const shown = focusable || (await target.isVisible());
-  const before = await page.evaluateHandle(focusedElement);
+  const before = await focusedElement(page);
   const result = await actAndRead(page, () => target.press(key));
+  rememberKey(page, { key, focused: before });
   if (focusable) {
     const focus = await describeFocus(page, before);
     return focus ? { ...result, snapshot: `${result.snapshot}\n\nKeyboard: ${focus}` } : result;

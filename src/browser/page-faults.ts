@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { textsOf } from './element-text.js';
-import { pageFitsWidth } from './page-width.js';
+import { describeOverflow, pageFitsWidth } from './page-width.js';
 
 /**
  * What is wrong with a page whatever the application is for: it is wider than the screen (`wide`), it shows nothing at all
@@ -9,7 +9,15 @@ import { pageFitsWidth } from './page-width.js';
  */
 export type PageFault = 'wide' | 'blank' | 'no-content' | 'broken-value';
 
-/** The line that opens the observation of a page with a fault. The agent reads it, and so does `pageFaultsOf`. */
+/** A fault as it was seen on one page, with what was measured about it. */
+export interface SeenPageFault {
+  fault: PageFault;
+  /** A sentence of its own, such as which part of the page runs past the edge. */
+  detail?: string;
+}
+
+/** Opens the line at the top of the observation of a page with a fault, before what was measured. The agent reads that
+ * line, and so does `pageFaultsOf`. */
 const FAULT_NOTES: Record<PageFault, string> = {
   wide: 'Layout: the page is wider than its own viewport (its content runs past the right edge).',
   blank: 'Content: the page shows nothing at all.',
@@ -17,16 +25,29 @@ const FAULT_NOTES: Record<PageFault, string> = {
   'broken-value': 'Value: the page shows NaN, [object Object] or Invalid Date where a value belongs.',
 };
 
+/** How the line of a fault begins, which is how the agent names it when it reports the same. */
+export const FAULT_LABELS = ['Layout', 'Content', 'Value'] as const;
+export type FaultLabel = (typeof FAULT_LABELS)[number];
+
+export function faultLabelOf(fault: PageFault): FaultLabel {
+  return FAULT_LABELS.find((label) => FAULT_NOTES[fault].startsWith(`${label}:`))!;
+}
+
 const PAGE_FAULTS = Object.keys(FAULT_NOTES) as PageFault[];
 
-export function formatPageFaults(faults: readonly PageFault[]): string {
-  return faults.map((fault) => `${FAULT_NOTES[fault]}\n\n`).join('');
+export function formatPageFaults(faults: readonly SeenPageFault[]): string {
+  return faults.map(({ fault, detail }) => `${[FAULT_NOTES[fault], detail].filter(Boolean).join(' ')}\n\n`).join('');
 }
 
 /** The faults an observation opens with. Only its head is read: everything below is the page's own text. */
-export function pageFaultsOf(snapshot: string): PageFault[] {
+export function pageFaultsOf(snapshot: string): SeenPageFault[] {
   const head = snapshot.split('Accessibility tree:\n', 1)[0]!.split('\n');
-  return PAGE_FAULTS.filter((fault) => head.includes(FAULT_NOTES[fault]));
+  return PAGE_FAULTS.flatMap((fault): SeenPageFault[] => {
+    const line = head.find((candidate) => candidate.startsWith(FAULT_NOTES[fault]));
+    if (line === undefined) return [];
+    const detail = line.slice(FAULT_NOTES[fault].length).trim();
+    return [detail ? { fault, detail } : { fault }];
+  });
 }
 
 const BROKEN_VALUE_SETTLE_MS = 1000;
@@ -40,6 +61,13 @@ export async function detectPageFaults(page: Page): Promise<PageFault[]> {
   // A page may show such a value for a moment, until the data it is counted from has come.
   await page.waitForTimeout(BROKEN_VALUE_SETTLE_MS);
   return readPageFaults(page);
+}
+
+/** The faults of the page, with what is behind each one where that can be measured. */
+export async function observePageFaults(page: Page): Promise<SeenPageFault[]> {
+  const faults = await detectPageFaults(page);
+  const overflow = faults.includes('wide') ? await describeOverflow(page) : undefined;
+  return faults.map((fault) => (fault === 'wide' && overflow ? { fault, detail: overflow } : { fault }));
 }
 
 async function readPageFaults(page: Page): Promise<PageFault[]> {

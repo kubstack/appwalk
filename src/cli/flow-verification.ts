@@ -1,8 +1,9 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
+import { checksOfProblem } from '../agent/flow-checks.js';
 import type { FlowResult, LoopResult } from '../agent/loop.js';
-import { BROKEN_VALUE_TEXT } from '../browser/page-faults.js';
+import { BROKEN_VALUE_TEXT, faultLabelOf } from '../browser/page-faults.js';
 import { flowOrigins } from '../agent/state-change.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import type { EvidenceRecorder } from '../evidence/recorder.js';
@@ -13,12 +14,8 @@ import type { ReportFlow, ReportResponseVariantAudit } from '../report/contract.
 import { extractResponseFixtures } from '../response/variants.js';
 import { renameForReplay, type RenamedReplay } from '../verify/own-names.js';
 import { expectedObservations, extractActions, type ReplayableStep, type ReplayResult } from '../verify/replay.js';
-import {
-  describePageFault,
-  pageFaultSightings,
-  samePage,
-  type PageFaultSighting,
-} from '../verify/page-fault-sightings.js';
+import { pageFaultSightings, samePage, type PageFaultSighting } from '../verify/page-fault-sightings.js';
+import type { ExpectationObservation } from '../types.js';
 import type { RunRecord } from './application-exploration.js';
 import { closeBrowserWithTimeout, closeTrackedContexts, type FlowBaselineState } from './browser-lifecycle.js';
 import { endsSession, executeReplay, SessionStartError } from './replay-execution.js';
@@ -38,6 +35,7 @@ import {
   codegenStartUrl,
   fixtureBaseId,
   type ConfirmedFlow,
+  type ConfirmedPageFault,
   type FlowFinding,
   type RuntimeErrorPhaseEntry,
 } from './run-types.js';
@@ -50,6 +48,8 @@ export interface VerificationResults {
   confirmedFlows: ConfirmedFlow[];
   replayConfirmedIds: number[];
   findings: FlowFinding[];
+  /** The faulty pages that a flow and its replay both came across. */
+  pageFaults: ConfirmedPageFault[];
   responseVariantAudits: ReportResponseVariantAudit[];
   replayFailures: Record<number, NonNullable<ReportFlow['replayFailure']>>;
   /** What was not sent in the flows that came to the same result all the same, by flow. */
@@ -78,6 +78,7 @@ export class FlowVerification {
     confirmedFlows: [],
     replayConfirmedIds: [],
     findings: [],
+    pageFaults: [],
     responseVariantAudits: [],
     replayFailures: {},
     repeatedWithout: {},
@@ -86,8 +87,6 @@ export class FlowVerification {
   };
   /** Why replay did not confirm the problem the agent reported, by flow. */
   private readonly unconfirmedReasons: Record<number, string> = {};
-  /** The faulty pages that already have a finding. */
-  private readonly reportedFaults: PageFaultSighting[] = [];
   private readonly contexts = new Set<BrowserContext>();
   private browser: Browser | undefined;
 
@@ -186,16 +185,26 @@ export class FlowVerification {
     // An unverified challenge flow is replayed for the problem it may show: the application did not meet its condition.
     const findingCandidate = this.session.persona?.intent === 'challenge' && !flow.verified;
     const problemConfirmed = findingCandidate && this.confirmsFinding(replay, result, recorder);
+    const problemChecks = expectedObservations(checksOfProblem(renamed.steps, flow.problemChecks));
     const ruleBroken =
       flow.problem !== undefined &&
       result.reproduced &&
-      contradictsKnownRule(expectedObservations(renamed.steps), this.session.args.expectations);
+      contradictsKnownRule(problemChecks, this.session.args.expectations);
     const faults = this.repeatedFaults(flow, index, result);
-    if (problemConfirmed || ruleBroken || faults.length > 0)
-      this.addConfirmedFinding(replay, faults, problemConfirmed || ruleBroken);
+    const reported = faults.filter((fault) => reportsPageFault(flow, problemChecks, fault));
+    this.results.pageFaults.push(
+      ...faults.map((sighting) => ({
+        flowIndex: index,
+        sighting,
+        ...(reported.includes(sighting) ? { reported: flow.problem } : {}),
+      })),
+    );
+    if (faults.length > 0) logger.warn(`Flow ${index + 1}: the replay came across the same faulty page`);
+    // A problem that is the fault of the page is told with that fault, and not a second time.
+    if (reported.length === 0 && (problemConfirmed || ruleBroken)) this.addConfirmedFinding(replay);
     if (problemConfirmed) return;
     if (!result.reproduced) {
-      if (faults.length > 0) return;
+      if (reported.length > 0) return;
       if (result.sameResult && flow.verified) {
         this.results.repeatedWithout[index] = distinctRequests(result.blockedRequests);
         this.unconfirmedReasons[index] = limitedBySafety(result);
@@ -279,13 +288,11 @@ export class FlowVerification {
     return true;
   }
 
-  /** The faulty pages the persona came across in a flow that have no finding yet. */
+  /** The faulty pages the persona came across in a flow. */
   private exploredFaults(flow: FlowResult, index: number): PageFaultSighting[] {
     const pages = this.record.ofFlow(index).entries.flatMap(({ result }) => (result ? [result] : []));
     return pageFaultSightings({ url: flow.startUrl, snapshot: flow.startSnapshot }, pages).filter(
-      (sighting) =>
-        !this.reportedFaults.some((reported) => samePage(reported, sighting)) &&
-        !(sighting.fault === 'broken-value' && this.typedBrokenValue()),
+      ({ fault }) => !(fault === 'broken-value' && this.typedBrokenValue()),
     );
   }
 
@@ -298,22 +305,14 @@ export class FlowVerification {
 
   /** The ones among them that the replay came across too. */
   private repeatedFaults(flow: FlowResult, index: number, result: ReplayResult): PageFaultSighting[] {
-    return this.exploredFaults(flow, index).flatMap(({ url, ...explored }) => {
-      const repeated = result.pageFaults.find((sighting) => samePage({ url, ...explored }, sighting));
-      return repeated ? [{ fault: repeated.fault, url }] : [];
+    return this.exploredFaults(flow, index).flatMap((explored) => {
+      const repeated = result.pageFaults.find((sighting) => samePage(explored, sighting));
+      return repeated ? [{ ...repeated, url: explored.url }] : [];
     });
   }
 
-  /** One finding per flow: what is wrong with its pages, then what the persona reported, marked when only it says so. */
-  private addConfirmedFinding(
-    { flow, index, logger }: FlowReplay,
-    faults: readonly PageFaultSighting[],
-    problemConfirmed: boolean,
-  ): void {
-    this.reportedFaults.push(...faults);
-    const reported = flow.problem && (problemConfirmed ? flow.problem : `The persona reported: ${flow.problem}`);
-    const summary = [...faults.map(describePageFault), ...(reported ? [reported] : [])].join(' ');
-    this.results.findings.push({ flowIndex: index, status: 'confirmed', summary });
+  private addConfirmedFinding({ flow, index, logger }: FlowReplay): void {
+    this.results.findings.push({ flowIndex: index, status: 'confirmed', summary: flow.problem! });
     logger.warn(`Flow ${index + 1}: finding confirmed`);
   }
 
@@ -332,8 +331,8 @@ export class FlowVerification {
         redactor,
       ),
       origin: 'discovered',
-      reportsProblem:
-        flow.problem !== undefined || this.results.findings.some((finding) => finding.flowIndex === index),
+      reportsProblem: flow.problem !== undefined,
+      problemChecks: flow.problemChecks,
       sourceFlowIndex: index,
       fixtureBaseId: fixtureBaseId(runId, index),
       devicePreset: persona?.devicePreset,
@@ -372,10 +371,11 @@ export class FlowVerification {
   }
 
   private addSuspectedFindings(flows: readonly FlowResult[]): void {
-    const { findings, replayConfirmedIds, replayFailures } = this.results;
+    const { findings, pageFaults, replayConfirmedIds, replayFailures } = this.results;
+    const reportedFaults = pageFaults.filter(({ reported }) => reported !== undefined);
     const failureReasons = Object.entries(replayFailures).map(([index, failure]) => [index, failure.reason]);
     const suspected = suspectedFindings(flows, {
-      settled: new Set(findings.map((finding) => finding.flowIndex)),
+      settled: new Set([...findings, ...reportedFaults].map(({ flowIndex }) => flowIndex)),
       replayConfirmed: new Set(replayConfirmedIds.map((id) => id - 1)),
       unconfirmedReasons: { ...Object.fromEntries(failureReasons), ...this.unconfirmedReasons },
     });
@@ -384,6 +384,25 @@ export class FlowVerification {
     if (suspected.length > 0)
       this.session.logger.warn(`${suspected.length} suspected problem(s) to check by hand, see the report`);
   }
+}
+
+/**
+ * Whether the problem of a flow is this fault of the page: the agent said so, or the checks it named only measure the
+ * same. With another failed check next to it, there is a problem of its own to tell.
+ */
+function reportsPageFault(
+  { problem, problemChecks, problemPageFault }: FlowResult,
+  checks: readonly ExpectationObservation[],
+  { fault }: PageFaultSighting,
+): boolean {
+  if (problem === undefined) return false;
+  const measured = checks.filter(({ assertion }) => assertion === 'fitsWidth');
+  // Checks that nobody named may have failed for any reason, so they do not speak against what the agent said.
+  if (problemChecks !== undefined && measured.length < checks.length) return false;
+  return (
+    problemPageFault === faultLabelOf(fault) ||
+    (fault === 'wide' && measured.length > 0 && measured.length === checks.length)
+  );
 }
 
 function responseVariantAudit(

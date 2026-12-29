@@ -42,3 +42,60 @@ export const PAGE_FITS_WIDTH_SOURCE = `function ${PAGE_FITS_WIDTH_NAME}() {
 export function pageFitsWidth(page: Page): Promise<boolean> {
   return page.evaluate<boolean>(`(${PAGE_FITS_WIDTH_SOURCE})()`);
 }
+
+/**
+ * What makes the page wider than the screen: the outermost box, or the text, that runs past the right edge the
+ * farthest, by the name a person would find it by. Nothing when the page fits.
+ */
+export function describeOverflow(page: Page): Promise<string | undefined> {
+  return page.evaluate(() => {
+    const TOLERANCE_PX = 2;
+    const MAX_NAME_CHARS = 60;
+    const root = document.documentElement;
+    const edge = root.clientWidth;
+    const past = root.scrollWidth - edge;
+    if (!document.body || past <= TOLERANCE_PX) return undefined;
+    const farthest = Array.from(document.body.children, stickingOut).flat().sort(byReach)[0];
+    // A phone lays a page that is not made for it out wider than its screen, and shows it smaller.
+    const laidOut = window.screen.width < edge ? `, where the page is laid out ${edge} px wide` : '';
+    const screen = `On a screen ${Math.min(window.screen.width, edge)} px wide${laidOut},`;
+    if (!farthest) return `${screen} it is ${Math.round(past)} px too wide.`;
+    return `${screen} ${nameOf(farthest.element)} runs ${Math.round(farthest.reach - edge)} px past the right edge.`;
+
+    // Helpers are declared below the return: the TypeScript loader marks each named function with a call to a helper
+    // the page does not have, and a call placed after the return never runs.
+    function byReach(one: { reach: number }, other: { reach: number }): number {
+      return other.reach - one.reach;
+    }
+
+    /** The outermost elements in this part of the page that run past the edge. What a box of its own scrolls or cuts,
+     * and what is fixed to the screen, does not widen the page. */
+    function stickingOut(element: Element): Array<{ element: Element; reach: number }> {
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || style.position === 'fixed') return [];
+      const reach = Math.max(
+        element.getBoundingClientRect().right,
+        ...Array.from(element.childNodes)
+          .filter((node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim())
+          .map(textReach),
+      );
+      if (reach > edge + TOLERANCE_PX) return [{ element, reach }];
+      return style.overflowX === 'visible' ? Array.from(element.children, stickingOut).flat() : [];
+    }
+
+    function textReach(text: Node): number {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return Math.max(0, ...Array.from(range.getClientRects(), ({ right }) => right));
+    }
+
+    function nameOf(element: Element): string {
+      const title = element.querySelector('caption, h1, h2, h3, h4, h5, h6, legend, [role="heading"]');
+      const text = [element.getAttribute('aria-label'), title?.textContent, (element as HTMLElement).innerText]
+        .map((candidate) => candidate?.replace(/\s+/g, ' ').trim())
+        .find(Boolean);
+      if (!text) return `the element ${element.localName}${element.id ? `#${element.id}` : ''}`;
+      return JSON.stringify(text.length > MAX_NAME_CHARS ? `${text.slice(0, MAX_NAME_CHARS - 1)}…` : text);
+    }
+  });
+}

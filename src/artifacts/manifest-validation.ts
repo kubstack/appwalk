@@ -183,6 +183,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'scenarioId',
         'responseVariant',
         'finding',
+        'problemChecks',
       ]),
       flowPath,
       issues,
@@ -215,6 +216,12 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
     }
     if (has(item, 'responseVariant'))
       validateResponseVariant(item.responseVariant, `${flowPath}.responseVariant`, issues);
+    if (has(item, 'problemChecks')) {
+      arrayAt(item.problemChecks, `${flowPath}.problemChecks`, issues)?.forEach((number, position) => {
+        if (!Number.isSafeInteger(number) || (number as number) < 1)
+          issue(issues, `${flowPath}.problemChecks[${position}]`, 'must be a positive integer');
+      });
+    }
     if (has(item, 'finding')) {
       const finding = recordAt(item.finding, `${flowPath}.finding`, issues);
       if (finding) {

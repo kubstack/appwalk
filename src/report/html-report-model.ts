@@ -19,7 +19,7 @@ export function flowLabel({ flow, state }: FlowView): string {
 }
 
 export function flowState(flow: ReportFlow): FlowState {
-  if (flow.finding?.status === 'confirmed') return 'bad';
+  if (flow.finding?.status === 'confirmed' || flow.pageFaults) return 'bad';
   if (flow.finding?.status === 'suspected') return 'check';
   if (flow.replayConfirmed) return 'ok';
   return flow.repeatedWithout ? 'limited' : 'open';
@@ -57,12 +57,20 @@ export interface RunView {
   derived: FlowView[];
 }
 
+/** One thing that is wrong, with the flow that shows it. */
+export interface ProblemView {
+  state: Extract<FlowState, 'bad' | 'check'>;
+  title: string;
+  summary: string;
+  flow: FlowView;
+}
+
 export interface ReportView {
   report: ExecutionReport;
   runs: RunView[];
   flows: FlowView[];
-  /** Flows with a problem, the confirmed ones first. */
-  problems: FlowView[];
+  /** The confirmed ones first. A faulty page is one problem, on however many flows it is told. */
+  problems: ProblemView[];
   scenarios: ScenarioView[];
   counts: Record<FlowState, number>;
 }
@@ -71,6 +79,22 @@ function runRole(run: ReportRun, sharedPersona: boolean): string | undefined {
   // Two runs of one persona can only be told apart by the names the user gave them.
   if (sharedPersona && run.name !== run.persona) return run.name;
   return run.personaTitle?.replace(/^[^,]+,\s*/, '').replace(/^the /, 'The ');
+}
+
+function problemsOf(flows: readonly FlowView[]): ProblemView[] {
+  const pageFaults = flows.flatMap((view) =>
+    (view.flow.pageFaults ?? []).map((fault): ProblemView => ({ ...fault, state: 'bad', flow: view })),
+  );
+  const reported = flows.flatMap((view): ProblemView[] => {
+    const { finding, title } = view.flow;
+    if (!finding) return [];
+    return [{ state: finding.status === 'confirmed' ? 'bad' : 'check', title, summary: finding.summary, flow: view }];
+  });
+  const problems = [
+    ...pageFaults.filter(({ title }, index) => pageFaults.findIndex((other) => other.title === title) === index),
+    ...reported,
+  ];
+  return [...problems.filter(({ state }) => state === 'bad'), ...problems.filter(({ state }) => state === 'check')];
 }
 
 /** Arranges the report the way its pages show it, so that every page agrees on what is a flow, a problem and a scenario. */
@@ -116,7 +140,7 @@ export function buildReportView(report: ExecutionReport): ReportView {
     report,
     runs,
     flows,
-    problems: [...inState('bad'), ...inState('check')],
+    problems: problemsOf(flows),
     scenarios: flows.flatMap((flow) => flow.scenarios),
     counts: {
       bad: inState('bad').length,

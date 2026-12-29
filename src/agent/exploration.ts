@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { faultLabelOf } from '../browser/page-faults.js';
 import { openStartPage } from '../browser/open-page.js';
 import { captureScreenshot, toStepResult } from '../browser/snapshot.js';
 import type { LlmProvider, ProviderTurn, ToolCall, ToolDefinition } from '../providers/provider.js';
@@ -21,6 +22,7 @@ import {
   MISSING_CHECK,
   uncheckedExpectationsNote,
   nextFlowInput,
+  openQuestionsAbout,
   pageObservation,
   readCompletion,
   remainingBudgetLine,
@@ -32,9 +34,11 @@ import { LookSurvey } from './look-survey.js';
 import { pageContent } from './page-content.js';
 import { pageRequestsNote } from './page-requests.js';
 import { buildSystemPrompt } from './system-prompt.js';
+import { checksOf } from './flow-checks.js';
 import { executeToolCall, TOOL_DEFINITIONS, type TabRegistryHandle, type ToolRuntime } from './tools.js';
 import { validateToolInput } from './validation.js';
 import { distinctRequests, type BlockedRequest } from '../safety/guard.js';
+import { describePageFault } from '../verify/page-fault-sightings.js';
 import type { VerificationMode } from './verification.js';
 
 const FLOW_COMPLETE = TOOL_DEFINITIONS.find((tool) => tool.name === 'flowComplete')!;
@@ -120,8 +124,9 @@ export class Exploration {
           continue;
         }
         ending = { toolCall, input: input.valid };
-        if (this.lacksCheck(flow, ending)) {
-          turn = await this.requestCheck(flow, ending);
+        const request = this.whatIsMissing(flow, ending);
+        if (request !== undefined) {
+          turn = await this.sendBack(flow, ending, request);
           continue;
         }
       } else if (
@@ -366,22 +371,40 @@ export class Exploration {
     }
   }
 
+  private completionOf(flow: ActiveFlow, { input }: FlowEnding): ReturnType<typeof readCompletion> {
+    return readCompletion(input, this.redactor, this.history.slice(flow.startIndex), this.options.expectations);
+  }
+
+  /** What to ask of the agent before its flow counts as complete, if anything. Each question is asked once per flow. */
+  private whatIsMissing(flow: ActiveFlow, ending: FlowEnding): string | undefined {
+    if (this.lacksCheck(flow, ending)) return MISSING_CHECK + this.uncheckedExpectations();
+    if (flow.askedAboutProblem) return undefined;
+    const steps = this.history.slice(flow.startIndex);
+    const announced = flow.pageFaults(steps).map((sighting) => {
+      const { title, summary } = describePageFault(sighting);
+      return `${faultLabelOf(sighting.fault)}: ${title}. ${summary}`;
+    });
+    const questions = openQuestionsAbout(this.completionOf(flow, ending), steps, announced);
+    flow.askedAboutProblem = questions !== undefined;
+    return questions;
+  }
+
   /** Whether to send a flow back for a check of its outcome. Once per flow: it may have nothing to check. */
-  private lacksCheck(flow: ActiveFlow, { input }: FlowEnding): boolean {
+  private lacksCheck(flow: ActiveFlow, ending: FlowEnding): boolean {
     if (flow.ending) return false;
-    const { outcome } = readCompletion(input, this.redactor);
+    const { outcome } = this.completionOf(flow, ending);
     const steps = this.history.slice(flow.startIndex);
     if (outcome === 'not_tested' || !finalStateOf(steps) || hasCheckOf(outcome, steps)) return false;
     return !flow.verify(steps, outcome, this.options.persona, this.mode);
   }
 
-  private async requestCheck(flow: ActiveFlow, ending: FlowEnding): Promise<ProviderTurn> {
+  private async sendBack(flow: ActiveFlow, ending: FlowEnding, request: string): Promise<ProviderTurn> {
     flow.ending = ending;
-    this.options.logger?.debug('flow.check_requested', 'Agent completed a flow without a check of its outcome', {
+    this.options.logger?.debug('flow.sent_back', 'Agent completed a flow without what shows its outcome', {
       flowIndex: flow.index,
     });
     try {
-      return await this.answer(ending.toolCall, MISSING_CHECK + this.uncheckedExpectations());
+      return await this.answer(ending.toolCall, request);
     } catch (error) {
       // The flow itself is complete, so it is kept before the failure ends the exploration.
       await this.completeFlow(flow, ending);
@@ -390,9 +413,10 @@ export class Exploration {
   }
 
   /** Verifies and keeps the flow the agent says is complete. */
-  private async completeFlow(flow: ActiveFlow, { toolCall, input }: FlowEnding): Promise<void> {
+  private async completeFlow(flow: ActiveFlow, ending: FlowEnding): Promise<void> {
     const { logger, persona } = this.options;
-    const completion = readCompletion(input, this.redactor);
+    const { toolCall, input } = ending;
+    const completion = this.completionOf(flow, ending);
     const steps = this.history.slice(flow.startIndex);
     const finalState = finalStateOf(steps);
     const verified = flow.verify(steps, completion.outcome, persona, this.mode);
@@ -465,7 +489,6 @@ export class Exploration {
       });
     }
 
-    const notes = [...notesOn(flow, toolCall, result, blocked, before), ...this.leftOutNotes()];
     const step: LoopStep = {
       toolCall: { name: toolCall.name, input: toolCall.input },
       result,
@@ -480,6 +503,10 @@ export class Exploration {
       });
     }
     await this.record(step, flow);
+    const notes = [
+      ...notesOn(flow, this.history.slice(flow.startIndex), toolCall, blocked, before),
+      ...this.leftOutNotes(),
+    ];
     if (this.stepsRemaining > 0) this.actionCount += cost;
     else flow.checkStepsBeyondBudget += 1;
     // The budget is not a note: a context checkpoint carries the notes over and states the budget itself.
@@ -582,15 +609,18 @@ export class Exploration {
 /** What the model is told about an action besides the page it left. */
 function notesOn(
   flow: ActiveFlow,
+  steps: readonly LoopStep[],
   toolCall: ToolCall,
-  result: StepResult | undefined,
   blocked: readonly BlockedRequest[],
   before: RecordMarks,
 ): string[] {
   const notes: string[] = [];
+  const { result } = steps.at(-1)!;
   if (result?.expectation) {
     const { expectationIndex, status, detail } = result.expectation;
-    notes.push(`Expectation ${expectationIndex}: ${status} — ${detail}`);
+    // Its number is how the agent names it when it reports the problem that the check shows.
+    const number = status === 'violated' ? ` This is check ${checksOf(steps).length} of this flow.` : '';
+    notes.push(`Expectation ${expectationIndex}: ${status} — ${detail}${number}`);
   }
   if (blocked.length > 0) {
     notes.push(

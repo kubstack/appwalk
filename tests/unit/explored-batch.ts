@@ -112,6 +112,7 @@ export function exploredBatch(directory: string, options: ExploredBatchOptions):
       confirmedFlows,
       replayConfirmedIds: flowIndexes.map((flowIndex) => flowIndex + 1),
       findings: [],
+      pageFaults: [],
       responseVariantAudits: [],
       safety: emptySafety(),
       runtimeErrors: [],

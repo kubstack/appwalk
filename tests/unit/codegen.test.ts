@@ -1357,6 +1357,23 @@ test('a check that did not hold is written into the test only when the flow repo
   assert.match(passing, /no check failed: [^\n]*does not catch the problem\.\ntest\(/);
 });
 
+test('a failed check that does not show the problem stays out of the test', () => {
+  const check = (index: number, value: string, status: 'met' | 'violated'): EvidenceEntry => {
+    const input = { expectationIndex: 1, assertion: 'containsText' as const, locator: '#total', value };
+    const result = { url: 'https://example.test/', snapshot: '', expectation: { ...input, status, detail: '' } };
+    return stepEntry(index, { name: 'verifyExpectation', input }, result);
+  };
+  const entries = [check(0, 'mistaken', 'violated'), check(1, 'found', 'met'), check(2, 'wrong total', 'violated')];
+  const specOf = (problemChecks?: number[]): string =>
+    generateSpec([{ name: 'Total', entries, reportsProblem: true, problemChecks }], { url: 'https://example.test' });
+
+  assert.doesNotMatch(specOf([3]), /mistaken/);
+  assert.match(specOf([3]), /found[^]*until the problem is fixed[^]*wrong total/);
+  assert.doesNotMatch(specOf([]), /mistaken|wrong total/);
+  assert.match(specOf([]), /no check failed/);
+  assert.match(specOf(), /mistaken[^]*wrong total/, 'nobody said which one it is');
+});
+
 test('a flow the browser ended by refusing the form is checked by where that leaves the user', () => {
   const entry = (snapshot: string): EvidenceEntry => ({
     index: 0,

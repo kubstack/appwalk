@@ -14,7 +14,7 @@ import {
   renderTarget,
   summarizeReason,
 } from './html-report-format.js';
-import { flowLabel, type FlowState, type FlowView, type ReportView } from './html-report-model.js';
+import { flowLabel, type FlowState, type FlowView, type ProblemView, type ReportView } from './html-report-model.js';
 import { renderProof, SKIPPED_TEST_NOTE } from './html-report-proof-view.js';
 import { renderScenario } from './html-report-variant-view.js';
 
@@ -150,18 +150,20 @@ function renderNotSent(requests: string[]): string {
     <p class="muted">If nothing depends on ${requests.length === 1 ? 'it' : 'them'}, such as visit statistics, name the address in <code>safety.ignoreBlocked</code>. It is still not sent, and the flow can be confirmed in the next run.</p>`;
 }
 
+function renderProblem(state: ProblemView['state'], summary: string): string {
+  return `<div class="problem ${state}"><h4>${state === 'bad' ? 'What is wrong' : 'What looks wrong'}</h4><p>${escapeHtml(summarizeReason(summary))}</p></div>`;
+}
+
 /** What the reader has to know about a flow before its steps: the problem, what was done, and why it is not settled. */
 function renderStory({ flow, state }: FlowView): string {
   const parts: string[] = [];
-  if (flow.finding) {
-    parts.push(
-      `<div class="problem ${state}"><h4>${state === 'bad' ? 'What is wrong' : 'What looks wrong'}</h4><p>${escapeHtml(summarizeReason(flow.finding.summary))}</p></div>`,
-    );
-  }
+  for (const { title, summary } of flow.pageFaults ?? []) parts.push(renderProblem('bad', `${title}. ${summary}`));
+  const suspected = flow.finding?.status === 'suspected';
+  if (flow.finding) parts.push(renderProblem(suspected ? 'check' : 'bad', flow.finding.summary));
   if (flow.summary && flow.summary !== 'No flow summary provided.') {
     parts.push(`<h4>What the persona did</h4><p>${escapeHtml(flow.summary)}</p>`);
   }
-  const heading = state === 'check' ? 'Why it still needs a check' : 'Why it is not confirmed';
+  const heading = suspected ? 'Why it still needs a check' : 'Why it is not confirmed';
   const failure = flow.finding?.failure ? summarizeReason(flow.finding.failure) : undefined;
   if (failure && failure !== (flow.replayFailure && summarizeReason(flow.replayFailure.reason))) {
     parts.push(`<h4>${heading}</h4><p>${escapeHtml(failure)}</p>`);
@@ -191,7 +193,7 @@ function renderNeighbours(list: FlowView[], view: FlowView): string {
 /** The page of one flow: its story and its steps side by side, then its variants and its test. */
 export function renderFlowPage(view: FlowView, report: ReportView): string {
   const { flow, run, state, parent } = view;
-  const isProblem = flow.finding !== undefined && !parent;
+  const isProblem = (state === 'bad' || state === 'check') && !parent;
   const [tab, back, backLabel] = isProblem
     ? ['problems', 'problems', 'All problems']
     : parent
@@ -213,6 +215,6 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
       <div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? renderSteps(flow.steps, isProblem) : '<p class="muted">No recorded steps.</p>'}</div></div>
     ${renderVariants(view)}
     ${flow.test ? `<h3>Generated test</h3>${flow.test.skipped ? `<p class="muted">${SKIPPED_TEST_NOTE}</p>` : ''}${renderCode(flow.test.code)}` : ''}
-    ${renderNeighbours(isProblem ? report.problems : parent ? [] : run.flows, view)}
+    ${renderNeighbours(isProblem ? [...new Set(report.problems.map((problem) => problem.flow))] : parent ? [] : run.flows, view)}
   </section>`;
 }

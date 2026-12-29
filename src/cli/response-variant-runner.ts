@@ -27,7 +27,11 @@ import {
   createBrowserLifecycle,
   type FlowBaselineState,
 } from './browser-lifecycle.js';
-import { derivedEvidenceEntries, proposeResponseVariants } from './response-variant-support.js';
+import {
+  derivedEvidenceEntries,
+  problemChecksInScenario,
+  proposeResponseVariants,
+} from './response-variant-support.js';
 import { limitedBySafety } from './run-summaries.js';
 import type { ConfirmedFlow, RuntimeErrorPhaseEntry } from './run-types.js';
 import { formatTestTitle } from '../codegen/spec.js';
@@ -353,6 +357,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         baseResponseFixtures: baseFlow.responseFixtures,
         origin: 'derived',
         reportsProblem: baseFlow.reportsProblem,
+        problemChecks: problemChecksInScenario(baseFlow.problemChecks, actions, variantResult.variantExpectationStep),
         sourceFlowIndex: flowIndex,
         scenarioId,
         responseVariant: variant,

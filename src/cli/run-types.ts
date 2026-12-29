@@ -1,3 +1,4 @@
+import type { PageFaultSighting } from '../verify/page-fault-sightings.js';
 import type { BlockedRequest } from '../safety/guard.js';
 import type { FlowEntries } from '../codegen/spec.js';
 import type { ResponseVariant } from '../response/variants.js';
@@ -6,8 +7,18 @@ import type { RuntimeErrorEntry } from '../evidence/recorder.js';
 export interface FlowFinding {
   flowIndex: number;
   status: 'confirmed' | 'suspected';
+  /** Set for a faulty page, which has a name of its own. The problem of a flow goes by the title of the flow. */
+  title?: string;
   summary: string;
   failure?: string;
+}
+
+/** A faulty page that a flow and its replay came across, whatever the flow was about. */
+export interface ConfirmedPageFault {
+  flowIndex: number;
+  sighting: PageFaultSighting;
+  /** What the persona said about it, when this fault is the problem it reported. */
+  reported?: string;
 }
 
 /**

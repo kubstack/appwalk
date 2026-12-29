@@ -1,6 +1,7 @@
 import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
 import type { ToolCall } from '../providers/provider.js';
 import type { StepResult } from '../types.js';
+import { pageFaultSightings, type PageFaultSighting } from '../verify/page-fault-sightings.js';
 import { CreatedNumbers } from './created-numbers.js';
 import { lastStepResult } from './loop-helpers.js';
 import type { FlowOutcome, LoopStep } from './loop-types.js';
@@ -42,8 +43,11 @@ export interface FlowEnding {
 export class ActiveFlow {
   readonly startUrl: string;
   readonly startSnapshot: string;
-  /** How the agent ended the flow, once it was sent back for the check it lacked. Only that check still belongs to it. */
+  /** How the agent ended the flow, once it was sent back for the check it lacked or for what shows its problem. Only a
+   * check still belongs to it. */
   ending: FlowEnding | undefined;
+  /** Whether the agent was asked what shows the problem it reports. */
+  askedAboutProblem = false;
   /** Steps taken for that check after the action budget was spent. */
   checkStepsBeyondBudget = 0;
   /** Whether the agent was told, as it ended the exploration, that this flow is not recorded. */
@@ -84,6 +88,12 @@ export class ActiveFlow {
     const named = this.createdNumbers.namedIn(target);
     this.createdNumbers.observe(result.snapshot, wrote);
     return named;
+  }
+
+  /** What Appwalk itself announced about the pages of the flow. */
+  pageFaults(steps: readonly LoopStep[]): PageFaultSighting[] {
+    const pages = steps.flatMap(({ result }) => (result ? [result] : []));
+    return pageFaultSightings({ url: this.startUrl, snapshot: this.startSnapshot }, pages);
   }
 
   networkSince(before: RecordMarks): NetworkEntry[] {

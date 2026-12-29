@@ -14,6 +14,7 @@ import { buildCoverage } from '../report/coverage.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { actionLabel } from '../agent/action-labels.js';
 import { personaGroupOf, PERSONAS } from '../agent/personas.js';
+import { pageFaultFindings, type RunPageFaults } from './page-fault-findings.js';
 import { runOutcome, type ExplorationBatch, type ExplorationRun } from './orchestrate.js';
 
 function reportStepValue(entry: EvidenceEntry, redactor: ExplorationBatch['redactor']): string | undefined {
@@ -85,6 +86,7 @@ function reportFlowsForRun(
   run: ExplorationRun,
   redactor: ExplorationBatch['redactor'],
   testOf: (confirmedIndex: number) => ReportFlowTest | undefined,
+  pageFaults: RunPageFaults['byFlow'],
 ): ReportFlow[] {
   const discovered = (run.discovery?.flows ?? []).map((flow, index): ReportFlow => {
     const entries = run.allEntries.filter((entry) => entry.flowIndex === index && entry.scenarioId === undefined);
@@ -104,6 +106,7 @@ function reportFlowsForRun(
       replayFailure: run.replayFailures[index],
       repeatedWithout: run.repeatedWithout[index],
       finding,
+      pageFaults: pageFaults.get(index),
       test: testOf(run.confirmedFlows.findIndex((base) => base.origin !== 'derived' && base.sourceFlowIndex === index)),
     };
   });
@@ -166,6 +169,7 @@ export function writeExecutionReport(
     ).length;
     runStart = runEnd;
   });
+  const pageFaults = pageFaultFindings(batch.runs);
   const artifacts = {
     reportJson: 'report.json',
     reportHtml: 'report.html',
@@ -200,6 +204,7 @@ export function writeExecutionReport(
     ],
     runs: batch.runs.map((run, runIndex) => {
       const outcome = runOutcome(run);
+      const faultsOfRun = pageFaults.get(run)!;
       const persona = run.args.personaName ? PERSONAS[run.args.personaName] : undefined;
       return {
         id: run.runId,
@@ -219,14 +224,19 @@ export function writeExecutionReport(
         stopReason: outcome.stopReason,
         safety: run.safety,
         runtimeErrors: run.runtimeErrors,
-        flows: reportFlowsForRun(run, batch.redactor, (confirmedIndex) => {
-          const test = generation.tests?.find(
-            (candidate) => confirmedIndex >= 0 && candidate.flowIndex === runStarts[runIndex]! + confirmedIndex,
-          );
-          return test && { title: test.title, code: test.code, skipped: test.skipped, expected: test.expected };
-        }),
+        flows: reportFlowsForRun(
+          run,
+          batch.redactor,
+          (confirmedIndex) => {
+            const test = generation.tests?.find(
+              (candidate) => confirmedIndex >= 0 && candidate.flowIndex === runStarts[runIndex]! + confirmedIndex,
+            );
+            return test && { title: test.title, code: test.code, skipped: test.skipped, expected: test.expected };
+          },
+          faultsOfRun.byFlow,
+        ),
         unrecordedSteps: unrecordedSteps(run, batch.redactor),
-        findings: run.findings,
+        findings: [...faultsOfRun.findings, ...run.findings],
         responseVariants: run.responseVariantAudits,
         error: run.error,
       };

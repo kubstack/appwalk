@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import type { FaultLabel } from '../browser/page-faults.js';
 import type { ExpectationObservation, ExpectationStatus, StepResult } from '../types.js';
 
 export interface LoopStep {
@@ -22,6 +23,11 @@ export interface FlowResult {
   outcome: FlowOutcome;
   /** What the agent says is wrong, when the outcome is `problem`. */
   problem?: string;
+  /** The failed checks that show the problem, by their number in the flow (`checksOf`). Undefined when the agent did not
+   * say which. */
+  problemChecks?: number[];
+  /** The fault of the page announced by Appwalk that the problem is, if it is one. Undefined when the agent did not say. */
+  problemPageFault?: FaultLabel | 'none';
   /** URL captured at the flow's starting point, which may differ from the CLI's root URL. */
   startUrl: string;
   /** The page the flow started on. */

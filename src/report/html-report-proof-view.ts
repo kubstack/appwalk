@@ -17,7 +17,7 @@ const TEST_NOTE: Record<ReportFlowTest['expected'], string> = {
 };
 
 function isReproduced({ flow, state }: FlowView): boolean {
-  return state === 'bad' || flow.replayConfirmed;
+  return flow.replayConfirmed || (flow.finding ? flow.finding.status === 'confirmed' : state === 'bad');
 }
 
 /** How far a problem got, in a few words for a list. */

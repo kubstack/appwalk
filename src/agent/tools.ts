@@ -4,6 +4,7 @@ import * as actions from '../browser/actions.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { DISPLAY_FAULTS, displayFaultsOf, isDisplayFault } from '../browser/display-faults.js';
 import { textsOf } from '../browser/element-text.js';
+import { forgetKey, hasKeyboardFocus, whyNoFocusToKeep } from '../browser/keyboard-focus.js';
 import { pageFitsWidth } from '../browser/page-width.js';
 import { toStepResult } from '../browser/snapshot.js';
 import { resolveLocator } from '../browser/locator.js';
@@ -123,6 +124,10 @@ function outcomeDetail(check: ExpectationCheck, met: boolean, received: unknown)
       return met
         ? 'The page fits the width of the screen.'
         : 'The page does not fit the width of the screen: it scrolls sideways or cuts off a text.';
+    case 'keepsFocus':
+      return met
+        ? 'An element has the keyboard focus.'
+        : 'The last key left the keyboard focus on no element, so the next one starts from the top of the page.';
     case 'lacksFault':
       return met
         ? `Locator ${locator} is shown without the fault ${check.value}.`
@@ -159,6 +164,8 @@ function assertionTargetOf(page: Page, locator: Locator | undefined, matcher: Ex
   switch (matcher.subject) {
     case 'width':
       return expect.poll(() => pageFitsWidth(page), { timeout });
+    case 'focus':
+      return expect.poll(() => hasKeyboardFocus(page), { timeout });
     case 'display': {
       const poll = expect.poll(() => displayFaultsOf(locator!, timeout), { timeout });
       return matcher.negated ? poll.not : poll;
@@ -192,6 +199,9 @@ async function evaluateCheck(
   const matcher = EXPECTATION_MATCHERS[assertion];
   const incomplete = incompleteCheck(check, matcher);
   if (incomplete) return { status: 'unknown', detail: incomplete };
+
+  const noFocusToKeep = matcher.subject === 'focus' ? await whyNoFocusToKeep(page) : undefined;
+  if (noFocusToKeep) return { status: 'unknown', detail: noFocusToKeep };
 
   const isAbsenceCheck = assertion === 'hidden' || (assertion === 'count' && expectedCount === 0);
   if (requirePriorPresence && isAbsenceCheck && !(await wasLocatorSeen(page, locatorInput!))) {
@@ -282,6 +292,9 @@ export async function verifyExpectation(
   };
 }
 
+/** What may come between a key and the check of where it left the focus. */
+const KEEPS_LAST_KEY = new Set(['verifyExpectation', 'waitFor']);
+
 /**
  * Tracks every page that has ever been the active tab within one flow, keyed by a stable id assigned
  * in opening order ("tab-0" is the tab the flow started on). Only `openTab`/`switchTab` (Talia) read
@@ -342,6 +355,7 @@ export async function executeToolCall(
     throw error;
   }
   if (call.name !== 'verifyExpectation') await rememberPage(page);
+  if (!KEEPS_LAST_KEY.has(call.name)) forgetKey(page);
   const tabsBefore = tabs ? new Set(tabs.keys()) : undefined;
   let result: ToolCallResult;
   try {
