@@ -47,6 +47,8 @@ export class GeminiProvider implements LlmProvider {
   ) {
     this.client = new GoogleGenAI({
       apiKey,
+      // The SDK defaults to `v1`, which lacks the `gemini-*-latest` aliases and some preview models.
+      apiVersion: 'v1beta',
       httpOptions: { timeout: HOSTED_PROVIDER_REQUEST_TIMEOUT_MS, retryOptions: { attempts: 1 } },
     });
     this.model = model;
@@ -132,8 +134,8 @@ export class GeminiProvider implements LlmProvider {
       },
     );
     const response = result;
-    const responseHeaders = response.sdkHttpResponse?.responseInternal.headers;
-    if (responseHeaders) this.rateLimits.observe(`gemini:${this.model}`, responseHeaders);
+    const responseHeaders = response.sdkHttpResponse?.headers;
+    if (responseHeaders) this.rateLimits.observe(`gemini:${this.model}`, new Headers(responseHeaders));
 
     const usage = response.usageMetadata;
     this.logger.debug('provider.response_received', 'Gemini response received', {
