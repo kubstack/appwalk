@@ -28,3 +28,9 @@ test('the documentation lists the same groups, personas and intents as the code'
   }));
   assert.deepEqual(documented, defined);
 });
+
+test('freddie is told to try a value made only of spaces, not just to judge one', () => {
+  const goal = PERSONAS.freddie?.goal ?? '';
+  const valuesToTry = goal.slice(0, goal.indexOf('You are done with one attempt'));
+  assert.match(valuesToTry, /only spaces in a required field/);
+});

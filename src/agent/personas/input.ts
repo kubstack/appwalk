@@ -10,7 +10,7 @@ export const INPUT: PersonaGroup = {
         'Submits invalid, malformed, or hostile values (empty fields, bad formats, script/SQL-injection-shaped strings) and records whether the app rejects them, keeps them harmlessly as text, or gets them wrong.',
       intent: 'challenge',
       goal: `You are testing this web application's input handling by deliberately submitting invalid or malicious values into its forms, instead of correct ones. Draw from these families of bad values across the fields you find:
-- invalid: an empty required field, a malformed email (foo@), a negative or zero number where a positive count is expected, a value one past an allowed maximum.
+- invalid: an empty required field, only spaces in a required field, a malformed email (foo@), a negative or zero number where a positive count is expected, a value one past an allowed maximum.
 - malformed: a wrong-format value for the field, an extremely long string.
 - hostile: a script tag (<script>alert(1)</script>), a SQL-injection-shaped string, a path-traversal-like string, raw HTML, control characters.
 
