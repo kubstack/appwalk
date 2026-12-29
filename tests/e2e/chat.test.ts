@@ -197,7 +197,7 @@ describe('appwalk chat', { concurrency: true }, () => {
 
       const again = await run('finish');
       assert.equal(again.failed, true);
-      assert.match(again.text, /has already ended by itself/);
+      assert.match(again.text, /that one has already ended/);
 
       await act('click', openOrder);
       assert.match((await run('finish')).text, /Not ended yet: [^\n]*not recorded/);
@@ -206,6 +206,28 @@ describe('appwalk chat', { concurrency: true }, () => {
       assert.match(text, /start at http:\S+\n\s+1\) Click role=link\[name="Open order"\]/);
       assert.match(text, /Mia, the Mobile Baseline\n\s+- 1 step\(s\) whose result was not recorded/);
       assert.match(text, /stopped before the end/);
+    });
+  });
+
+  test('a late result and a late finish for one persona do not end the next one', async () => {
+    await withChat(async ({ site, run, act }) => {
+      const runs = [{ persona: 'noah' }, { persona: 'mia', scope: 'Orders on a phone' }, { persona: 'audrey' }];
+      await run('prepare', JSON.stringify({ url: `${site}/`, runs }));
+      await run('start');
+      await act('setViewportSize', { width: 390, height: 844 });
+      assert.match((await run('finish')).text, /Not ended yet/);
+      assert.match((await run('finish')).text, /the next one starts[\s\S]*Orders on a phone/);
+
+      const late = { title: 'Phone size', summary: 'Changed the size only.', outcome: 'not_tested' };
+      assert.match(await act('flowComplete', late), /Nothing was recorded or ended/);
+      assert.equal((await run('finish')).failed, true);
+
+      await act('click', openOrder);
+      await act('verifyExpectation', paid);
+      await act('flowComplete', asExpected);
+      const { text } = await run('stop');
+      assert.match(text, /Mia, the Mobile Baseline\n\s+- Open an order/);
+      assert.doesNotMatch(text, /Phone size/);
     });
   });
 

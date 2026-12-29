@@ -86,11 +86,6 @@ export class ChatAgent implements LlmProvider {
     return { ...question, text: `${this.briefing}\n\n${this.fullText}` };
   }
 
-  /** Whether the assistant took any action as the current persona. */
-  get hasActed(): boolean {
-    return this.actedInRun;
-  }
-
   /** Called before each persona of the walk. */
   nextRun(): this {
     this.finishing = false;
@@ -127,6 +122,7 @@ export class ChatAgent implements LlmProvider {
       );
     }
     if (name === PROPOSE) return this.reply({ type: 'text', text: JSON.stringify(input) });
+    if (name === 'flowComplete') this.assertActedInRun();
     this.finishing = false;
     this.actions += 1;
     this.reply({ type: 'tool_call', toolCall: { id: `chat-${this.actions}`, name, input } });
@@ -136,14 +132,28 @@ export class ChatAgent implements LlmProvider {
   /** Ends the exploration of the current persona, keeping the flows completed so far. In the middle of a flow, the
    * exploration first asks for it, and finishing again leaves it out. */
   finish(): void {
-    this.finishing = true;
-    this.reply({ type: 'text', text: '' });
+    this.assertActedInRun();
+    this.endRun();
   }
 
   /** The assistant does not come back: every question from now on ends its exploration. */
   leave(): void {
     this.left = true;
-    if (this.answer) this.finish();
+    if (this.answer) this.endRun();
+  }
+
+  /** A persona can end without the assistant noticing, by its last action for example. What the assistant then still
+   * records or ends is meant for that one, and must not count for the next, which has done nothing yet. */
+  private assertActedInRun(): void {
+    if (!this.question || this.actedInRun) return;
+    throw new Error(
+      'Nothing was recorded or ended: the current persona has not done anything yet. If this was meant for the persona before, that one has already ended. Explore as the current one. `look` with `full` repeats its instructions.',
+    );
+  }
+
+  private endRun(): void {
+    this.finishing = true;
+    this.reply({ type: 'text', text: '' });
   }
 
   private briefingFor(systemPrompt: string, tools: ToolDefinition[]): string[] {
