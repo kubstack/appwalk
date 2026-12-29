@@ -11,6 +11,11 @@ import {
 } from '../../../src/browser/page-faults.js';
 import { listen } from '../scripted-model.js';
 
+/** A text in a box too narrow for it, which may break anywhere. */
+function narrow(text: string, style = ''): string {
+  return `<div style="width: 60px; font: 16px Arial; overflow-wrap: anywhere; ${style}">${text}</div>`;
+}
+
 // A fault counts as a confirmed bug, so a page that is fine must never have one.
 const PAGES: Array<{ what: string; html: string; faults: PageFault[] }> = [
   { what: 'an ordinary page', html: '<nav>Menu</nav><main><h1>Labels</h1></main>', faults: [] },
@@ -58,6 +63,70 @@ const PAGES: Array<{ what: string; html: string; faults: PageFault[] }> = [
     html: '<p>$NaN</p><script>setTimeout(() => { document.querySelector("p").textContent = "$12" }, 400)</script>',
     faults: [],
   },
+  { what: 'a price broken in the middle', html: narrow('$1,234.56'), faults: ['broken-word'] },
+  { what: 'a price with a unit', html: narrow('$15.49/month', 'width: 40px'), faults: ['broken-word'] },
+  { what: 'a word broken in the middle', html: narrow('Subscription,'), faults: ['broken-word'] },
+  {
+    what: 'a word in a table that leaves it no room',
+    html: `<table style="width: 60px; table-layout: fixed; word-break: break-all"><td>Monthly<td>Yearly</table>`,
+    faults: ['broken-word'],
+  },
+  {
+    what: 'texts that break where they may',
+    html: ['well-known fact', '2026-12-29', '$10 / year', 'Sub&shy;scrip&shy;tion']
+      .map((text) => narrow(text))
+      .join(''),
+    faults: [],
+  },
+  {
+    what: 'texts that have to break somewhere',
+    html: [
+      'christopher.montgomery@example.com',
+      'https://example.com/pricing',
+      '9f8e7d6c5b4a39281706',
+      'getElementById',
+      'Rechtsschutzversicherungsgesellschaften',
+      'これは日本語の長い文章です',
+      'กรุงเทพมหานคร',
+      '<code>Subscription</code>',
+    ]
+      .map((text) => narrow(text))
+      .join(''),
+    faults: [],
+  },
+  { what: 'a word the browser may hyphenate', html: narrow('Subscription', 'hyphens: auto'), faults: [] },
+  {
+    what: 'a word too large for a phone',
+    html: narrow('Subscription', 'font-size: 120px; width: 600px'),
+    faults: [],
+  },
+  {
+    what: 'signs written from top to bottom',
+    html: narrow('SALE', 'width: 1px') + narrow('Subscription', 'writing-mode: vertical-rl; height: 40px'),
+    faults: [],
+  },
+  {
+    what: 'a large first letter',
+    html: `<style>p::first-letter { font-size: 80px } p + p::first-letter { float: left }</style><p>Once upon</p><p>Once upon</p>`,
+    faults: [],
+  },
+  {
+    what: 'words a user does not see',
+    html:
+      narrow('Subscription', 'visibility: hidden') +
+      narrow('Subscription', 'width: 1px; height: 1px; overflow: hidden; position: absolute') +
+      `<nav style="width: 0; overflow: hidden">${narrow('Subscription', 'width: 20px')}</nav>` +
+      `<nav style="height: 0; overflow: hidden">${narrow('Subscription')}</nav>` +
+      narrow('Subscription', 'position: absolute; left: -999px'),
+    faults: [],
+  },
+  {
+    what: 'a menu that is just opening',
+    html:
+      narrow('Subscription') +
+      `<script>setTimeout(() => { document.querySelector('div').style.width = 'auto' }, 400)</script>`,
+    faults: [],
+  },
   { what: 'nothing at all', html: '<div id="app"></div>', faults: ['blank'] },
   {
     what: 'a menu and a floating help button around nothing',
@@ -95,6 +164,28 @@ test('a page has a fault only when a user would see it', async () => {
     }
     await page.goto(`data:text/plain,${'long'.repeat(900)}`);
     assert.deepEqual(await detectPageFaults(page), [], 'a text file is not a page');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a broken word is told by its parts', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    const detailOf = async (html: string) => {
+      await page.setContent(`<meta name="viewport" content="width=device-width">${html}`);
+      return (await observePageFaults(page))[0]?.detail;
+    };
+    const table = '<div style="width: 5ch; font: 16px monospace; overflow-wrap: anywhere">';
+    assert.equal(
+      await detailOf(`${table}$1,400</div>`),
+      'On a screen 390 px wide, "$1,400" is broken into "$1,40" and "0".',
+    );
+    assert.equal(
+      await detailOf(`${table}Subscription Yearly in use</div>`),
+      'On a screen 390 px wide, "Subscription" is broken into "Subsc", "ripti" and "on". 1 more is broken too.',
+    );
   } finally {
     await browser.close();
   }

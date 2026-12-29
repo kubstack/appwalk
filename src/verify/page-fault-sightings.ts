@@ -26,14 +26,19 @@ function sameSite(left: string, right: string): boolean {
 
 /**
  * The faults of the pages a flow went through, each page once. A start page that is already too wide most often
- * shares the cause with the pages after it (a header that is too wide), so it speaks for them.
+ * shares the cause with the pages after it (a header that is too wide), so it speaks for them. So does one that breaks
+ * the same words.
  */
 export function pageFaultSightings(start: SeenPage, steps: readonly SeenPage[]): PageFaultSighting[] {
-  const startsWide = pageFaultsOf(start.snapshot).some(({ fault }) => fault === 'wide');
+  const startFaults = pageFaultsOf(start.snapshot);
+  const isOnStart = ({ fault, detail }: SeenPageFault): boolean =>
+    startFaults.some(
+      (seen) => seen.fault === fault && (fault === 'wide' || (fault === 'broken-word' && seen.detail === detail)),
+    );
   const sightings = [start, ...steps].flatMap(({ url, snapshot }, position) =>
     sameSite(url, start.url)
       ? pageFaultsOf(snapshot)
-          .filter(({ fault }) => fault !== 'wide' || !startsWide || position === 0)
+          .filter((seen) => position === 0 || !isOnStart(seen))
           .map((seen) => ({ ...seen, url }))
       : [],
   );
@@ -58,6 +63,11 @@ export function describePageFault({ fault, url, detail }: PageFaultSighting): { 
       return {
         title: `The page ${page} shows a broken value`,
         summary: 'It says NaN, [object Object] or Invalid Date where a value belongs.',
+      };
+    case 'broken-word':
+      return {
+        title: `The page ${page} breaks a word or a number in the middle`,
+        summary: detail ?? 'A part of it is on the next line.',
       };
     case 'blank':
       return { title: `The page ${page} stays blank`, summary: 'There is no message that says why.' };
