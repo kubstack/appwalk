@@ -23,6 +23,9 @@ jobs:
       - run: npm install -g npm@11.21.3
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      # npm publish runs "prepublishOnly" (typecheck, lint, format, build, test) automatically before publishing.
+      - run: npm run check
+      # The packed file is published, not the directory: packing leaves the bundled packages out of package.json, and
+      # the registry has to be told the same (scripts/bundled-packages.mjs).
+      - run: npm pack
       # Authenticates via OIDC trusted publishing (configured on npmjs.com) — no token needed.
-      - run: npm publish --provenance --access public
+      - run: npm publish ./kubstack-appwalk-*.tgz --provenance --access public
