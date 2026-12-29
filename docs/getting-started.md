@@ -2,6 +2,8 @@
 
 This guide takes a new user with nothing installed to a generated Playwright test.
 
+No API key? Use Appwalk [in a Claude or ChatGPT chat](chat.md) with your subscription.
+
 ## Before you start
 
 Use Appwalk only on applications you own or have permission to test. By default it stops requests that would change data, but with `safety.allow` or `--allow-destructive` it can create, change and delete things for real. Some personas also try what a site should refuse, such as opening the records of another user or pages behind a login.
