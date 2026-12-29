@@ -14,7 +14,7 @@ import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { assertOriginAllowed } from '../safety/origin-policy.js';
 import { firstShown, markLocatorSeen, rememberAction, rememberPage, wasLocatorSeen } from './locator-presence.js';
-import { EXPECTATION_MATCHERS, isMeasured, type ExpectationMatcher } from '../expectation-matchers.js';
+import { EXPECTATION_MATCHERS, type ExpectationMatcher } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { validateToolInput } from './validation.js';
 import { TOOL_DEFINITIONS } from './tool-definitions.js';
@@ -163,20 +163,45 @@ async function textOf(locator: Locator, count: number): Promise<string[] | undef
   return texts?.map((text) => text.slice(0, MAX_MATCHED_TEXT_CHARS));
 }
 
-function assertionTargetOf(page: Page, locator: Locator | undefined, matcher: ExpectationMatcher, timeout: number) {
-  switch (matcher.subject) {
+/** How to take one reading of what a check measures, or nothing when Playwright has an assertion for the check. */
+function measurementOf(
+  page: Page,
+  locator: Locator | undefined,
+  { subject }: ExpectationMatcher,
+): ((timeoutMs: number) => Promise<unknown>) | undefined {
+  switch (subject) {
     case 'width':
-      return expect.poll(() => pageFitsWidth(page), { timeout });
+      return () => pageFitsWidth(page);
     case 'focus':
-      return expect.poll(() => hasKeyboardFocus(page), { timeout });
-    case 'display': {
-      const poll = expect.poll(() => displayFaultsOf(locator!, timeout), { timeout });
-      return matcher.negated ? poll.not : poll;
-    }
+      return () => hasKeyboardFocus(page);
+    case 'display':
+      return (timeoutMs) => displayFaultsOf(locator!, timeoutMs);
     case 'page':
-      return matcher.negated ? expect(page).not : expect(page);
     case 'locator':
-      return matcher.negated ? expect(locator!).not : expect(locator!);
+      return undefined;
+  }
+}
+
+/** Runs the matcher of a check on its target and throws when it does not hold. The matcher is named by the shared table;
+ * page, locator and value assertions have different method sets, so the call goes through a plain function type. */
+async function assertMatcher(
+  target: { not: unknown },
+  check: ExpectationCheck,
+  matcher: ExpectationMatcher,
+  options?: { timeout: number },
+): Promise<void> {
+  const assertion = (matcher.negated ? target.not : target) as Record<string, (...args: unknown[]) => unknown>;
+  await assertion[matcher.matcher]!(...matcherArguments(check, matcher), ...(options ? [options] : []));
+}
+
+/** Whether the matcher of a check holds on its target. An error that kept it from running is thrown. */
+async function holds(target: { not: unknown }, check: ExpectationCheck, matcher: ExpectationMatcher): Promise<boolean> {
+  try {
+    await assertMatcher(target, check, matcher);
+    return true;
+  } catch (error) {
+    if (!assertionFailure(error)) throw error;
+    return false;
   }
 }
 
@@ -273,20 +298,31 @@ async function evaluateCheck(
 
   // A Playwright timeout of 0 means no limit; the shortest real one still reads the page once.
   const timeout = Math.max(1, timeoutMs);
-  const assertionTarget = assertionTargetOf(page, locator, matcher, timeout);
-  // The matcher is named by the shared table; page and locator assertions have different method sets, so the call
-  // goes through a plain function type.
-  const run = (assertionTarget as unknown as Record<string, (...args: unknown[]) => Promise<void>>)[matcher.matcher]!;
-  try {
-    // A measurement is polled for that long by its subject already.
-    const options = isMeasured(assertion) ? [] : [{ timeout }];
-    await run.call(assertionTarget, ...matcherArguments(check, matcher), ...options);
+  const metOutcome = async (): Promise<CheckOutcome> => {
     const present = await countNow();
     return {
       status: 'met',
       detail: outcomeDetail(check, true, undefined),
       ...(locator && present > 0 ? { matchedText: await textOf(locator, present) } : {}),
     };
+  };
+
+  const measure = measurementOf(page, locator, matcher);
+  if (measure) {
+    const poll = expect.poll(() => measure(timeout), { timeout });
+    if (await holds(poll, check, matcher).catch(() => false)) return metOutcome();
+    if (locator && (await countNow()) === 0)
+      return { status: 'unknown', detail: `Locator ${locatorInput} matched nothing, so there is nothing to measure.` };
+    // The wait also ends when the page was too slow to be measured in time, which says nothing about what is on it. So
+    // one more reading decides, and is given the time it needs.
+    const reading = await measure(ACTION_TIMEOUT_MS);
+    if (await holds(expect(reading), check, matcher)) return metOutcome();
+    return { status: 'violated', detail: outcomeDetail(check, false, reading) };
+  }
+
+  try {
+    await assertMatcher(matcher.subject === 'page' ? expect(page) : expect(locator!), check, matcher, { timeout });
+    return await metOutcome();
   } catch (error) {
     const failure = assertionFailure(error);
     if (!failure) throw error;
@@ -302,11 +338,7 @@ async function evaluateCheck(
     const gone = usesEarlierPages && (present === 0 || assertion !== 'containsText');
     const goneOutcome = gone ? await outcomeOfGone(page, check) : undefined;
     if (goneOutcome) return goneOutcome;
-    if (matcher.subject !== 'display')
-      return { status: 'violated', detail: outcomeDetail(check, false, failure.actual) };
-    if (present === 0)
-      return { status: 'unknown', detail: `Locator ${locatorInput} matched nothing, so there is nothing to measure.` };
-    return { status: 'violated', detail: outcomeDetail(check, false, await displayFaultsOf(locator!, timeout)) };
+    return { status: 'violated', detail: outcomeDetail(check, false, failure.actual) };
   }
 }
 
