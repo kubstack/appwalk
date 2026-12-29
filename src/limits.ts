@@ -13,3 +13,7 @@ export function assertValidBurstCount(value: unknown, prefix = 'burst'): asserts
     throw new Error(`${prefix}: count must be a safe integer between ${BURST_MIN_COUNT} and ${BURST_MAX_COUNT}.`);
   }
 }
+
+/** How long a page may stay busy with an action, such as working through a large file, before it is given up on. Until
+ * then nothing can be read from it, although the action itself went well. */
+export const BUSY_PAGE_TIMEOUT_MS = 15_000;

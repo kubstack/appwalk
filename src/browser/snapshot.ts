@@ -1,4 +1,5 @@
 import type { JSHandle, Page } from 'playwright';
+import { BUSY_PAGE_TIMEOUT_MS } from '../limits.js';
 import type { StepResult } from '../types.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
 import { formatBrowserMessage, readBrowserMessage } from './browser-message.js';
@@ -106,9 +107,13 @@ async function capturePageObservation(page: Page): Promise<PageObservation> {
   }
 }
 
+/** What to read of a page: the body, or the whole of a document that never gets one, such as a picture opened by its
+ * address. Waiting for a body there would only end with the time limit. */
+const PAGE_CONTENT = 'body, frameset, :root:not(html)';
+
 async function capturePageObservationOnce(page: Page): Promise<PageObservation> {
   const [accessibilityTree, faults, browserMessage, domHandle] = await Promise.all([
-    page.locator('body').ariaSnapshot(),
+    page.locator(PAGE_CONTENT).ariaSnapshot({ timeout: BUSY_PAGE_TIMEOUT_MS }),
     observePageFaults(page),
     readBrowserMessage(page),
     page.evaluateHandle((contentOverflows) => {

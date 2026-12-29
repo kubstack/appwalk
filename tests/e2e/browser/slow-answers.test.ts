@@ -73,3 +73,24 @@ test('an answer that does not come is said, and a simulated delay is not waited 
   const meanwhile = await click(slow, 'text="Book"');
   assert.match(meanwhile.snapshot, /heading "Home"/, 'the persona sees the page while it waits');
 });
+
+test('an action after which the page is busy for a while went well, and its outcome is read', async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<button>Open</button><p></p><script>
+    document.querySelector('button').onclick = () => setTimeout(() => {
+      for (const end = Date.now() + 7000; Date.now() < end; );
+      document.querySelector('p').textContent = 'Opened';
+    });
+  </script>`);
+  assert.match((await click(page, 'text="Open"')).snapshot, /paragraph: Opened/);
+});
+
+test('a picture opened by its address is read at once, although it has no body', async () => {
+  const page = await browser.newPage();
+  const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><text y="20">Plan</text></svg>';
+  await page.route('**/plan.svg', (route) => route.fulfill({ contentType: 'image/svg+xml', body: picture }));
+  const startedAt = Date.now();
+  const { snapshot } = await navigate(page, 'http://127.0.0.1/plan.svg');
+  assert.match(snapshot, /Plan/);
+  assert.ok(Date.now() - startedAt < 5000, 'nothing is waited for');
+});
