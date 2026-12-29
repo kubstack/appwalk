@@ -264,8 +264,11 @@ function actionToStatement(
     // against the id the runtime assigned.
     case 'openTab':
       return `{ const url = page.url(); const newPage = await page.context().newPage(); await newPage.goto(url); tabs[\`tab-\${Object.keys(tabs).length}\`] = page = newPage;${trackPopups ? ' registerPopupPage(newPage);' : ''} }`;
-    case 'switchTab':
-      return `page = tabs['${escapeJsString(input.tabId as string)}'];`;
+    // A tab the application opens is known only once its page starts to answer, which can be long after the click.
+    case 'switchTab': {
+      const tabId = escapeJsString(input.tabId as string);
+      return `await expect.poll(() => Object.keys(tabs)).toContain('${tabId}'); page = tabs['${tabId}'];`;
+    }
     // Closes just the context, not the shared `browser` fixture the test runner owns — closing that
     // would break the runner, not just this one test's simulated "browser restart".
     case 'reopenBrowser':

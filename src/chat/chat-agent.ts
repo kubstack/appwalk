@@ -83,7 +83,7 @@ export class ChatAgent implements LlmProvider {
   get pendingQuestionInFull(): Question | undefined {
     const { question } = this;
     if (!question) return undefined;
-    return { ...question, text: `${this.briefing}\n\n${this.fullText}` };
+    return { ...question, text: [this.briefing, this.fullText, ...this.lastPageIfMissing(question)].join('\n\n') };
   }
 
   /** Called before each persona of the walk. */
@@ -149,6 +149,12 @@ export class ChatAgent implements LlmProvider {
     throw new Error(
       'Nothing was recorded or ended: the current persona has not done anything yet. If this was meant for the persona before, that one has already ended. Explore as the current one. `look` with `full` repeats its instructions.',
     );
+  }
+
+  /** The answer to a failed action says only what went wrong. */
+  private lastPageIfMissing({ wantsScenarios }: Question): string[] {
+    if (wantsScenarios || this.page === undefined || pageIn(this.fullText) !== undefined) return [];
+    return [`This answer came without the page. It was last shown like this:\n${pageContent(this.page)}`];
   }
 
   private endRun(): void {

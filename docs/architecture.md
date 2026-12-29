@@ -64,6 +64,8 @@ The agent's narrative is useful for naming and explanation, but generated action
 
 A test runs later than its flow, on data that has moved on. Which numbers it leaves open is decided in one place (`src/codegen/changing-numbers.ts`). When a flow only opened pages and looked at them, a number there is not its doing, so "1 active · 3 archived" is checked as any number of active and any number of archived, and "4 rows" as at least one. The number stays once the flow typed, chose, clicked something that left it on the same page, saved something, or opened an address with a query, because it may be the result of that. It also stays in a check of an expectation the user gave, in a check that shows a problem, and in a response scenario, whose captured responses never change. What this cannot tell is a wrong number on a page that was only opened, and words that change with the data, such as the name of a record or a month.
 
+A tab that the application opens itself exists for Playwright only once its page starts to answer. A generated test therefore waits for the tab before it goes on in it, for as long as any other check (`expect.timeout` of the Playwright configuration, 5 seconds by default).
+
 Evidence is written in its stored form: secrets are blanked, and a value that equals the login username or password becomes a reference (see [Reports and artifacts](reports.md#data-handling)). That form is for people and for generation. Replay never reads it: the orchestration keeps the steps as the agent actually performed them, in memory, and replay reproduces those. Generation resolves the references against the credentials it is given.
 
 ## Provider contract

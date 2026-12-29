@@ -462,7 +462,7 @@ test('generated tab flows register popups opened by the application', () => {
   assert.match(spec, /tabs\[newId\] = popup;/);
   assert.match(spec, /registerPopupPage\(popup\);/);
   assert.match(spec, /registerPopupPage\(page\);/);
-  assert.match(spec, /page = tabs\['tab-1'\];/);
+  assert.match(spec, /toContain\('tab-1'\); page = tabs\['tab-1'\];/);
 });
 
 test('generates a genuine context-wide setOffline call, not a route mock', () => {

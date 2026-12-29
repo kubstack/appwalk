@@ -545,3 +545,28 @@ test('a test of a page the flow only opened passes when there are more records, 
   assert.match(grown.output, /3 passed/);
   assert.match(broken.output, /3 failed/);
 });
+
+test('a generated test waits for a tab that the application opens slowly', async () => {
+  const { status, output } = await runGeneratedSuite(
+    [
+      {
+        name: 'Read the report in its own tab',
+        entries: [
+          entry('click', { locator: 'text="Report"' }),
+          entry('switchTab', { tabId: 'tab-1' }),
+          entry('click', { locator: 'text="Details"' }),
+        ],
+      },
+    ],
+    '',
+    (request, response) => {
+      const respond = (body: string) => {
+        response.writeHead(200, { 'content-type': 'text/html' });
+        response.end(`<!doctype html>${body}`);
+      };
+      if (request.url === '/report') setTimeout(() => respond('<button>Details</button>'), 1000);
+      else respond('<a href="/report" target="_blank">Report</a>');
+    },
+  );
+  assert.equal(status, 0, output);
+});
