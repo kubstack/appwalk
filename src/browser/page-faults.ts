@@ -1,24 +1,27 @@
 import type { Page } from 'playwright';
 import { textsOf } from './element-text.js';
 import { describeOverflow, pageFitsWidth } from './page-width.js';
+import { serverErrorStatus } from './server-error.js';
 
 /**
- * What is wrong with a page whatever the application is for: it is wider than the screen (`wide`), it shows nothing at all
- * (`blank`), its header and menus are there but nothing where its content belongs (`no-content`), or it shows what is
- * left when its code fails to make a value, such as "$NaN" (`broken-value`).
+ * What is wrong with a page whatever the application is for: the server failed to make it (`server-error`), it is wider
+ * than the screen (`wide`), it shows nothing at all (`blank`), its header and menus are there but nothing where its
+ * content belongs (`no-content`), or it shows what is left when its code fails to make a value, such as "$NaN"
+ * (`broken-value`).
  */
-export type PageFault = 'wide' | 'blank' | 'no-content' | 'broken-value';
+export type PageFault = 'server-error' | 'wide' | 'blank' | 'no-content' | 'broken-value';
 
 /** A fault as it was seen on one page, with what was measured about it. */
 export interface SeenPageFault {
   fault: PageFault;
-  /** A sentence of its own, such as which part of the page runs past the edge. */
+  /** A sentence of its own, such as which part of the page runs past the edge, or the status of the server. */
   detail?: string;
 }
 
 /** Opens the line at the top of the observation of a page with a fault, before what was measured. The agent reads that
  * line, and so does `pageFaultsOf`. */
 const FAULT_NOTES: Record<PageFault, string> = {
+  'server-error': 'Server: the application failed to make this page.',
   wide: 'Layout: the page is wider than its own viewport (its content runs past the right edge).',
   blank: 'Content: the page shows nothing at all.',
   'no-content': 'Content: the main area of the page shows nothing.',
@@ -26,7 +29,7 @@ const FAULT_NOTES: Record<PageFault, string> = {
 };
 
 /** How the line of a fault begins, which is how the agent names it when it reports the same. */
-export const FAULT_LABELS = ['Layout', 'Content', 'Value'] as const;
+export const FAULT_LABELS = ['Server', 'Layout', 'Content', 'Value'] as const;
 export type FaultLabel = (typeof FAULT_LABELS)[number];
 
 export function faultLabelOf(fault: PageFault): FaultLabel {
@@ -66,11 +69,24 @@ export async function detectPageFaults(page: Page): Promise<PageFault[]> {
 /** The faults of the page, with what is behind each one where that can be measured. */
 export async function observePageFaults(page: Page): Promise<SeenPageFault[]> {
   const faults = await detectPageFaults(page);
-  const overflow = faults.includes('wide') ? await describeOverflow(page) : undefined;
-  return faults.map((fault) => (fault === 'wide' && overflow ? { fault, detail: overflow } : { fault }));
+  return Promise.all(
+    faults.map(async (fault) => {
+      const detail = await measuredDetail(page, fault);
+      return detail ? { fault, detail } : { fault };
+    }),
+  );
+}
+
+async function measuredDetail(page: Page, fault: PageFault): Promise<string | undefined> {
+  if (fault === 'wide') return describeOverflow(page);
+  if (fault !== 'server-error') return undefined;
+  const status = await serverErrorStatus(page);
+  return status === undefined ? undefined : `The server answered HTTP ${status}.`;
 }
 
 async function readPageFaults(page: Page): Promise<PageFault[]> {
+  // Whatever else is wrong with such a page comes from the same failure.
+  if ((await serverErrorStatus(page)) !== undefined) return ['server-error'];
   const fits = await pageFitsWidth(page);
   return [...(fits ? [] : (['wide'] as const)), ...(await readContentFaults(page))];
 }
@@ -161,7 +177,8 @@ const CONTENT_TIMEOUT_MS = 3000;
 /** Longer than notifications stay on screen before they close themselves. */
 const MESSAGE_TIMEOUT_MS = 15000;
 
-const isEmptyFault = (fault: PageFault): boolean => fault === 'blank' || fault === 'no-content';
+/** Whether the page shows nothing where something belongs, which it may still do while it is loading. */
+export const isEmptyFault = (fault: PageFault): boolean => fault === 'blank' || fault === 'no-content';
 const isEmpty = (faults: readonly PageFault[]): boolean => faults.some(isEmptyFault);
 
 /** Gives a page that shows nothing yet the time to show its content. */

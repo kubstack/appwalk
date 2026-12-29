@@ -220,7 +220,7 @@ function renderStory({ flow, state }: FlowView): string {
     parts.push(renderReplayFailure(flow.replayFailure, heading));
   } else if (state === 'open' && !flow.discoveryVerified) {
     parts.push(
-      `<h4>${heading}</h4><p>The persona did not reach a result that could be verified, so the flow was not replayed.</p>`,
+      `<h4>${heading}</h4><p>The persona did not reach a result that could be verified, so there was nothing to confirm.</p>`,
     );
   }
   if (flow.repeatedWithout) parts.push(renderNotSent(flow.repeatedWithout));

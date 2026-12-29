@@ -426,7 +426,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
           type: 'string',
           enum: [...FAULT_LABELS, 'none'],
           description:
-            'Only with outcome `problem`, when a "Layout:", "Content:" or "Value:" line was shown in this flow: which of these lines says what the problem is, or `none` when the problem is something else.',
+            'Only with outcome `problem`, when a "Server:", "Layout:", "Content:" or "Value:" line was shown in this flow: which of these lines says what the problem is, or `none` when the problem is something else.',
         },
       },
       required: ['summary', 'outcome'],

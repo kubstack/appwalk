@@ -44,6 +44,11 @@ export function pageFaultSightings(start: SeenPage, steps: readonly SeenPage[]):
 export function describePageFault({ fault, url, detail }: PageFaultSighting): { title: string; summary: string } {
   const page = URL.canParse(url) ? new URL(url).pathname : url;
   switch (fault) {
+    case 'server-error':
+      return {
+        title: `The page ${page} answers with a server error`,
+        summary: detail ?? 'The server failed to make it.',
+      };
     case 'wide':
       return {
         title: `The page ${page} is wider than the screen`,
