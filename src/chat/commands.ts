@@ -50,13 +50,16 @@ async function takeCommandsHere({ mailbox }: WalkFiles): Promise<void> {
   lines.on('line', (line) => {
     const [command, walk, action, ...json] = line.trim().split(' ');
     if (!command) return;
-    const rest = [walk, action, json.join(' ')].filter((part) => part !== undefined && part !== '') as string[];
+    const rest = [walk, action, withoutQuotes(json.join(' '))].filter((part) => part !== undefined && part !== '') as string[];
     last = last.then(() => print(command, rest));
   });
   while (isWalkRunning(mailbox)) await delay(200);
   await last;
   lines.close();
 }
+
+/** The quotes around JSON that a shell takes away, and no shell reads a line typed here. */
+const withoutQuotes = (json: string): string => json.trim().replace(/^'(.*)'$/s, '$1');
 
 async function run(command: string | undefined, rest: string[]): Promise<Answer> {
   switch (command) {

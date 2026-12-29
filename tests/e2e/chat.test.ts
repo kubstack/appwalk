@@ -246,7 +246,8 @@ describe('appwalk chat', { concurrency: true }, () => {
       await run('prepare', JSON.stringify({ url: `${site}/`, runs: [{ persona: 'noah' }] }));
       const printed = await typeHere([
         ['act', `click ${JSON.stringify(openOrder)}`],
-        ['act', `verifyExpectation ${JSON.stringify(paid)}`],
+        // With the quotes a shell would need, as the guide writes it.
+        ['act', `verifyExpectation '${JSON.stringify(paid)}'`],
         ['act', `flowComplete ${JSON.stringify(asExpected)}`],
         ['finish'],
       ]);
