@@ -20,6 +20,11 @@ updates:
       playwright:
         patterns: ['playwright', '@playwright/test']
         update-types: ['minor', 'patch']
+      # The AI SDKs are devDependencies because the build puts them into the bundle. Users get an update only with a
+      # new Appwalk release, so give this PR a "fix(deps): ..." title before merging it.
+      bundled:
+        patterns: ['openai', '@anthropic-ai/sdk', '@google/genai']
+        update-types: ['minor', 'patch']
       production:
         dependency-type: 'production'
         update-types: ['minor', 'patch']

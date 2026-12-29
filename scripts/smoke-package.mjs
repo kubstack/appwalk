@@ -4,7 +4,7 @@
 //
 //   npm run test:package
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -71,6 +71,17 @@ try {
   if (version !== expectedVersion) throw new Error(`appwalk --version printed "${version}", not ${expectedVersion}`);
   if (!run(binary, ['--help']).startsWith('Usage:')) throw new Error('appwalk --help did not print the usage');
   if (!run(binary, ['chat']).includes('prepare')) throw new Error('appwalk chat did not print its guide');
+
+  // The AI SDKs travel inside the bundle, with their licenses, and must not be installed next to it as well.
+  const installed = readdirSync(join(project, 'node_modules'));
+  const notices = readFileSync(
+    join(project, 'node_modules', '@kubstack', 'appwalk', 'dist', 'THIRD-PARTY-NOTICES.md'),
+    'utf8',
+  );
+  for (const sdk of ['openai', '@anthropic-ai/sdk', '@google/genai']) {
+    if (installed.includes(sdk.split('/')[0])) throw new Error(`Installing appwalk also installed ${sdk}`);
+    if (!notices.includes(`## ${sdk} `)) throw new Error(`The license of the bundled ${sdk} is missing`);
+  }
 
   console.log('Exploring a page with the installed command ...');
   mkdirSync(join(project, 'agent-inputs', 'uploads'), { recursive: true });

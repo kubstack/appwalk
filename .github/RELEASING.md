@@ -11,3 +11,7 @@ Appwalk uses [release-please](https://github.com/googleapis/release-please) for 
    - Merge the Release PR (squash). Repo rulesets require a review that, as sole maintainer, you can't give yourself — use the admin bypass option in the merge UI.
 4. Merging creates tag `vX.Y.Z` and a GitHub Release. The tag push triggers `.github/workflows/release.yml`, which typechecks, lints, builds, tests, and runs `npm publish --provenance --access public`.
 5. Publishing authenticates via OIDC trusted publishing configured on npmjs.com (package settings → Trusted Publisher → GitHub Actions, repo `kubstack/appwalk`, workflow `release.yml`, "Allow npm publish" enabled) — no token involved.
+
+## Updates of the AI SDKs
+
+`openai`, `@anthropic-ai/sdk` and `@google/genai` are devDependencies because the build puts them into the bundle. Someone who has Appwalk installed gets a newer SDK, including a security fix in it or in a package it uses, only from a new Appwalk release. Dependabot opens these updates as `chore(deps-dev): ...`, which releases nothing: change the title to `fix(deps): ...` before merging.
