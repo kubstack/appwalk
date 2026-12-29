@@ -105,7 +105,7 @@ export class AnthropicProvider implements LlmProvider {
     const tools = this.tools.map((tool, i) => (i === this.tools.length - 1 ? cached(tool) : tool));
     const system: Anthropic.TextBlockParam[] = [cached({ type: 'text', text: this.systemPrompt })];
     const messages = this.messages.map((message, i) => {
-      if (i !== this.messages.length - 1) return message;
+      if (i !== this.messages.length - 1 || message.role === 'system') return message;
       const content: Anthropic.ContentBlockParam[] =
         typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : message.content;
       const lastIndex = content.length - 1;
