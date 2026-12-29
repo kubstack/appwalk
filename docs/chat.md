@@ -15,7 +15,7 @@ It reads from the package how to go on, offers personas, shows the whole setup a
 At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file, `report.html`, also when nothing was found. If the file is missing, ask for it. If Appwalk wrote tests, the assistant offers them. The [other files](reports.md) of the walk, such as `report.json`, you get when you ask for them.
 
 - **Claude**: allow the domain of your site under Settings > Capabilities first, which needs a paid plan, and start a new chat.
-- **ChatGPT**: no setting was needed when this was tried.
+- **ChatGPT**: use Work, which on the web and on a phone needs the Plus plan or higher. No other setting was needed when this was tried.
 
 ## Only sites you may test
 
@@ -39,7 +39,7 @@ You do not need these; the assistant does. Each is `appwalk chat <command>`. `<w
 | `look <walk> [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation.                                                                                                                                     |
 | `stop <walk>`                  | Ends the walk. Personas that are already finished stay in the result.                                                                                                                                                               |
 
-`-` in place of the JSON reads it from the standard input. Several chats can walk side by side on one computer, as ChatGPT does it: each walk has a name and a folder of its own, and a command without a name is refused, so no chat ends or continues the walk of another. A walk that gets no command for 30 minutes ends by itself. Its setup, log and result are kept in `~/.appwalk/walks/<walk>`, and removed by the first `prepare` after a day without use. The commands reach it through files there, so nothing has to connect to anything.
+`-` in place of the JSON reads it from the standard input. Several chats can walk side by side on one computer, as ChatGPT does it: each walk has a name and a folder of its own, and a command without a name is refused, so no chat ends or continues the walk of another. A result (`act <walk> flowComplete`) or a `finish` is also refused while the current persona has not done anything yet: it was meant for the persona before, which has already ended. A walk that gets no command for 30 minutes ends by itself. Its setup, log and result are kept in `~/.appwalk/walks/<walk>`, and removed by the first `prepare` after a day without use. The commands reach it through files there, so nothing has to connect to anything.
 
 ## Settings
 

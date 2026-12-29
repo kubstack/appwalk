@@ -61,6 +61,8 @@ function generatedTest(check: Omit<ExpectationCheck, 'expectationIndex'>): strin
     [
       {
         name: 'Flow',
+        // Keeps the numbers of the check as they are, so that both sides look for the same.
+        checksUserExpectations: true,
         entries: [
           {
             index: 0,

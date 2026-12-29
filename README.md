@@ -20,7 +20,7 @@ AI personas use your web app like real users, report the problems they find and 
 
 ## Get started
 
-**In Claude or ChatGPT**, without an API key. Just send:
+**In Claude or ChatGPT**, with your subscription, without an API key. Just send:
 
 ```text
 Test https://your-app.example with the npm package @kubstack/appwalk.
