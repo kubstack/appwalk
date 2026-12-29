@@ -1,100 +1,22 @@
 #!/usr/bin/env node
-import { runChatCommand } from '../chat/commands.js';
-import { applyConfig, parseArgs } from './args.js';
-import { loadProviderKeysFromDotenv } from './dotenv-keys.js';
-import { assertProviderApiKey } from '../config.js';
-import { createExecutionDirectory } from './execution.js';
-import { generateFromManifest } from './manifest.js';
-import { finishExecution } from './finish-execution.js';
-import { exploreRuns, redactorForArgs } from './orchestrate.js';
-import { appLogger, setAppLogger } from './logger-state.js';
-import { Logger, logError, streamSupportsColor } from '../logging/logger.js';
-import { accountsOf } from '../accounts.js';
-import { ignoredCredentialsNotice } from '../auth-method.js';
-import { configurationDetails, renderConfiguration } from './configuration-log.js';
-import { renderArtifactPanel, renderExecutionSummary, type ArtifactRow } from '../report/terminal-summary.js';
 import { EXIT_CODES } from '../exit-codes.js';
+import { logError } from '../logging/logger.js';
+import { appLogger } from './logger-state.js';
 
-type CancellationSignal = 'SIGINT' | 'SIGTERM';
-
-/** Runs `work` with a signal that aborts on the first SIGINT or SIGTERM, and reports which one it was. The handler
- * is `once`, so a second signal takes Node's default action and ends the process at once. */
-async function withProcessCancellation<T>(
-  work: (signal: AbortSignal) => Promise<T>,
-): Promise<{ result: T; cancelledBy?: CancellationSignal }> {
-  const controller = new AbortController();
-  let cancelledBy: CancellationSignal | undefined;
-  const handlerFor = (name: CancellationSignal) => () => {
-    if (controller.signal.aborted) return;
-    cancelledBy = name;
-    appLogger.warn(
-      `Cancellation requested; stopping the active exploration and writing a partial report. Send ${name} again to quit at once.`,
-    );
-    controller.abort(new Error('Execution cancelled by signal.'));
-  };
-  const onInterrupt = handlerFor('SIGINT');
-  const onTerminate = handlerFor('SIGTERM');
-  process.once('SIGINT', onInterrupt);
-  process.once('SIGTERM', onTerminate);
-  try {
-    const result = await work(controller.signal);
-    return { result, cancelledBy };
-  } finally {
-    process.removeListener('SIGINT', onInterrupt);
-    process.removeListener('SIGTERM', onTerminate);
-  }
-}
-
-async function main() {
-  const [command, ...rest] = process.argv.slice(2);
+/** Loads only what the command needs. Each step of a chat starts this program again, and most of these starts only hand
+ * a message to the walk that already runs, so they must not wait for the browser and model libraries. */
+async function main(argv: string[]): Promise<void> {
+  const [command, ...rest] = argv;
   if (command === 'chat') {
+    const { runChatCommand } = await import('../chat/commands.js');
     process.exitCode = await runChatCommand(rest);
     return;
   }
-  // Before anything reads the keys, the redactor included.
-  loadProviderKeysFromDotenv();
-  const parsedArgs = parseArgs(process.argv.slice(2));
-  setAppLogger(new Logger(parsedArgs.logLevel, undefined, {}, { redactor: redactorForArgs(parsedArgs) }));
-  if (parsedArgs.command === 'generate') {
-    generateFromManifest(parsedArgs);
-    return;
-  }
-  const args = applyConfig(parsedArgs);
-  const redactor = redactorForArgs(args);
-  setAppLogger(new Logger(args.logLevel, undefined, {}, { redactor }));
-  appLogger.phase(`Starting ${args.command} execution for ${args.url}`);
-  if (args.logLevel !== 'quiet') {
-    process.stderr.write(renderConfiguration(args, redactor, streamSupportsColor(process.stderr)));
-  }
-  for (const [name, account] of Object.entries(accountsOf(args))) {
-    const ignoredCredentials = ignoredCredentialsNotice(account, name);
-    if (ignoredCredentials) appLogger.warn(ignoredCredentials);
-  }
-  appLogger.debug('execution.config_resolved', 'Execution configuration resolved', configurationDetails(args));
-  // Before the execution directory exists: a missing key is an environment problem, not a failure of every run.
-  assertProviderApiKey(args.provider!);
-  const execution = createExecutionDirectory(args.output);
-  const executionArgs = { ...args, output: execution.path };
-
-  const { result: exploredBatch, cancelledBy } = await withProcessCancellation((signal) =>
-    exploreRuns(executionArgs, execution.id, signal, redactor),
-  );
-  const batch = { ...exploredBatch, cancelledBy };
-  const { report, suite, generatedFlows } = finishExecution(batch, executionArgs, execution);
-  process.exitCode = report.exitCode;
-  if (suite) {
-    const generatedRows: ArtifactRow[] = [
-      { label: `test suite (${generatedFlows})`, value: suite.specPath },
-      ...(suite.fixtureHelperPath ? [{ label: 'fixtures', value: suite.fixtureHelperPath }] : []),
-      ...(suite.credentialsPath ? [{ label: 'local credentials', value: suite.credentialsPath }] : []),
-      ...suite.storageStatePaths.map((path) => ({ label: 'local storage state', value: path })),
-    ];
-    process.stdout.write(renderArtifactPanel('Generated', generatedRows));
-  }
-  process.stdout.write(renderExecutionSummary(report, execution.path));
+  const { runCommandLine } = await import('./command-line.js');
+  await runCommandLine(argv);
 }
 
-main().catch((err) => {
+main(process.argv.slice(2)).catch((err) => {
   appLogger.error(logError(err));
   appLogger.debug('execution.failed', 'Execution failed unexpectedly', {
     error: logError(err),
