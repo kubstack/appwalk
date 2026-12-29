@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { describeBrokenWords } from './broken-words.js';
 import { textsOf } from './element-text.js';
 import { describeOverflow, pageFitsWidth } from './page-width.js';
 import { serverErrorStatus } from './server-error.js';
@@ -6,10 +7,10 @@ import { serverErrorStatus } from './server-error.js';
 /**
  * What is wrong with a page whatever the application is for: the server failed to make it (`server-error`), it is wider
  * than the screen (`wide`), it shows nothing at all (`blank`), its header and menus are there but nothing where its
- * content belongs (`no-content`), or it shows what is left when its code fails to make a value, such as "$NaN"
- * (`broken-value`).
+ * content belongs (`no-content`), it shows what is left when its code fails to make a value, such as "$NaN"
+ * (`broken-value`), or it breaks a word or a number in the middle (`broken-word`).
  */
-export type PageFault = 'server-error' | 'wide' | 'blank' | 'no-content' | 'broken-value';
+export type PageFault = 'server-error' | 'wide' | 'blank' | 'no-content' | 'broken-value' | 'broken-word';
 
 /** A fault as it was seen on one page, with what was measured about it. */
 export interface SeenPageFault {
@@ -26,10 +27,11 @@ const FAULT_NOTES: Record<PageFault, string> = {
   blank: 'Content: the page shows nothing at all.',
   'no-content': 'Content: the main area of the page shows nothing.',
   'broken-value': 'Value: the page shows NaN, [object Object] or Invalid Date where a value belongs.',
+  'broken-word': 'Text: the page breaks a word or a number in the middle.',
 };
 
 /** How the line of a fault begins, which is how the agent names it when it reports the same. */
-export const FAULT_LABELS = ['Server', 'Layout', 'Content', 'Value'] as const;
+export const FAULT_LABELS = ['Server', 'Layout', 'Content', 'Value', 'Text'] as const;
 export type FaultLabel = (typeof FAULT_LABELS)[number];
 
 export function faultLabelOf(fault: PageFault): FaultLabel {
@@ -53,16 +55,17 @@ export function pageFaultsOf(snapshot: string): SeenPageFault[] {
   });
 }
 
-const BROKEN_VALUE_SETTLE_MS = 1000;
+const SETTLE_MS = 1000;
 
 /** Whether a text has the form of a value that failed. Someone who typed it is not shown a fault of the page. */
 export const BROKEN_VALUE_TEXT = /\bNaN\b|\[object Object\]|Invalid Date/;
 
 export async function detectPageFaults(page: Page): Promise<PageFault[]> {
   const faults = await readPageFaults(page);
-  if (!faults.includes('broken-value')) return faults;
-  // A page may show such a value for a moment, until the data it is counted from has come.
-  await page.waitForTimeout(BROKEN_VALUE_SETTLE_MS);
+  if (!faults.includes('broken-value') && !faults.includes('broken-word')) return faults;
+  // A page may show such a value for a moment, until the data it is counted from has come, and break a word while a
+  // menu opens or a font loads.
+  await page.waitForTimeout(SETTLE_MS);
   return readPageFaults(page);
 }
 
@@ -79,6 +82,7 @@ export async function observePageFaults(page: Page): Promise<SeenPageFault[]> {
 
 async function measuredDetail(page: Page, fault: PageFault): Promise<string | undefined> {
   if (fault === 'wide') return describeOverflow(page);
+  if (fault === 'broken-word') return describeBrokenWords(page);
   if (fault !== 'server-error') return undefined;
   const status = await serverErrorStatus(page);
   return status === undefined ? undefined : `The server answered HTTP ${status}.`;
@@ -88,7 +92,12 @@ async function readPageFaults(page: Page): Promise<PageFault[]> {
   // Whatever else is wrong with such a page comes from the same failure.
   if ((await serverErrorStatus(page)) !== undefined) return ['server-error'];
   const fits = await pageFitsWidth(page);
-  return [...(fits ? [] : (['wide'] as const)), ...(await readContentFaults(page))];
+  const breaksWords = (await describeBrokenWords(page)) !== undefined;
+  return [
+    ...(fits ? [] : (['wide'] as const)),
+    ...(await readContentFaults(page)),
+    ...(breaksWords ? (['broken-word'] as const) : []),
+  ];
 }
 
 function readContentFaults(page: Page): Promise<PageFault[]> {

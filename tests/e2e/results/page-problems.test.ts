@@ -105,6 +105,25 @@ test('a value the page failed to make is a confirmed problem, and one the person
   assert.deepEqual(typed.json.findings, [], typed.log);
 });
 
+test('a price broken in the middle is a confirmed problem of the page', async () => {
+  const { json, code, log } = await report(
+    'mia',
+    (base) => [
+      call('navigate', { url: `${base}/rent` }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'role=heading' }),
+      call('flowComplete', { title: 'Read the rent', summary: 'Read the rent.', outcome: 'as_expected' }),
+    ],
+    2,
+  );
+  assert.deepEqual(
+    json.findings.map(({ status, title }: { status: string; title: string }) => ({ status, title })),
+    [{ status: 'confirmed', title: 'The page /rent breaks a word or a number in the middle' }],
+    log,
+  );
+  assert.match(json.findings[0].summary, /"\$1,200" is broken into "\$1,20" and "0"\.$/);
+  assert.equal(code, 1, log);
+});
+
 test('a faulty page is one problem beside what a persona found there, and a test holds only what shows its problem', async () => {
   const check = (locator: string) => call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator });
   const { json, html, tests, code, log } = await report(

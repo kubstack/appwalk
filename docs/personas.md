@@ -103,7 +103,7 @@ Does it survive interruptions, repeated actions and failures?
 
 `uma` needs no files from you: Appwalk offers it its own [sample files](commands.md#browser-actions), valid and problematic ones. When your application expects a certain content, such as an import of its own format, put such files into the upload directory (`./agent-inputs/uploads` by default, or `--uploads-dir`). The agent is told which files exist and picks by name and size, so descriptive names such as `empty-import.csv` help.
 
-What holds for your application only, such as the right tax rate, belongs into its [expectations](#expectations), and what is wrong on any page, such as a page wider than the screen or one that answers with a server error, Appwalk [confirms by itself](reports.md#faulty-pages) whichever persona comes across it.
+What holds for your application only, such as the right tax rate, belongs into its [expectations](#expectations), and what is wrong on any page, such as a page wider than the screen, a price broken in the middle or a server error, Appwalk [confirms by itself](reports.md#faulty-pages) whichever persona comes across it.
 
 The persona list is intentionally finite and explicit. A target application does not need to support every persona; a persona should adapt to the application and report when its defining surface does not exist instead of inventing one.
 
