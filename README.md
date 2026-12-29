@@ -16,7 +16,7 @@
 
 </div>
 
-appwalk sends AI personas through your web app like real users. It reports the problems they find, with the steps to repeat them, and turns the journeys that hold up into plain Playwright tests.
+AI personas use your web app like real users, report the problems they find and write Playwright tests.
 
 ## Get started
 
