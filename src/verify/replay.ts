@@ -20,6 +20,8 @@ export interface ReplayResult {
   reproduced: boolean;
   /** Whether the selected verification mode passed after all actions executed. */
   verificationPassed: boolean;
+  /** The page the replay started on. */
+  start: Pick<StepResult, 'url' | 'snapshot'>;
   finalUrl: string;
   steps: StepResult[];
   /** The step that failed, counted from 1 like the steps in the report. */
@@ -73,13 +75,19 @@ export function stepTimeoutMs({ recordedMs = 0 }: ReplayAction): number {
   return Math.min(Math.max(recordedMs, ACTION_TIMEOUT_MS), MAX_STEP_TIMEOUT_MS);
 }
 
+/** Whether replay runs a recorded step again: a browser action that worked, not a failed attempt. */
+export function isRepeated({ toolCall, error }: Pick<ReplayableStep, 'toolCall' | 'error'>): boolean {
+  return toolCall !== undefined && !error && toolCall.name !== 'flowComplete';
+}
+
 /** Pulls out just the successful tool calls from recorded steps — replay isn't interested in the agent's failed exploratory attempts, only the sequence that actually worked. `flowComplete` isn't a browser action, so it's excluded here too. */
 export function extractActions(steps: readonly ReplayableStep[]): ReplayAction[] {
   const actions: ReplayAction[] = [];
   let recordedMs = 0;
-  for (const { toolCall, error, elapsedMs = 0 } of steps) {
+  for (const step of steps) {
+    const { toolCall, elapsedMs = 0 } = step;
     recordedMs += elapsedMs;
-    if (!toolCall || error || toolCall.name === 'flowComplete') continue;
+    if (!toolCall || !isRepeated(step)) continue;
     actions.push({ id: `replay-${actions.length}`, name: toolCall.name, input: toolCall.input, recordedMs });
     recordedMs = 0;
   }
@@ -149,6 +157,7 @@ export async function replay(
   const replayNetworkStart = recorder?.network.length ?? 0;
   const replayRuntimeErrorStart = recorder?.runtimeErrors.length ?? 0;
   const finalPage = new FinalPageMarks(flowStartUrl, replayNetworkStart, replayRuntimeErrorStart);
+  const start = { url: flowStartUrl, snapshot: flowStartSnapshot };
   tabRegistryHandle.tabs = new Map([['tab-0', page]]);
   const steps: StepResult[] = [];
   // Same scope `stability` mode uses during discovery (see `looksLikeStability` in verification.ts):
@@ -161,9 +170,7 @@ export async function replay(
   const blockedSinceStart = () => getBlockedRequests?.().slice(blockedBefore) ?? [];
 
   const pageFaults = (emptyFault?: PageFaultSighting): PageFaultSighting[] => [
-    ...pageFaultSightings({ url: flowStartUrl, snapshot: flowStartSnapshot }, steps).filter(
-      ({ fault }) => fault === 'wide' || fault === 'broken-value',
-    ),
+    ...pageFaultSightings(start, steps).filter(({ fault }) => fault === 'wide' || fault === 'broken-value'),
     ...(emptyFault ? [emptyFault] : []),
   ];
   const sourceMatched = () => variantSource?.isMatched() ?? true;
@@ -236,6 +243,7 @@ export async function replay(
       return {
         reproduced: false,
         verificationPassed: false,
+        start,
         finalUrl,
         steps,
         expectationsReproduced: false,
@@ -319,6 +327,7 @@ export async function replay(
   return {
     reproduced,
     verificationPassed,
+    start,
     finalUrl,
     steps,
     expectationsReproduced,
