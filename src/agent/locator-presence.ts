@@ -1,15 +1,28 @@
-import type { BrowserContext, Page } from 'playwright';
+import type { BrowserContext, Locator, Page } from 'playwright';
+import { expect } from 'playwright/test';
+import { textsOf } from '../browser/element-text.js';
 import { resolveLocator } from '../browser/locator.js';
 
 /** What a flow has seen: the locators that matched an element, and the pages it went through. */
 interface FlowSightings {
   locators: Set<string>;
-  /** The HTML of the pages, each as it was just before an action, the oldest first. */
-  pages: string[];
+  /** The pages, each as it was just before or after an action, the oldest first. */
+  pages: KeptPage[];
+  /** How many actions of the flow got through. */
+  actions: number;
 }
 
+interface KeptPage {
+  /** With `SHOWN` on every element that was visible: without its styles and scripts, the page cannot tell. */
+  html: string;
+  /** How many actions were done by then. */
+  after: number;
+}
+
+const SHOWN = 'data-appwalk-shown';
+
 /** Enough for a flow; a longer one forgets its oldest pages. */
-const MAX_PAGES = 40;
+const MAX_PAGES = 80;
 const MAX_PAGE_CHARS = 3_000_000;
 const PAGE_READ_TIMEOUT_MS = 2_000;
 
@@ -18,14 +31,14 @@ const PAGE_READ_TIMEOUT_MS = 2_000;
  * something went away if what it names was there to begin with: a locator with a typo, or one that never existed, is
  * "hidden" and has "count 0" from the start.
  *
- * Kept per browser context, which is what a flow is: every flow, replay and variant replay gets a new one,
- * so nothing leaks from one flow to the next and no caller has to reset anything.
+ * Kept per browser context: every flow, replay and variant replay starts in a new one, so nothing leaks from one flow to
+ * the next and no caller has to reset anything. A flow that goes on in another context takes it along.
  */
 const sightingsByContext = new WeakMap<BrowserContext, FlowSightings>();
 
 function sightingsOf(page: Page): FlowSightings {
   const context = page.context();
-  const sightings = sightingsByContext.get(context) ?? { locators: new Set(), pages: [] };
+  const sightings = sightingsByContext.get(context) ?? { locators: new Set(), pages: [], actions: 0 };
   sightingsByContext.set(context, sightings);
   return sightings;
 }
@@ -34,18 +47,40 @@ export function markLocatorSeen(page: Page, locator: string): void {
   sightingsOf(page).locators.add(locator);
 }
 
-/** Keeps the page as it is before an action, which may take away what a later check asks about. In memory only. */
+/** Counts an action that got through and keeps the page it left, which may be another one than it started on. */
+export async function rememberAction(before: Page, after: Page): Promise<void> {
+  const sightings = sightingsOf(before);
+  sightings.actions += 1;
+  sightingsByContext.set(after.context(), sightings);
+  await rememberPage(after);
+}
+
+/** Keeps the page as it is, since the next action or time may take away what a later check asks about. In memory only. */
 export async function rememberPage(page: Page): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => resolve(undefined), PAGE_READ_TIMEOUT_MS);
   });
-  const html = await Promise.race([page.content().catch(() => undefined), timeout]);
+  const html = await Promise.race([page.evaluate(htmlWithShownMarked, SHOWN).catch(() => undefined), timeout]);
   clearTimeout(timer);
-  const { pages } = sightingsOf(page);
-  if (html === undefined || html.length > MAX_PAGE_CHARS || html === pages.at(-1)) return;
-  pages.push(html);
+  const { pages, actions } = sightingsOf(page);
+  if (html === undefined || html.length > MAX_PAGE_CHARS || html === pages.at(-1)?.html) return;
+  pages.push({ html, after: actions });
   if (pages.length > MAX_PAGES) pages.shift();
+}
+
+/** Runs in the page. The marks go on a copy in a document of its own, so the application neither sees them nor runs
+ * anything for the copy. */
+function htmlWithShownMarked(mark: string): string {
+  const root = document.documentElement;
+  const copy = document.implementation.createHTMLDocument('').importNode(root, true);
+  const copies = [copy, ...copy.querySelectorAll('*')];
+  [root, ...root.querySelectorAll('*')].forEach((element, index) => {
+    const { width, height } = element.getBoundingClientRect();
+    if (width > 0 && height > 0 && element.checkVisibility({ visibilityProperty: true }))
+      copies[index]?.setAttribute(mark, '');
+  });
+  return copy.outerHTML;
 }
 
 /**
@@ -56,19 +91,63 @@ export async function rememberPage(page: Page): Promise<void> {
 export async function wasLocatorSeen(page: Page, locator: string): Promise<boolean> {
   const { locators, pages } = sightingsOf(page);
   if (locators.has(locator)) return true;
+  const seen = await findInPages(page, [...pages].reverse(), async (keptPage) =>
+    (await resolveLocator(keptPage, locator).count()) > 0 ? true : undefined,
+  );
+  if (seen) locators.add(locator);
+  return seen ?? false;
+}
+
+/** When and with what text an element was visible earlier in the flow. */
+export interface EarlierSighting {
+  /** How many actions were done by then. */
+  after: number;
+  texts: string[];
+}
+
+/** The first time the locator matched one visible element, with that text if one is given, after at least so many actions. */
+export async function firstShown(
+  page: Page,
+  locator: string,
+  { text, fromAction = 0 }: { text?: string; fromAction?: number } = {},
+): Promise<EarlierSighting | undefined> {
+  const pages = sightingsOf(page).pages.filter(({ after }) => after >= fromAction);
+  return findInPages(page, pages, async (keptPage, { after }) => {
+    const shown = resolveLocator(keptPage, locator).and(keptPage.locator(`[${SHOWN}]`));
+    if ((await shown.count()) !== 1) return undefined;
+    if (text !== undefined && !(await containsText(shown, text))) return undefined;
+    return { after, texts: await textsOf(shown) };
+  });
+}
+
+/** By the rule of the check itself. */
+function containsText(locator: Locator, text: string): Promise<boolean> {
+  return expect(locator)
+    .toContainText(text, { timeout: 1 })
+    .then(
+      () => true,
+      () => false,
+    );
+}
+
+/** The first answer that one of the kept pages gives. They are opened apart from the application: without its scripts and
+ * without the network. */
+async function findInPages<Answer>(
+  page: Page,
+  pages: readonly KeptPage[],
+  ask: (keptPage: Page, kept: KeptPage) => Promise<Answer | undefined>,
+): Promise<Answer | undefined> {
   const browser = page.context().browser();
-  if (!browser || pages.length === 0) return false;
-  // The kept pages are opened apart from the application: without its scripts and without the network.
+  if (!browser || pages.length === 0) return undefined;
   const context = await browser.newContext({ javaScriptEnabled: false, offline: true });
   try {
     const keptPage = await context.newPage();
-    for (const html of [...pages].reverse()) {
-      await keptPage.setContent(html, { waitUntil: 'commit' });
-      if ((await resolveLocator(keptPage, locator).count()) === 0) continue;
-      locators.add(locator);
-      return true;
+    for (const kept of pages) {
+      await keptPage.setContent(kept.html, { waitUntil: 'commit' });
+      const answer = await ask(keptPage, kept);
+      if (answer !== undefined) return answer;
     }
-    return false;
+    return undefined;
   } finally {
     await context.close();
   }

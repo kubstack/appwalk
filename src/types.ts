@@ -2,6 +2,10 @@ export type ExpectationStatus = 'met' | 'violated' | 'unknown';
 
 export type ExpectationAssertion =
   | 'visible'
+  /** Was visible after an action of the flow, whether or not it still is: a progress message, a notification. */
+  | 'appeared'
+  /** Was visible earlier in the flow and still is. */
+  | 'stayed'
   | 'hidden'
   | 'containsText'
   | 'urlContains'
@@ -26,6 +30,8 @@ export interface ExpectationObservation {
   expectedCount?: number;
   /** What each element of a met check said, for a check that an element is there: which record it was about. */
   matchedText?: string[];
+  /** Set when the element is gone but was visible earlier in the flow: the number of actions done by then. */
+  shownAfter?: number;
   detail: string;
 }
 

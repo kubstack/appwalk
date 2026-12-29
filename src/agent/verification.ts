@@ -86,6 +86,8 @@ function hasExplicitMetExpectation(ctx: VerificationContext): boolean {
 // hidden/unchecked/disabled, which pass by confirming something is *absent*.
 const AFFIRMATIVE_ASSERTIONS = new Set<ExpectationAssertion>([
   'visible',
+  'appeared',
+  'stayed',
   'checked',
   'enabled',
   'containsText',

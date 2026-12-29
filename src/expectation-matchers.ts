@@ -34,6 +34,9 @@ export interface ExpectationMatcher {
  */
 export const EXPECTATION_MATCHERS: Record<Exclude<ExpectationAssertion, 'unknown'>, ExpectationMatcher> = {
   visible: { subject: 'locator', negated: false, matcher: 'toBeVisible', argument: 'none', oneElement: true },
+  // Decided by the pages the flow went through as well. A test makes this assertion at the moment the element was there.
+  appeared: { subject: 'locator', negated: false, matcher: 'toBeVisible', argument: 'none', oneElement: true },
+  stayed: { subject: 'locator', negated: false, matcher: 'toBeVisible', argument: 'none', oneElement: true },
   hidden: { subject: 'locator', negated: true, matcher: 'toBeVisible', argument: 'none', oneElement: true },
   containsText: { subject: 'locator', negated: false, matcher: 'toContainText', argument: 'value', oneElement: true },
   value: { subject: 'locator', negated: false, matcher: 'toHaveValue', argument: 'value', oneElement: true },

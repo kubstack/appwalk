@@ -112,6 +112,8 @@ export interface ReportStepExpectation {
   index: number;
   status: ExpectationStatus;
   detail: string;
+  /** Set when the element was gone at the check but visible earlier in the flow: the number of actions done by then. */
+  shownAfter?: number;
 }
 
 /** What the run's checks established about one expectation, across its discovered flows. */

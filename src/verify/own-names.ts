@@ -297,7 +297,7 @@ function linksOf(snapshot: string): Array<{ name: string; href: string }> {
   });
 }
 
-const CHECKS_OF_PRESENT_ELEMENTS = new Set(['visible', 'containsText', 'count']);
+const CHECKS_OF_PRESENT_ELEMENTS = new Set(['visible', 'appeared', 'stayed', 'containsText', 'count']);
 
 /** Narrows a check whose every element showed one of the flow's own names, unless the locator already says which. */
 function checkOfOwnRecord(
