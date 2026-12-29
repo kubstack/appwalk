@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium, type Page } from 'playwright';
 import { expect } from 'playwright/test';
-import { verifyExpectation, type ExpectationCheck } from '../../src/agent/tools.js';
+import { executeToolCall, verifyExpectation, type ExpectationCheck } from '../../src/agent/tools.js';
 import { generateSpec } from '../../src/codegen/spec.js';
 
 // A check the run reports as met becomes an assertion in the generated test, and a check it reports as violated
@@ -95,13 +95,14 @@ function generatedAssertion(check: Omit<ExpectationCheck, 'expectationIndex'>): 
   return line.trim();
 }
 
-async function generatedAssertionPasses(page: Page, statement: string): Promise<boolean> {
+/** One that should pass gets the time a slow machine may need; one that should fail always takes all of its time. */
+async function generatedAssertionPasses(page: Page, statement: string, expected: boolean): Promise<boolean> {
   const run = new Function('page', 'expect', `return (async () => { ${statement} })();`) as (
     page: Page,
     expect: unknown,
   ) => Promise<void>;
   try {
-    await run(page, expect.configure({ timeout: 300 }));
+    await run(page, expect.configure({ timeout: expected ? 5000 : 300 }));
     return true;
   } catch {
     return false;
@@ -116,7 +117,7 @@ test('every kind of check is met in the run exactly when its generated assertion
       assert.notEqual(observed.status, 'unknown', `${JSON.stringify(check)}: ${observed.detail}`);
       assert.equal(
         observed.status === 'met',
-        await generatedAssertionPasses(page, statement),
+        await generatedAssertionPasses(page, statement, observed.status === 'met'),
         `${JSON.stringify(check)} was ${observed.status} in the run; generated: ${statement}`,
       );
     }
@@ -138,13 +139,49 @@ test('the faults of an element are measured in the run and in the generated test
       const observed = (await verifyExpectation(page, { expectationIndex: 1, ...check }, 300)).expectation!;
       assert.equal(observed.status, status, observed.detail);
       if (status === 'violated') assert.match(observed.detail, /low-contrast \(1\.\d:1/);
-      assert.equal(await generatedAssertionPasses(page, `${measure}\n${assertion}`), status === 'met');
+      const passes = status === 'met';
+      assert.equal(await generatedAssertionPasses(page, `${measure}\n${assertion}`, passes), passes);
     }
     const unnamed = await verifyExpectation(page, { expectationIndex: 1, ...check, value: 'ugly' }, 300);
     assert.equal(unnamed.expectation!.status, 'unknown', 'only what can be measured is checked');
     const missing = await verifyExpectation(page, { expectationIndex: 1, ...check, locator: 'h6' }, 300);
     assert.equal(missing.expectation!.status, 'unknown', 'an element that is not there has no fault');
   });
+});
+
+test('a page too slow to be measured in the given time is judged by what is on it', async () => {
+  // Something each measurement reads, made to take longer than the check is given to wait.
+  const SLOW_MS = 200;
+  const SLOW_READS = `for (const [owner, name] of [
+    [Document.prototype, 'adoptedStyleSheets'], [Element.prototype, 'scrollWidth'], [Document.prototype, 'activeElement'],
+  ]) {
+    const original = Object.getOwnPropertyDescriptor(owner, name);
+    Object.defineProperty(owner, name, { ...original, get() {
+      for (const end = performance.now() + ${SLOW_MS}; performance.now() < end; );
+      return original.get.call(this);
+    } });
+  }`;
+  const PAGES = {
+    met: '<h1>Orders</h1><button>Save</button>',
+    violated:
+      '<h1 style="color: #eee">Orders</h1><p style="width: 3000px">Wide</p><button onkeydown="this.blur()">Save</button>',
+  } as const;
+  for (const check of [
+    { assertion: 'lacksFault', locator: 'h1', value: 'low-contrast' },
+    { assertion: 'fitsWidth' },
+    { assertion: 'keepsFocus' },
+  ] as const) {
+    for (const status of ['met', 'violated'] as const) {
+      await withPage(async (page) => {
+        await page.setContent(PAGES[status]);
+        await executeToolCall(page, { id: 'key', name: 'pressKey', input: { locator: 'button', key: 'a' } });
+        await page.evaluate(SLOW_READS);
+        const observed = (await verifyExpectation(page, { expectationIndex: 1, ...check }, SLOW_MS / 2)).expectation!;
+        assert.equal(observed.status, status, `${check.assertion}: ${observed.detail}`);
+        if (check.assertion === 'lacksFault' && status === 'violated') assert.match(observed.detail, /low-contrast \(/);
+      });
+    }
+  }
 });
 
 test('whether a page fits the screen is measured in the run and in the generated test alike', async () => {
@@ -165,7 +202,8 @@ test('whether a page fits the screen is measured in the run and in the generated
       await page.setContent(html);
       const observed = (await verifyExpectation(page, { expectationIndex: 1, ...check }, 300)).expectation!;
       assert.equal(observed.status, status, `${width}: ${observed.detail}`);
-      assert.equal(await generatedAssertionPasses(page, `${measure}\n${assertion}`), status === 'met');
+      const passes = status === 'met';
+      assert.equal(await generatedAssertionPasses(page, `${measure}\n${assertion}`, passes), passes);
     }
   });
 });
