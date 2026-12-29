@@ -71,6 +71,8 @@ export interface DiscoveryManifestRun {
   personaIntent?: PersonaIntent;
   /** The persona's Playwright device profile, so `generate` reproduces the emulation the run explored with. */
   devicePreset?: string;
+  /** The persona's time zone, for the same reason. */
+  timezone?: string;
   maxSteps: number;
   scope?: string;
   expectations: string[];
@@ -156,6 +158,7 @@ export function flowsFromManifest(
       baseResponseFixtures: source?.responseFixtures,
       responseVariant: flow.responseVariant,
       devicePreset: run.devicePreset,
+      timezone: run.timezone,
       account: run.account,
     };
   });

@@ -362,6 +362,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         scenarioId,
         responseVariant: variant,
         devicePreset: baseFlow.devicePreset,
+        timezone: baseFlow.timezone,
         account: baseFlow.account,
       });
       responseVariantAudit.confirmed += 1;

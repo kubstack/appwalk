@@ -30,7 +30,7 @@ An option may be written `--name value` or `--name=value`, and the URL may stand
 appwalk generate <discovery-dir> [--flows 1,3] [-o output] [auth options]
 ```
 
-Reads `discovery.json` and `evidence.jsonl` from a previous execution. Without `--flows`, it selects only flows whose replay was confirmed. Explicitly selecting an unconfirmed flow is rejected. The device profile of each run's persona is stored in `discovery.json`, so the generated tests emulate the same device the run explored with.
+Reads `discovery.json` and `evidence.jsonl` from a previous execution. Without `--flows`, it selects only flows whose replay was confirmed. Explicitly selecting an unconfirmed flow is rejected. The device profile and the time zone of each run's persona are stored in `discovery.json`, so the generated tests run on the same device and in the same time zone the run explored with.
 
 `discovery.json` keeps no login and no path to a session. It records, for each run, which account it signed in as (`account`) and how (`auth`: `credentials`, `storageState` or `anonymous`). Every account a selected run signed in as must be given to `generate` again: the default account with `--email` and `--password` or `--storage-state`, and a named account under `accounts` in a `--config` file (only its `auth`, `accounts` and `safety.allowOrigins` are read). A missing one stops generation with the name of the run and the account. An account that was anonymous needs nothing.
 

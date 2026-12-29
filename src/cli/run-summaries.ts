@@ -30,12 +30,15 @@ export function emptySafety(): ReportSafety {
 export function runOutcome(run: ExplorationRun): {
   personaIntent: PersonaIntent | undefined;
   devicePreset: string | undefined;
+  timezone: string | undefined;
   exhausted: boolean;
   stopReason: ReportStopReason;
 } {
+  const persona = run.args.personaName ? PERSONAS[run.args.personaName] : undefined;
   return {
-    personaIntent: run.args.personaName ? PERSONAS[run.args.personaName]?.intent : undefined,
-    devicePreset: run.args.personaName ? PERSONAS[run.args.personaName]?.devicePreset : undefined,
+    personaIntent: persona?.intent,
+    devicePreset: persona?.devicePreset,
+    timezone: persona?.timezone,
     exhausted: run.discovery?.exhausted ?? false,
     stopReason: run.cancelled ? 'cancelled' : (run.discovery?.stopReason ?? (run.error ? 'error' : 'completed')),
   };

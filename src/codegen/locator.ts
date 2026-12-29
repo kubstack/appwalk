@@ -1,6 +1,7 @@
 import { parseTextFilter, parseTextLocator } from '../locator-syntax.js';
 
 const ROLE_PATTERN = /^role=([a-z]+)\[name="([^"]*)"\](?:\s*>>\s*nth=(\d+))?$/i;
+const ROLE_REGEX_PATTERN = /^role=([a-z]+)\[name=\/(.+)\/\](?:\s*>>\s*nth=(\d+))?$/i;
 const TEXT_REGEX_PATTERN = /^text=\/(.+)\/([a-z]*)$/;
 
 export function escapeJsString(value: string): string {
@@ -55,6 +56,14 @@ function toLocatorExpressionFromRoot(locator: string, root: string): string {
     let expr = `${root}.getByRole('${role}', { name: '${escapeJsString(name!)}', exact: true })`;
     if (nth !== undefined) expr += `.nth(${nth})`;
     return expr;
+  }
+
+  const roleRegexMatch = locator.match(ROLE_REGEX_PATTERN);
+  if (roleRegexMatch) {
+    const [, role, pattern, nth] = roleRegexMatch;
+    assertValidRegExp(pattern!, '');
+    const expr = `${root}.getByRole('${role}', { name: new RegExp(${serializeJsValue(pattern)}) })`;
+    return nth === undefined ? expr : `${expr}.nth(${nth})`;
   }
 
   const textLocator = parseTextLocator(locator);
