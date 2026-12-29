@@ -506,3 +506,42 @@ test('copy buttons work in generated tests, whichever context they run in', asyn
   assert.equal(run.status, 0, run.output);
   assert.match(run.output, /3 passed/);
 });
+
+test('a test of a page the flow only opened passes when there are more records, and fails when they are gone', async () => {
+  const observations = [
+    { assertion: 'containsText', locator: 'main', value: '1 active · 3 archived' },
+    { assertion: 'visible', locator: 'text="1 active · 3 archived"' },
+    { assertion: 'count', locator: 'li', expectedCount: 4 },
+  ] as const;
+  const runWith = (page: string) =>
+    runGeneratedSuite(
+      (url) =>
+        observations.map((observation) => ({
+          name: `Looks at the list with ${observation.assertion}`,
+          entries: [
+            { ...entry('navigate', { url: `${url}series` }), result: { url: `${url}series`, snapshot: '' } },
+            {
+              ...entry('verifyExpectation', { expectationIndex: 1, ...observation }),
+              result: {
+                url: `${url}series`,
+                snapshot: '',
+                expectation: { expectationIndex: 1, status: 'met', detail: '', ...observation },
+              },
+            },
+          ] as EvidenceEntry[],
+        })),
+      '',
+      (_request, response) => {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        response.end(`<!doctype html><main>${page}</main>`);
+      },
+    );
+  // The page's source breaks the line where the browser shows a space.
+  const [grown, broken] = await Promise.all([
+    runWith(`<p>12 active ·\n  1,204 archived</p><ul>${'<li>Series</li>'.repeat(9)}</ul>`),
+    runWith('<p>Something went wrong</p>'),
+  ]);
+  assert.equal(grown.status, 0, grown.output);
+  assert.match(grown.output, /3 passed/);
+  assert.match(broken.output, /3 failed/);
+});

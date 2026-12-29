@@ -371,6 +371,7 @@ export class FlowVerification {
         redactor,
       ),
       origin: 'discovered',
+      checksUserExpectations: args.expectations.length > 0,
       reportsProblem: flow.problem !== undefined,
       problemChecks: flow.problemChecks,
       sourceFlowIndex: index,

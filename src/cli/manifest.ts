@@ -150,6 +150,7 @@ export function flowsFromManifest(
       responseFixtures: flow.responseFixtures,
       origin: flow.origin,
       fixtureBaseId: fixtureBaseId(flow.runId, flow.runFlowIndex),
+      checksUserExpectations: run.expectations.length > 0,
       reportsProblem: (source ?? flow).finding !== undefined,
       problemChecks: flow.problemChecks,
       baseResponseFixtures: source?.responseFixtures,
