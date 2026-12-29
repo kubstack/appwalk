@@ -45,7 +45,7 @@ flowchart TD
 
 ## The published package
 
-`npm run build` bundles the sources and the SDKs of the AI providers into `dist`, so installing Appwalk brings only the code it runs, without the SDKs' own types and source maps. That is why the SDKs are listed under `devDependencies`. They get a file of their own (`ai-sdks-*.mjs`), which a chat command never loads. Playwright stays a normal dependency, because generated tests and `playwright install` need the same copy. The build also writes `dist/THIRD-PARTY-NOTICES.md` with the license of every bundled package (`scripts/third-party-notices.mjs`) and fails when a package has a license that is not on its list. `npm run test:package` installs the packed result and runs it.
+`npm run build` bundles the sources and the SDKs of the AI providers into `dist`, so installing Appwalk brings only the code it runs, without the SDKs' own types and source maps. The repository lists the SDKs as normal dependencies, so their updates are released like any other fix; packing leaves them out of the published `package.json` (`scripts/bundled-packages.mjs`). They get a file of their own (`ai-sdks-*.mjs`), which a chat command never loads. Playwright stays a normal dependency, because generated tests and `playwright install` need the same copy. The build also writes `dist/THIRD-PARTY-NOTICES.md` with the license of every bundled package (`scripts/third-party-notices.mjs`) and fails when a package has a license that is not on its list. `npm run test:package` installs the packed result and runs it.
 
 ## Context isolation
 

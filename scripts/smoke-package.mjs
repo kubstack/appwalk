@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { BUNDLED_PACKAGES } from './bundled-packages.mjs';
 
 const projectRoot = resolve(import.meta.dirname, '..');
 const workDirectory = mkdtempSync(join(tmpdir(), 'appwalk-package-'));
@@ -91,7 +92,7 @@ try {
   // The AI SDKs travel inside the bundle, with their licenses, and must not be installed next to it as well.
   const installed = readdirSync(join(project, 'node_modules'));
   const notices = readFileSync(join(bundle, 'THIRD-PARTY-NOTICES.md'), 'utf8');
-  for (const sdk of ['openai', '@anthropic-ai/sdk', '@google/genai']) {
+  for (const sdk of BUNDLED_PACKAGES) {
     if (installed.includes(sdk.split('/')[0])) throw new Error(`Installing appwalk also installed ${sdk}`);
     if (!notices.includes(`## ${sdk} `)) throw new Error(`The license of the bundled ${sdk} is missing`);
   }
