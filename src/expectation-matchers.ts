@@ -5,9 +5,10 @@ import type { ExpectationAssertion } from './types.js';
 export type MatcherArgument = 'true' | 'none' | 'value' | 'count' | 'urlSubstring';
 
 export interface ExpectationMatcher {
-  /** The Playwright assertion target: the check's locator, or the page (for its URL), or whether the page fits the
-   * width of the screen, which Playwright has no assertion for and which is measured. */
-  subject: 'locator' | 'page' | 'width';
+  /** The Playwright assertion target: the check's locator, or the page (for its URL), or what Playwright has no
+   * assertion for and is measured: whether the page fits the width of the screen, or the display faults of the locator's
+   * element. */
+  subject: 'locator' | 'page' | 'width' | 'display';
   /** Whether the matcher runs under `.not`. */
   negated: boolean;
   matcher:
@@ -19,6 +20,7 @@ export interface ExpectationMatcher {
     | 'toBeEnabled'
     | 'toHaveCount'
     | 'toHaveURL'
+    | 'toContain'
     | 'toBe';
   argument: MatcherArgument;
   /** Whether Playwright requires the locator to match exactly one element: all locator matchers except a count. */
@@ -43,4 +45,13 @@ export const EXPECTATION_MATCHERS: Record<Exclude<ExpectationAssertion, 'unknown
   urlContains: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'urlSubstring', oneElement: false },
   urlEquals: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'value', oneElement: false },
   fitsWidth: { subject: 'width', negated: false, matcher: 'toBe', argument: 'true', oneElement: false },
+  lacksFault: { subject: 'display', negated: true, matcher: 'toContain', argument: 'value', oneElement: true },
 };
+
+/** Whether a check is decided by a measurement and a fixed limit, so that its result does not depend on what the agent
+ * chose to look for. */
+export function isMeasured(assertion: ExpectationAssertion | undefined): boolean {
+  if (assertion === undefined || assertion === 'unknown') return false;
+  const { subject } = EXPECTATION_MATCHERS[assertion];
+  return subject === 'width' || subject === 'display';
+}

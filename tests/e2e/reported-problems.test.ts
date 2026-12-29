@@ -27,6 +27,11 @@ function application() {
         `<main><h1>Share</h1><button onclick="navigator.clipboard.writeText('link').then(() => (this.textContent = 'Copied'), () => (this.textContent = 'Not copied'))">Copy</button></main>`,
       );
     }
+    if (req.url === '/shop') {
+      return res.end(
+        `<main style="background: #111"><h1 style="color: #fff">Shop</h1><p style="color: #222">Iron axe</p><button>Buy</button></main>`,
+      );
+    }
     if (req.url === '/labels') {
       return res.end(
         `<main><h1>Labels</h1><button onclick="document.querySelector('p').textContent = 'long'.repeat(900)">Add</button><p></p></main>`,
@@ -236,6 +241,32 @@ test('a failed check of what the user expects confirms the problem reported with
   assert.equal(json.summary.suspectedFindings, 0);
   assert.equal(code, 1, log);
   assert.match(tests!, /\$347/, 'it still gets a test, which fails until the fare is right');
+});
+
+test('a fault that Appwalk measures is a confirmed problem, and its test measures it again', async () => {
+  const { json, tests, code, log } = await report(
+    'clara',
+    (base) => [
+      call('navigate', { url: `${base}/shop` }),
+      call('verifyExpectation', {
+        expectationIndex: 1,
+        assertion: 'lacksFault',
+        locator: 'text="Iron axe"',
+        value: 'low-contrast',
+      }),
+      call('flowComplete', {
+        title: 'Read the shop',
+        summary: 'Opened the shop.',
+        outcome: 'problem',
+        problem: 'The names of the goods cannot be read.',
+      }),
+    ],
+    2,
+  );
+  assert.equal(json.findings[0].status, 'confirmed', log);
+  assert.equal(code, 1, log);
+  assert.match(tests!, /evaluate\(displayFaults\)\)\.not\.toContain\('low-contrast'\);/);
+  assert.match(tests!, /function displayFaults\(/);
 });
 
 test('a copy button works in the run as it does for a user', async () => {

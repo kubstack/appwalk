@@ -121,6 +121,30 @@ test('every kind of check is met in the run exactly when its generated assertion
   });
 });
 
+test('the faults of an element are measured in the run and in the generated test alike', async () => {
+  const check = { assertion: 'lacksFault', locator: 'h1', value: 'low-contrast' } as const;
+  const spec = generatedTest(check);
+  const measure = /function displayFaults\([\s\S]*?\n\}/.exec(spec)?.[0];
+  const assertion = /await expect\.poll\(.*displayFaults.*/.exec(spec)?.[0];
+  assert.ok(measure && assertion, spec);
+  await withPage(async (page) => {
+    for (const [color, status] of [
+      ['#000', 'met'],
+      ['#eee', 'violated'],
+    ] as const) {
+      await page.setContent(`<h1 style="color: ${color}">Orders</h1>`);
+      const observed = (await verifyExpectation(page, { expectationIndex: 1, ...check }, 300)).expectation!;
+      assert.equal(observed.status, status, observed.detail);
+      if (status === 'violated') assert.match(observed.detail, /low-contrast \(1\.\d:1/);
+      assert.equal(await generatedAssertionPasses(page, `${measure}\n${assertion}`), status === 'met');
+    }
+    const unnamed = await verifyExpectation(page, { expectationIndex: 1, ...check, value: 'ugly' }, 300);
+    assert.equal(unnamed.expectation!.status, 'unknown', 'only what can be measured is checked');
+    const missing = await verifyExpectation(page, { expectationIndex: 1, ...check, locator: 'h6' }, 300);
+    assert.equal(missing.expectation!.status, 'unknown', 'an element that is not there has no fault');
+  });
+});
+
 test('whether a page fits the screen is measured in the run and in the generated test alike', async () => {
   const check = { assertion: 'fitsWidth' } as const;
   const spec = generatedTest(check);

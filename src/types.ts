@@ -13,6 +13,7 @@ export type ExpectationAssertion =
   | 'enabled'
   | 'count'
   | 'fitsWidth'
+  | 'lacksFault'
   | 'unknown';
 
 export interface ExpectationObservation {

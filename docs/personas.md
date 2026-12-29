@@ -21,7 +21,7 @@ The agent states an outcome for every flow it completes: the application behaved
 
 A flow is **verified** when the page shows the outcome its persona aims for (a confirmation, a refusal, a removal). Pages say that in too many ways to recognize them all, so a flow the agent judged to be as expected is also verified by a passing `verifyExpectation` check of something that was not on the page the flow started on. That holds also for a flow without the action its persona is known for, such as one of `max` that types nothing. Personas that check that nothing was committed (`della`, `blake`, `talia`) or that the application recovered from a failure (`gabe`) keep their stricter rules. When the agent reports a problem, a check that failed shows it, so a journey flow with one is replayed too. An agent that completes a flow without a check of its outcome is asked once to add one, and reminded of your expectations that no flow has checked yet. When the action budget is spent, it may still take up to five steps for that check; if it goes on to something else instead, the flow ends there and a new one starts.
 
-A **confirmed** finding needs evidence that replay can check again: a recorded expectation check that held or failed (one recorded as unknown says nothing), a failed request, or a runtime error, of the application: a request to another site, such as an analytics beacon that does not load, says nothing about it. When an application simply lets an attempt through (it shows another account's record, accepts a second account of the same name), nothing fails, so personas whose correct outcome is a refusal are told to record what got through as an affirmative `verifyExpectation` check of that content. Without such a check the problem stays a **suspected** one, as does a problem a journey persona reports, unless a check of an expectation you wrote failed in the flow and again in its replay, or the page itself is [faulty](reports.md#faulty-pages): it is listed in the report for a person to check, not presented as a bug. A refusal is judged on the page the flow ended on: a flow that is turned away from one protected page and then shown another has not been refused, so the requests the first page failed do not count.
+A **confirmed** finding needs evidence that replay can check again: a recorded expectation check that held or failed (one recorded as unknown says nothing), a failed request, or a runtime error, of the application: a request to another site, such as an analytics beacon that does not load, says nothing about it. When an application simply lets an attempt through (it shows another account's record, accepts a second account of the same name), nothing fails, so personas whose correct outcome is a refusal are told to record what got through as an affirmative `verifyExpectation` check of that content. Without such a check the problem stays a **suspected** one, as does a problem a journey persona reports, unless a check of an expectation you wrote, or one that Appwalk decides by a measurement (`fitsWidth`, `lacksFault`), failed in the flow and again in its replay, or the page itself is [faulty](reports.md#faulty-pages): it is listed in the report for a person to check, not presented as a bug. A refusal is judged on the page the flow ended on: a flow that is turned away from one protected page and then shown another has not been refused, so the requests the first page failed do not count.
 
 ## Built-in personas
 
@@ -31,11 +31,12 @@ Each persona is a full, specific brief, not just a label; the descriptions below
 
 Can people do what they came for?
 
-| Persona | Intent  | Focus                                                                                                                                                                                 |
-| ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `noah`  | journey | **The Newcomer.** A first-time visitor taking the most direct, obvious path a normal user would; a confusing control is a usability finding, not something to push through.           |
-| `wade`  | journey | **The Wanderer.** An inefficient real user who drifts into the less visited corners of the app, backtracks, and changes approach mid-way, but still completes a real flow by the end. |
-| `rosa`  | journey | **The Regular.** A returning, authenticated user checking that existing history, drafts, and saved state are visible, correct, and usable.                                            |
+| Persona | Intent  | Focus                                                                                                                                                                                                                                                                                    |
+| ------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `noah`  | journey | **The Newcomer.** A first-time visitor taking the most direct, obvious path a normal user would, to find out whether a newcomer reaches the goal at all.                                                                                                                                 |
+| `wade`  | journey | **The Wanderer.** An inefficient real user who drifts into the less visited corners of the app, backtracks, and changes approach mid-way, but still completes a real flow by the end.                                                                                                    |
+| `clara` | journey | **The Critic.** Looks at how the application is built to be used: text that is hard to read, buttons of one kind in three different looks, icons nobody understands, actions without a visible answer. Appwalk [measures](#what-appwalk-measures-for-clara) what can be measured for it. |
+| `rosa`  | journey | **The Regular.** A returning, authenticated user checking that existing history, drafts, and saved state are visible, correct, and usable.                                                                                                                                               |
 
 ### Devices and accessibility
 
@@ -60,7 +61,7 @@ Does the application do and show what it should?
 | `ezra`   | journey   | **The Exporter.** Triggers a real file download or export, confirms that a real, non-empty file was produced, and compares what is in it with what the page shows.                                                        |
 | `audrey` | journey   | **The Auditor.** Works out the numbers the application shows by itself (sums, shares, taxes, averages, counts) and compares the same number in every place where it appears.                                              |
 | `finn`   | journey   | **The Finder.** Searches, filters, sorts and pages through lists, and checks that the results are exactly the ones they should be: nothing missing, nothing extra, nothing twice.                                         |
-| `paige`  | journey   | **The Proofreader.** Reads the pages: dead links, placeholder or broken text, two statements that contradict each other, wrong units, mixed languages, and labels that promise something else than they do.               |
+| `paige`  | journey   | **The Proofreader.** Reads the pages: dead links, placeholder or broken text, two statements that contradict each other, wrong units and mixed languages.                                                                 |
 
 ### Input
 
@@ -105,6 +106,16 @@ Does it survive interruptions, repeated actions and failures?
 What holds for your application only, such as the right tax rate, belongs into its [expectations](#expectations), and what is wrong on any page, such as a page wider than the screen, Appwalk [confirms by itself](reports.md#faulty-pages) whichever persona comes across it.
 
 The persona list is intentionally finite and explicit. A target application does not need to support every persona; a persona should adapt to the application and report when its defining surface does not exist instead of inventing one.
+
+## What Appwalk measures for clara
+
+`clara` does not judge taste, and it does not guess numbers. After an action Appwalk tells it what it measured, when there is something new:
+
+- **On the screen, element by element**: a text whose contrast is below WCAG 2.2 AA (4.5:1, or 3:1 for large text), a text cut off by the edge of a box or lying under something else, a control below 24 by 24 pixels right next to another one, and a picture that did not load. Where a measure cannot be sure, such as the contrast of a text on a photo, it reports nothing.
+- **On the page**: rows and columns of like elements that are not evenly spaced or not aligned, and, in Chromium, what moved by itself while the page was loading.
+- **Over all pages of the run**: the fonts, the text sizes and the looks of buttons (height, corners, colors), each with examples. Sizes are compared only between pages seen at the same screen width.
+
+These numbers are not findings yet. `clara` reports what stops, slows down or misleads a person, and puts everything that lacks one look into a single problem. A fault of one element can be checked again: `clara` records it with the [`lacksFault`](commands.md#browser-actions) check, and when the replay measures the same fault, the problem is confirmed. What it can only judge, such as an unclear icon or buttons in several looks, stays a suspected problem for you to look at. It sees more with screenshots on.
 
 ## Scope
 

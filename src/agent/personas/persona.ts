@@ -29,6 +29,8 @@ export interface Persona {
   login?: 'required' | 'never';
   /** Is never shown a screenshot, also when the run takes them: it stands for people who do not see the page. */
   withoutScreenshots?: boolean;
+  /** Judges how the application looks, so it is told what Appwalk measured about it after every action. */
+  judgesLook?: boolean;
 }
 
 /** Personas that look for the same kind of problem. A persona belongs to the group whose question it answers. */

@@ -26,8 +26,9 @@ import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
 import { UNIQUE_VARIABLE, useUniqueVariable } from './fresh-names.js';
-import { EXPECTATION_MATCHERS } from '../expectation-matchers.js';
+import { EXPECTATION_MATCHERS, isMeasured } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
+import { DISPLAY_FAULTS_NAME, DISPLAY_FAULTS_SOURCE } from '../browser/display-faults.js';
 import { PAGE_FITS_WIDTH_NAME, PAGE_FITS_WIDTH_SOURCE } from '../browser/page-width.js';
 import { SCROLL_ONE_SCREEN_NAME, SCROLL_ONE_SCREEN_SOURCE } from '../browser/page-scroll.js';
 
@@ -397,8 +398,10 @@ function expectationToStatement(observation: ExpectationObservation): string | n
   let subject: string;
   if (matcher.subject === 'page') subject = 'expect(page)';
   else if (matcher.subject === 'width') subject = `expect.poll(() => page.evaluate(${PAGE_FITS_WIDTH_NAME}))`;
-  else if (observation.locator) subject = `expect(${toLocatorExpression(observation.locator)})`;
-  else return null;
+  else if (!observation.locator) return null;
+  else if (matcher.subject === 'display')
+    subject = `expect.poll(() => ${toLocatorExpression(observation.locator)}.evaluate(${DISPLAY_FAULTS_NAME}))`;
+  else subject = `expect(${toLocatorExpression(observation.locator)})`;
   let argument: string;
   switch (matcher.argument) {
     case 'none':
@@ -450,6 +453,7 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
     'enabled',
     'count',
     'fitsWidth',
+    'lacksFault',
     'unknown',
   ]);
   if (typeof observation.assertion !== 'string' || !assertions.has(observation.assertion)) {
@@ -541,13 +545,13 @@ function newConfirmationText(entries: EvidenceEntry[]): string | undefined {
 const LOOKING = new Set(['verifyExpectation', 'waitFor']);
 
 /** Whether the test already checks how the flow ended with a check of the flow itself, one after its last action. That
- * a page fits the screen says nothing about it. */
+ * a page fits the screen, or how an element is shown, says nothing about it. */
 function checksItsEnd(toolCalls: EvidenceEntry[], reportsProblem: boolean): boolean {
   const lastAction = toolCalls.findLastIndex(({ toolCall }) => !LOOKING.has(toolCall!.name));
   return toolCalls.some(
     (entry, index) =>
       index > lastAction &&
-      entry.result?.expectation?.assertion !== 'fitsWidth' &&
+      !isMeasured(entry.result?.expectation?.assertion) &&
       checkStatements(entry, toolCalls.slice(0, index), reportsProblem).length > 0,
   );
 }
@@ -995,12 +999,16 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
       `// Scrolls the page by one screen, or the largest inner container that scrolls when the page does not.\n${SCROLL_ONE_SCREEN_SOURCE}`,
     );
   }
-  const checksWidth = flows.some(({ entries }) =>
-    entries.some(({ result }) => result?.expectation?.assertion === 'fitsWidth'),
-  );
-  if (checksWidth) {
+  const checksWith = (assertion: ExpectationObservation['assertion']) =>
+    flows.some(({ entries }) => entries.some(({ result }) => result?.expectation?.assertion === assertion));
+  if (checksWith('fitsWidth')) {
     parts.push(
       `// Whether the page fits the width of the screen: it neither scrolls sideways nor cuts off a text there.\n${PAGE_FITS_WIDTH_SOURCE}`,
+    );
+  }
+  if (checksWith('lacksFault')) {
+    parts.push(
+      `// What can be measured to be wrong with how an element is shown: its contrast, a cut or covered text, its size.\n${DISPLAY_FAULTS_SOURCE}`,
     );
   }
 

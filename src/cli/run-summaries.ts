@@ -1,3 +1,4 @@
+import { isMeasured } from '../expectation-matchers.js';
 import type { FlowResult } from '../agent/loop-types.js';
 import { PERSONAS, type Persona, type PersonaIntent } from '../agent/personas.js';
 import { performedAnyAction, performedCoreAction } from '../agent/verification.js';
@@ -245,16 +246,18 @@ export function unconfirmedFindingReason(replay: ReplayResult, hasEvidence: bool
 }
 
 /**
- * Whether a check of an expectation the user wrote failed. Replay repeats such a check, and together with the problem
- * the agent reported it needs no other rule: what is right was said by the user. The checks an agent makes up for
- * itself when the user supplied no expectations do not count.
+ * Whether a check failed whose rule does not come from the agent: one of an expectation the user wrote, or a
+ * measurement with a fixed limit. Replay repeats such a check, and together with the problem the agent reported it
+ * needs no other rule. The other checks an agent makes up for itself when the user supplied no expectations do not
+ * count.
  */
-export function contradictsUserExpectation(
+export function contradictsKnownRule(
   observations: readonly ExpectationObservation[],
   expectations: readonly string[] = [],
 ): boolean {
   return observations.some(
-    ({ status, expectationIndex }) => status === 'violated' && expectations[expectationIndex - 1] !== undefined,
+    ({ status, assertion, expectationIndex }) =>
+      status === 'violated' && (isMeasured(assertion) || expectations[expectationIndex - 1] !== undefined),
   );
 }
 

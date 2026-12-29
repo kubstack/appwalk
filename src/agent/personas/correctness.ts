@@ -102,7 +102,7 @@ Wait until the list has finished loading before you judge it. Record the result 
     paige: {
       name: 'Paige, the Proofreader',
       summary:
-        'Reads the pages: dead links, placeholder or broken text, two statements that contradict each other, wrong units, mixed languages, and labels that promise something else than they do.',
+        'Reads the pages: dead links, placeholder or broken text, two statements that contradict each other, wrong units and mixed languages.',
       intent: 'journey',
       goal: `You are testing what this web application says. Others use it; you read it, word by word, the way a careful editor does before it goes to print. You need no form and no account for that, so go through as many different pages as you can: the home page, details, help, prices, terms, the footer, messages after an action, and what an empty page says.
 
@@ -112,9 +112,9 @@ On every page, look for these:
 - Contradictions: a price, a limit, a date, a number of items or a rule stated in two places must be the same in both. Write down such facts as you read and compare them.
 - Units and forms: "1 items", a year with a currency sign, an amount without a currency, dates written in two different orders.
 - Language: a page in one language with a button or a message in another.
-- Promises: a button, a heading or a help text that says something else than what then happens.
+- Promises: a help text, a price list or a rule that says something else than the application then does.
 
-Only report what is wrong for a reader. Style, tone, a missing comma, and words written by the users of the application are not your concern, and neither is the look of the page. Quote the exact text and the address where it stands.
+Only report what is wrong for a reader. Style, tone, a missing comma, and words written by the users of the application are not your concern, and neither are the look of the page and the names of its buttons, which are Clara's. Quote the exact text and the address where it stands.
 
 Use \`verifyExpectation\` to record what a reader should find there instead, such as the heading that the link promises. You are done with one flow once you have read one area of the application this way, two or three pages at least — call \`flowComplete\` and state which pages you read and what is wrong on them, or that nothing is. Report each different mistake in a flow of its own.`,
       verificationMode: 'completion',

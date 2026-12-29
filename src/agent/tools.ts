@@ -2,6 +2,7 @@ import type { Locator, Page } from 'playwright';
 import { expect } from 'playwright/test';
 import * as actions from '../browser/actions.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
+import { DISPLAY_FAULTS, displayFaultsOf, isDisplayFault } from '../browser/display-faults.js';
 import { textsOf } from '../browser/element-text.js';
 import { pageFitsWidth } from '../browser/page-width.js';
 import { toStepResult } from '../browser/snapshot.js';
@@ -12,7 +13,7 @@ import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { assertOriginAllowed } from '../safety/origin-policy.js';
 import { markLocatorSeen, rememberPage, wasLocatorSeen } from './locator-presence.js';
-import { EXPECTATION_MATCHERS, type ExpectationMatcher } from '../expectation-matchers.js';
+import { EXPECTATION_MATCHERS, isMeasured, type ExpectationMatcher } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { validateToolInput } from './validation.js';
 import { TOOL_DEFINITIONS } from './tool-definitions.js';
@@ -59,16 +60,20 @@ function incompleteCheck(check: ExpectationCheck, matcher: ExpectationMatcher): 
       return 'The count check needs a non-negative integer expectedCount.';
     }
   }
-  if (matcher.subject === 'locator' && !locator) {
+  const needsLocator = matcher.subject === 'locator' || matcher.subject === 'display';
+  if (needsLocator && !locator) {
     return matcher.argument === 'value'
       ? `The ${assertion} check needs both a locator and a value.`
       : `The ${assertion} check needs a locator.`;
   }
   if (matcher.argument === 'value' || matcher.argument === 'urlSubstring') {
     if (value === undefined) {
-      return matcher.subject === 'locator'
+      return needsLocator
         ? `The ${assertion} check needs both a locator and a value.`
         : `The ${assertion} check needs a value.`;
+    }
+    if (matcher.subject === 'display' && !isDisplayFault(value)) {
+      return `The ${assertion} check needs the name of a fault as its value: ${DISPLAY_FAULTS.join(', ')}.`;
     }
     // Every text and URL contains the empty string; an exact value or URL may legitimately be empty.
     if (value === '' && assertion === 'containsText') {
@@ -118,6 +123,10 @@ function outcomeDetail(check: ExpectationCheck, met: boolean, received: unknown)
       return met
         ? 'The page fits the width of the screen.'
         : 'The page does not fit the width of the screen: it scrolls sideways or cuts off a text.';
+    case 'lacksFault':
+      return met
+        ? `Locator ${locator} is shown without the fault ${check.value}.`
+        : `Locator ${locator} is shown with a fault: ${String(received)}.`;
     default:
       return met ? `Locator ${locator} is ${assertion}.` : `Locator ${locator} is not ${assertion}.`;
   }
@@ -150,6 +159,10 @@ function assertionTargetOf(page: Page, locator: Locator | undefined, matcher: Ex
   switch (matcher.subject) {
     case 'width':
       return expect.poll(() => pageFitsWidth(page), { timeout });
+    case 'display': {
+      const poll = expect.poll(() => displayFaultsOf(locator!, timeout), { timeout });
+      return matcher.negated ? poll.not : poll;
+    }
     case 'page':
       return matcher.negated ? expect(page).not : expect(page);
     case 'locator':
@@ -202,7 +215,7 @@ async function evaluateCheck(
   const run = (assertionTarget as unknown as Record<string, (...args: unknown[]) => Promise<void>>)[matcher.matcher]!;
   try {
     // A measurement is polled for that long by its subject already.
-    const options = matcher.subject === 'width' ? [] : [{ timeout }];
+    const options = isMeasured(assertion) ? [] : [{ timeout }];
     await run.call(assertionTarget, ...matcherArguments(check, matcher), ...options);
     const present = await countNow();
     return {
@@ -220,7 +233,11 @@ async function evaluateCheck(
         detail: `Locator ${locatorInput} cannot be checked this way: ${inapplicable}. Choose a kind of check that fits this element.`,
       };
     }
-    return { status: 'violated', detail: outcomeDetail(check, false, failure.actual) };
+    if (matcher.subject !== 'display')
+      return { status: 'violated', detail: outcomeDetail(check, false, failure.actual) };
+    if ((await countNow()) === 0)
+      return { status: 'unknown', detail: `Locator ${locatorInput} matched nothing, so there is nothing to measure.` };
+    return { status: 'violated', detail: outcomeDetail(check, false, await displayFaultsOf(locator!, timeout)) };
   }
 }
 
