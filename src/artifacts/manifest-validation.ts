@@ -119,6 +119,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'persona',
         'personaIntent',
         'devicePreset',
+        'timezone',
         'maxSteps',
         'scope',
         'expectations',
@@ -144,6 +145,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
     optionalString(item, 'persona', runPath, issues);
     enumValue(item, 'personaIntent', runPath, new Set(['journey', 'challenge']), issues);
     optionalString(item, 'devicePreset', runPath, issues);
+    optionalString(item, 'timezone', runPath, issues);
     requiredInteger(item, 'maxSteps', runPath, issues, 1);
     optionalString(item, 'scope', runPath, issues);
     validateStringArray(item.expectations, `${runPath}.expectations`, issues);

@@ -377,6 +377,7 @@ export class FlowVerification {
       sourceFlowIndex: index,
       fixtureBaseId: fixtureBaseId(runId, index),
       devicePreset: persona?.devicePreset,
+      timezone: persona?.timezone,
       account: args.accountName,
     };
   }

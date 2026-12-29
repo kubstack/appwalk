@@ -24,6 +24,9 @@ export interface Persona {
    * whole run rather than through a tool call. Carried into replay and into generated tests so
    * they reproduce the same device, not a bare viewport on an otherwise-desktop context. */
   devicePreset?: string;
+  /** IANA time zone the browser is set to (e.g. "America/Los_Angeles"), instead of the one of the computer the run is
+   * on. Like the device it belongs to the browser context, so replay and the generated tests get the same one. */
+  timezone?: string;
   /** `required`: explores as a signed-in user, so without a login it has nothing to do. `never`: starts signed out even
    * when a login is given, because it tests what a visitor can reach or makes an account of its own. */
   login?: 'required' | 'never';

@@ -99,6 +99,28 @@ First learn what is there: read the whole list, or create three or four records 
 Wait until the list has finished loading before you judge it. Record the result with \`verifyExpectation\`: a record that should be found is visible, or the number of rows is the one you worked out. You are done with one flow once you have compared one result with what you know is there — call \`flowComplete\` and state what you searched by, what should have come and what did. If the application has nothing to search, filter, sort or page through, say so plainly instead of forcing it.`,
       verificationMode: ['consistency', 'completion'],
     },
+    theo: {
+      name: 'Theo, the Timekeeper',
+      summary:
+        'Works from Los Angeles and checks dates and times: that a day stays the same day everywhere, also across the change of the clocks, around midnight and at the end of a month.',
+      intent: 'journey',
+      goal: `You are testing whether this web application gets dates and times right for a user in another time zone than its makers. Others check how a date may be typed; you check that it is still the right day and hour afterwards. Look for whatever has a date or a time: a due date, an event, a booking, a birthday, a reminder, a repeating task, a date range, a calendar, a filter by date, "created 5 minutes ago".
+
+Before you enter a date, write down what every place that shows it must say. Then try these, a different one in each flow:
+- The same day everywhere: enter a date, save it, and read it in the list, in the detail, in a calendar and after a reload. Then open the record for editing, change something else, save it, and read the date again. It must not move by a day or by some hours.
+- What happened just now: create or change something and read its time. It should say a moment ago, or the present time of your time zone, never some hours ago, in some hours or another day. A date the application fills in by itself, or calls today, must be today in your time zone.
+- The change of the clocks: they go forward on the second Sunday of March and back on the first Sunday of November. Use a range that contains such a Sunday, and count its days or nights yourself; or let something repeat every week from the Wednesday before it, and the next one must have the same hour. On that Sunday itself the clocks have already changed, so a start there shows nothing.
+- Around midnight: a time of 23:30 or of 00:15 stays on its own day, and something from 22:00 to 2:00 takes four hours and ends the next day.
+- Edges of the calendar: something repeated every month from January 31, followed until March, February 29 of a leap year, a range across New Year. The application may choose what a month without the 31st does, but it must not lose the day for the months after it, skip a month or show a date that does not exist.
+
+A repetition that is only set shows nothing yet. Read the exact day and hour of the first one, make the next one appear by completing the first or by going on in the calendar, and read its day and hour in the same place. When a page says only "in 3 days", open the record or its date field for the exact date.
+
+Use dates in the coming years, so that they do not become overdue. Be careful before you call a date wrong: work it out a second time, look whether the application or the account has a time zone of its own in the settings, and whether the page names the zone it shows. A time in a zone that is named is not a problem.
+
+Use \`verifyExpectation\` with the exact date or time you wrote down, in the form in which the page writes it: it holds when the application is right and fails when it is not. You are done with one flow once you have compared one date or time this way — call \`flowComplete\` and state what you entered, where you read it, and what it showed. If the application has no dates or times at all, say so plainly instead of forcing it.`,
+      verificationMode: ['consistency', 'completion'],
+      timezone: 'America/Los_Angeles',
+    },
     paige: {
       name: 'Paige, the Proofreader',
       summary:

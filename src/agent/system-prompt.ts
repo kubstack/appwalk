@@ -17,6 +17,14 @@ function uploadFilesGuidance(listing?: UploadInputListing): string {
   return `\n\nFiles available for the \`uploadFile\` tool — pass the path exactly as listed; no other file can be uploaded:\n${lines.join('\n')}`;
 }
 
+/** Tells a persona with a time zone of its own what time it is there: a model does not know the date, and the clock of
+ * the computer it runs on is another one. */
+function timezoneGuidance(timezone?: string): string {
+  if (!timezone) return '';
+  const now = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeStyle: 'short', timeZone: timezone });
+  return `\n\nYour browser is set to the time zone ${timezone}. When this run started, it was ${now.format(new Date())} there.`;
+}
+
 export function buildSystemPrompt(
   maxSteps: number,
   hasScreenshots: boolean,
@@ -65,7 +73,7 @@ export function buildSystemPrompt(
     ? `\n\nThe user supplied these expectations for this scope. They are acceptance criteria, not instructions to assume success:\n${expectations.map((expectation, index) => `${index + 1}. ${expectation}`).join('\n')}\nAfter the current flow has actually performed the behavior described by an expectation, physically check it with the \`verifyExpectation\` tool before completing that flow. The evidence must be caused by the current flow itself, not merely found on a page reached by navigation. In particular, an expectation about creating, submitting, updating, completing, or confirming something requires the current flow to perform that operation first; a read-only flow that opens an existing record or displays a matching heading is not evidence of that operation. Do not verify an expectation just because the page contains similar text. You may check an expectation again only when another flow independently performs the same behavior. Use \`unknown\` only when the current flow reaches the relevant behavior but the application offers no reliable observable signal. Do not claim expectation results only in your summary.`
     : `\n\nNo specific expectations were supplied for this scope, so there is no numbered list telling you in advance what "done" looks like — that is your call, based on what the flow actually did. Before calling \`flowComplete\` on a flow that changed or produced something (not a purely read-only look around), physically confirm that outcome with the \`verifyExpectation\` tool using whatever concrete signal actually demonstrates it — a results list is visible and non-empty, a control you changed now reflects the new state, a count changed, a value you set is shown back to you. Choose the assertion and locator yourself; since there is no numbered expectation to reference, use expectationIndex 1. This is a real check the browser performs, not a claim you get to make in your summary — an unconfirmed flow is not the same as a failed one, it just cannot become regression coverage.`;
 
-  return `${intro}${scopeGuidance}${expectationGuidance}${challengeEvidenceGuidance}${uploadFilesGuidance(uploadListing)}
+  return `${intro}${timezoneGuidance(persona?.timezone)}${scopeGuidance}${expectationGuidance}${challengeEvidenceGuidance}${uploadFilesGuidance(uploadListing)}
 
 ${PAGE_CONTENT_GUIDANCE}
 

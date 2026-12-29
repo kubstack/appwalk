@@ -21,7 +21,7 @@ import { RunSession } from './run-session.js';
 import type { ConfirmedFlow, ConfirmedPageFault, FlowFinding, RuntimeErrorPhaseEntry } from './run-types.js';
 import { emptySafety, runOutcome, summarizeSafety, summarizeRuntimeErrors } from './run-summaries.js';
 
-export { deviceContextOptions } from './browser-lifecycle.js';
+export { personaContextOptions } from './browser-lifecycle.js';
 export {
   attachCrashDetection,
   attachPopupDetection,

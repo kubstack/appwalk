@@ -32,6 +32,7 @@ type SuiteFlows = Array<{
   name: string;
   entries: EvidenceEntry[];
   devicePreset?: string;
+  timezone?: string;
   account?: string;
   responseFixtures?: ResponseFixture[];
   origin?: 'discovered' | 'derived';
@@ -134,6 +135,34 @@ test('a device-profile test that also opens contexts closes its own context and 
 
   assert.equal(run.status, 0, run.output);
   assert.match(run.output, /2 passed/);
+});
+
+test('a generated test runs in the time zone of its flow, also in the contexts it opens', async () => {
+  const showsZone = entry('verifyExpectation', {
+    expectationIndex: 1,
+    assertion: 'containsText',
+    locator: '#zone',
+    value: 'America/Los_Angeles',
+  });
+  const run = await runGeneratedSuite(
+    [
+      {
+        name: 'Reads the time zone',
+        timezone: 'America/Los_Angeles',
+        entries: [showsZone, entry('openInNewTab'), showsZone, entry('reopenBrowser'), showsZone],
+      },
+    ],
+    '',
+    (_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        '<p id="zone"></p><script>zone.textContent = Intl.DateTimeFormat().resolvedOptions().timeZone</script>',
+      );
+    },
+  );
+
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /1 passed/);
 });
 
 test('a generated download test passes in the real runner, with the click and the wait started together', async () => {

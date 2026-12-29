@@ -5,6 +5,7 @@ import {
   webkit,
   type Browser,
   type BrowserContext,
+  type BrowserContextOptions,
   type BrowserType,
   type LaunchOptions,
   type Page,
@@ -148,9 +149,17 @@ export function resolveBrowserType(engine: BrowserEngine): BrowserType {
   }
 }
 
+/** The BrowserContext options a persona explores with: its time zone and its device. */
+export function personaContextOptions(persona?: Persona): BrowserContextOptions {
+  return {
+    ...deviceContextOptions(persona),
+    ...(persona?.timezone ? { timezoneId: persona.timezone } : {}),
+  };
+}
+
 /** Converts a persona's device preset into BrowserContext options without letting the descriptor
  * silently override the engine selected by the run. */
-export function deviceContextOptions(persona?: Persona): Record<string, unknown> {
+function deviceContextOptions(persona?: Persona): BrowserContextOptions {
   if (!persona?.devicePreset) return {};
   const device = devices[persona.devicePreset];
   if (!device) throw new Error(`Unknown device preset "${persona.devicePreset}" for persona "${persona.name}".`);
@@ -223,7 +232,7 @@ export interface BrowserLifecycleOptions {
 export function createBrowserLifecycle(options: BrowserLifecycleOptions): BrowserLifecycle {
   const browserType = resolveBrowserType(options.browserEngine);
   const contextOptions = {
-    ...deviceContextOptions(options.persona),
+    ...personaContextOptions(options.persona),
     // An automated Chromium refuses to copy, which a user's browser allows on a click: every copy button would seem
     // broken. The other engines need no permission and do not know this one.
     ...(options.browserEngine === 'chromium' ? { permissions: ['clipboard-write'] } : {}),

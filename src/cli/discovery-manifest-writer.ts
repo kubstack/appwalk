@@ -89,6 +89,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
       persona: run.args.personaName,
       personaIntent: outcome.personaIntent,
       devicePreset: outcome.devicePreset,
+      timezone: outcome.timezone,
       maxSteps: run.args.maxSteps,
       scope: run.args.scope,
       expectations: run.args.expectations,

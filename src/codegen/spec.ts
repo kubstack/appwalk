@@ -89,6 +89,8 @@ export interface FlowEntries {
    * explicit context in the generated test instead of the shared ambient `page` fixture — otherwise
    * the regression test would silently run on a plain desktop context. */
   devicePreset?: string;
+  /** IANA time zone the flow was discovered and replayed in. It needs a context of its own for the same reason. */
+  timezone?: string;
   /** The account the flow signs in as (`default` when omitted): its login or session is what the generated test uses. */
   account?: string;
 }
@@ -190,7 +192,7 @@ function actionToStatement(
   input: Record<string, unknown>,
   fixtureScenario?: string,
   trackPopups = false,
-  devicePreset?: string,
+  emulation: readonly string[] = [],
 ): string | null {
   const locatorExpr = () => toLocatorExpression(input.locator as string);
   const sourceLocatorExpr = () => toLocatorExpression(input.source as string);
@@ -256,7 +258,7 @@ function actionToStatement(
     // `page.context().newPage()` — Playwright rejects a second page on the implicit context every page
     // in this codebase is created with ("Please use browser.newContext()").
     case 'openInNewTab':
-      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); const newContext = await browser.newContext(${generatedContextOptions(devicePreset)}); ownedContexts.push(newContext); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
+      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
     // A genuine second page of the *same* context — real, live-shared cookies/localStorage, like two
     // real browser tabs — rather than a storageState clone into a fresh context. `tabs` maps every tab
     // id ever opened to its page, mirroring the runtime tab registry: the id formula
@@ -272,7 +274,7 @@ function actionToStatement(
     // Closes just the context, not the shared `browser` fixture the test runner owns — closing that
     // would break the runner, not just this one test's simulated "browser restart".
     case 'reopenBrowser':
-      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); await page.context().close(); const newContext = await browser.newContext(${generatedContextOptions(devicePreset)}); ownedContexts.push(newContext); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
+      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); await page.context().close(); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
     case 'scroll':
       return input.locator
         ? `await ${locatorExpr()}.scrollIntoViewIfNeeded();`
@@ -548,8 +550,17 @@ function opensOwnContexts(entries: EvidenceEntry[]): boolean {
   );
 }
 
-function generatedContextOptions(devicePreset?: string): string {
-  return devicePreset ? `{ ...devices['${escapeJsString(devicePreset)}'], storageState }` : `{ storageState }`;
+/** The context options that make a generated test run on the device and in the time zone its flow was found with. Both
+ * can only be set when a context is created. */
+function emulationOf({ devicePreset, timezone }: FlowEntries): string[] {
+  return [
+    ...(devicePreset ? [`...devices['${escapeJsString(devicePreset)}']`] : []),
+    ...(timezone ? [`timezoneId: '${escapeJsString(timezone)}'`] : []),
+  ];
+}
+
+function generatedContextOptions(emulation: readonly string[]): string {
+  return `{ ${[...emulation, 'storageState'].join(', ')} }`;
 }
 
 function codegenViewportDimension(value: unknown, name: string): number {
@@ -763,6 +774,7 @@ function flowToTest(
     !flow.checksUserExpectations &&
     fixtureScenario === undefined &&
     onlyOpenedPages(toolCalls.slice(0, at), flow.startUrl ?? options.url);
+  const emulation = emulationOf(flow);
   const bodyLines = toolCalls
     .flatMap((entry, index) => [
       actionToStatement(
@@ -770,7 +782,7 @@ function flowToTest(
         validateCodegenToolInput(entry.toolCall!.name, entry.toolCall!.input),
         fixtureScenario,
         needsTabRegistry,
-        flow.devicePreset,
+        emulation,
       ),
       ...(checksAt.get(index) ?? []).flatMap((at) =>
         checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, numbersMayChange(at)),
@@ -808,10 +820,10 @@ function flowToTest(
   // only needs `page.context()`, since it stays in the same context. Every other action only ever
   // needs `page` (reassigned in place when one of those switches it).
   const needsBrowserFixture = opensOwnContexts(toolCalls);
-  // A device profile is a newContext()-time-only option (viewport alone can change mid-session,
-  // but user agent/touch/scale factor cannot) — a flow discovered under one needs its own explicit
-  // context rather than the shared ambient `page` fixture.
-  const needsOwnContext = Boolean(flow.devicePreset);
+  // A device profile and a time zone are newContext()-time-only options (viewport alone can change
+  // mid-session, but user agent/touch/scale factor cannot) — a flow discovered under one needs its own
+  // explicit context rather than the shared ambient `page` fixture.
+  const needsOwnContext = emulation.length > 0;
   const fixtureParams =
     needsOwnContext || needsBrowserFixture ? (needsOwnContext ? '{ browser }' : '{ page, browser }') : '{ page }';
   const setupNavigationLines = usesCredentialLogin(account)
@@ -827,7 +839,7 @@ function flowToTest(
     : [`await page.goto('${escapeJsString(flow.startUrl ?? options.url)}');`, 'await dismissConsentBanner(page);'];
   if (needsOwnContext) {
     const contextOptionEntries = [
-      ...(flow.devicePreset ? [`...devices['${escapeJsString(flow.devicePreset)}']`] : []),
+      ...emulation,
       ...(account.storageStatePath ? [`storageState: ${storageStateExpression(account)}`] : []),
     ];
     const contextOptions = contextOptionEntries.length ? `{ ${contextOptionEntries.join(', ')} }` : '';

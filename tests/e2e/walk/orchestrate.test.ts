@@ -14,7 +14,7 @@ import {
   attachPopupDetection,
   attachWebSocketCapture,
   createTraceSession,
-  deviceContextOptions,
+  personaContextOptions,
   startTracing,
   stopTracing,
 } from '../../../src/cli/orchestrate.js';
@@ -246,13 +246,13 @@ function personaWithDevice(devicePreset?: string): Persona {
   };
 }
 
-test('deviceContextOptions returns nothing for a persona without a device preset', () => {
-  assert.deepEqual(deviceContextOptions(undefined), {});
-  assert.deepEqual(deviceContextOptions(personaWithDevice(undefined)), {});
+test('personaContextOptions returns nothing for a persona without a device preset', () => {
+  assert.deepEqual(personaContextOptions(undefined), {});
+  assert.deepEqual(personaContextOptions(personaWithDevice(undefined)), {});
 });
 
-test("deviceContextOptions returns the named device's fields, minus defaultBrowserType", () => {
-  const options = deviceContextOptions(personaWithDevice('iPhone 17'));
+test("personaContextOptions returns the named device's fields, minus defaultBrowserType", () => {
+  const options = personaContextOptions(personaWithDevice('iPhone 17'));
   const { defaultBrowserType: _defaultBrowserType, ...expected } = devices['iPhone 17']!;
   assert.deepEqual(options, expected);
   assert.ok(
@@ -261,14 +261,22 @@ test("deviceContextOptions returns the named device's fields, minus defaultBrows
   );
 });
 
-test('deviceContextOptions throws a clear error for an unknown device name', () => {
-  assert.throws(() => deviceContextOptions(personaWithDevice('Nokia 3310')), /Unknown device preset "Nokia 3310"/);
+test('personaContextOptions sets the time zone of the persona, beside its device', () => {
+  const timezone = 'America/Los_Angeles';
+  assert.deepEqual(personaContextOptions({ ...personaWithDevice(), timezone }), { timezoneId: timezone });
+  const both = personaContextOptions({ ...personaWithDevice('iPhone 17'), timezone });
+  assert.equal(both.timezoneId, timezone);
+  assert.equal(both.isMobile, true);
 });
 
-test('a context built from deviceContextOptions actually behaves like the named phone', async () => {
+test('personaContextOptions throws a clear error for an unknown device name', () => {
+  assert.throws(() => personaContextOptions(personaWithDevice('Nokia 3310')), /Unknown device preset "Nokia 3310"/);
+});
+
+test('a context built from personaContextOptions actually behaves like the named phone', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const context = await browser.newContext(deviceContextOptions(personaWithDevice('iPhone 17')));
+    const context = await browser.newContext(personaContextOptions(personaWithDevice('iPhone 17')));
     const page = await context.newPage();
     // A real navigation, not setContent() — Chromium only wires up the touch-input feature
     // detection (`'ontouchstart' in window`) through an actual page load.
