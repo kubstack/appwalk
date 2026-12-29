@@ -5,6 +5,7 @@ import { PERSONA_GROUPS } from '../../src/agent/personas.js';
 import { ChatAgent } from '../../src/chat/chat-agent.js';
 import { guideText } from '../../src/chat/guide.js';
 import { shortenPage } from '../../src/chat/page-update.js';
+import { accountsToSignInTo } from '../../src/chat/login-settings.js';
 import { describeSetup, planWalk, SETTINGS, UNAVAILABLE_SETTINGS } from '../../src/chat/setup.js';
 import { CONFIG_KEYS } from '../../src/config.js';
 
@@ -61,6 +62,21 @@ test('a login is used, taken from the environment when it is there, and never sh
   assert.match(shown, /Logan[^\n]*signs in as nobody/);
   assert.doesNotMatch(shown, /hunter-two|other-secret/);
   assert.throws(() => planWalk({ ...settings, auth: { email: 'x', password: '${NOT_SET_HERE}' } }), /is not set/);
+});
+
+test('an account the assistant signs in to has a stored session for the rest of Appwalk', () => {
+  const settings = {
+    url: SHOP,
+    auth: { signIn: true },
+    accounts: { seller: { signIn: true }, spare: { signIn: true }, buyer: { email: 'b@shop.test', password: 'x' } },
+    runs: [{ persona: 'rosa' }, { persona: 'iris', account: 'seller' }, { persona: 'logan' }],
+  };
+  const args = planWalk(settings, (account) => `/walk/${account}.json`);
+  assert.equal(args.storageStatePath, '/walk/default.json');
+  assert.equal(args.accounts.seller?.storageState, '/walk/seller.json');
+  assert.equal(args.accounts.buyer?.email, 'b@shop.test');
+  assert.deepEqual(accountsToSignInTo(settings, args).sort(), ['default', 'seller'], 'only accounts that are used');
+  assert.throws(() => planWalk({ ...settings, auth: { signIn: true, password: 'x' } }), /alone/);
 });
 
 test('response scenarios are answered by their own name, not by an action', async () => {

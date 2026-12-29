@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
-import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { text as readText } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { EXIT_CODES } from '../exit-codes.js';
-import { createWalk, findWalk, readSetup, removeOldWalks, type WalkFiles } from './files.js';
+import { findWalk, newWalk, readSetup, removeOldWalks, removeSessions, saveSetup, type WalkFiles } from './files.js';
 import { guideText } from './guide.js';
+import { sameLogins } from './login-settings.js';
 import { askWalk, isWalkRunning } from './mailbox.js';
 import { describeSetup, planWalk } from './setup.js';
 import type { Answer } from './walk.js';
@@ -23,7 +24,7 @@ const WALK_IS_GONE =
 export async function runChatCommand([command, ...rest]: string[]): Promise<number> {
   if (command === WALK_COMMAND) {
     const files = findWalk(rest[0]);
-    await runWalkProcess(planWalk(readSetup(files)), files);
+    await runWalkProcess(readSetup(files), files);
     return EXIT_CODES.success;
   }
   const succeeded = await print(command, rest);
@@ -102,11 +103,11 @@ async function jsonFrom(argument = '{}'): Promise<Record<string, unknown>> {
 
 /** Prepares a new walk, or changes the setup of one that was prepared before. */
 function prepare(settings: Record<string, unknown>, prepared?: WalkFiles): Answer {
-  const setup = describeSetup(planWalk(settings), settings);
+  const files = prepared ?? newWalk();
+  const setup = describeSetup(planWalk(settings, files.session), settings);
   removeOldWalks(({ mailbox }) => isWalkRunning(mailbox));
-  const files = prepared ?? createWalk();
-  // The settings may hold a login.
-  writeFileSync(files.setup, JSON.stringify(settings), { mode: 0o600 });
+  if (prepared && !sameLogins(readSetup(prepared), settings)) removeSessions(prepared);
+  saveSetup(files, settings);
   return {
     text: `This walk is called ${files.name}. Every further command needs that name, because other chats may have walks on this computer too. Nothing has started. Show the user this whole setup in their language, say that all of it can be changed, and wait for their yes. Then use \`start ${files.name}\`, or \`prepare ${files.name}\` with all settings again to change them.\n\n${setup}`,
   };

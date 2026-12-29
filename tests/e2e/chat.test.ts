@@ -58,6 +58,24 @@ function accountPages(request: IncomingMessage, response: ServerResponse): void 
   </script></main>`);
 }
 
+/** A shop that sends a code to the user and has no password. It greets whoever is signed in. */
+function shopWithCode(request: IncomingMessage, response: ServerResponse): void {
+  if (request.url === '/shop/code') {
+    let form = '';
+    request.on('data', (chunk) => (form += chunk));
+    request.on('end', () => {
+      const cookie = form.includes('code=4711') ? { 'set-cookie': 'shop=buyer; Path=/shop' } : undefined;
+      response.writeHead(303, { location: '/shop', ...cookie }).end();
+    });
+    return;
+  }
+  const signedIn = request.headers.cookie?.includes('shop=buyer');
+  response.setHeader('content-type', 'text/html');
+  response.end(
+    `<main><h1>Shop</h1>${signedIn ? '<p role="status">Hello, Buyer</p>' : '<form method="post" action="/shop/code"><label>Code <input name="code"></label><button>Go</button></form>'}</main>`,
+  );
+}
+
 /** Runs the commands with a home and a working folder of their own, so nothing is shared between tests. */
 async function withChat(use: (chat: Chat) => Promise<void>): Promise<void> {
   const home = mkdtempSync(join(tmpdir(), 'appwalk-chat-'));
@@ -65,6 +83,7 @@ async function withChat(use: (chat: Chat) => Promise<void>): Promise<void> {
   const fromOtherSite: string[] = [];
   const app = createServer((request, response) => {
     if (request.url?.startsWith('/account')) return accountPages(request, response);
+    if (request.url?.startsWith('/shop')) return shopWithCode(request, response);
     if (request.method === 'POST') writes.push(request.url ?? '');
     if (request.headers.host?.startsWith('localhost')) fromOtherSite.push(request.url ?? '');
     response.setHeader('content-type', 'text/html');
@@ -262,6 +281,43 @@ describe('appwalk chat', { concurrency: true }, () => {
       );
       const report = /^Report: (.*)$/m.exec(text)![1]!;
       for (const seen of [prepared.text, text, readFileSync(report, 'utf8')]) assert.ok(!seen.includes(PASSWORD));
+    });
+  });
+
+  test('the assistant signs in by hand once, and every persona, the replay and the tests use the session', async () => {
+    await withChat(async ({ site, run, act }) => {
+      const settings = {
+        url: `${site}/shop`,
+        auth: { signIn: true },
+        runs: [{ persona: 'rosa' }, { persona: 'noah' }],
+      };
+      const prepared = await run('prepare', JSON.stringify(settings));
+      assert.match(prepared.text, /Signs in as: the account you sign in to with the user/);
+      assert.match((await run('start')).text, /sign in to the application[\s\S]*- signedIn: [\s\S]*textbox "Code"/);
+      assert.match(await act('verifyExpectation', paid), /Not an action for signing in/);
+      const greeting = { locator: 'text="Hello, Buyer"' };
+      assert.match(await act('signedIn', greeting), /A new browser with this session does not show it/);
+      await act('fill', { locator: 'role=textbox[name="Code"]', value: '4711' });
+      assert.match(await act('click', { locator: 'role=button[name="Go"]' }), /Hello, Buyer/);
+      const everyone = { locator: 'role=heading[name="Shop"]' };
+      assert.match(await act('signedIn', everyone), /A visitor who is not signed in sees this too/);
+
+      assert.match(
+        await act('signedIn', greeting),
+        /You explore a web application[\s\S]*returning, established user[\s\S]*Hello, Buyer/,
+      );
+      await act('verifyExpectation', { ...paid, value: 'Hello, Buyer' });
+      await act('flowComplete', { ...asExpected, title: 'Be greeted' });
+      assert.match((await run('finish')).text, /The persona before has ended[\s\S]*Hello, Buyer/);
+      await act('scroll');
+      assert.match((await run('finish')).text, /flow/, 'asks for the flow that was begun');
+      const { text } = await run('finish');
+      assert.match(text, /Be greeted: works, and worked again/);
+      const folder = dirname(/^Report: (.*)$/m.exec(text)![1]!);
+      assert.match(readFileSync(join(folder, '.storage-state.default.json'), 'utf8'), /"shop"/);
+
+      // The same walk again has its session already, unless the login is another one.
+      assert.match((await run('start')).text, /You explore a web application/);
     });
   });
 

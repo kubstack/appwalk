@@ -10,10 +10,17 @@ import { logError } from '../logging/logger.js';
 import type { Redactor } from '../security/redaction.js';
 import { ChatAgent, type Question } from './chat-agent.js';
 import { describeResult } from './result-text.js';
+import { signIn, type SignInOptions } from './sign-in.js';
 
 export interface Answer {
   text: string;
   failed?: boolean;
+}
+
+export interface WalkPlan {
+  args: CliArgs;
+  /** What the assistant signs in to before the first persona. */
+  signIns: Array<Pick<SignInOptions, 'account' | 'file'>>;
 }
 
 const STILL_WORKING: Answer = { text: 'Appwalk is still working. Use `look` to pick up what comes next.' };
@@ -32,12 +39,12 @@ export class Walk {
 
   /** After `idleMs` without a command the walk takes it that nobody comes back, ends, and closes its browser. */
   constructor(
-    args: CliArgs,
+    plan: WalkPlan,
     findBrowser: () => Promise<LaunchOptions>,
     redactor: Redactor,
     private readonly idleMs: number,
   ) {
-    this.result = this.run(args, findBrowser, redactor)
+    this.result = this.run(plan, findBrowser, redactor)
       .catch((error: unknown): Answer => {
         appLogger.error(logError(error));
         return {
@@ -114,8 +121,16 @@ export class Walk {
     for (const listener of [...this.listeners]) listener();
   }
 
-  private async run(planned: CliArgs, findBrowser: () => Promise<LaunchOptions>, redactor: Redactor): Promise<Answer> {
+  private async run(
+    { args: planned, signIns }: WalkPlan,
+    findBrowser: () => Promise<LaunchOptions>,
+    redactor: Redactor,
+  ): Promise<Answer> {
     const launchOptions = await findBrowser();
+    const { signal } = this.cancellation;
+    for (const account of signIns) {
+      await signIn({ ...account, args: planned, assistant: this.agent.signIn, launchOptions, redactor, signal });
+    }
     const execution = createExecutionDirectory(planned.output);
     const args = { ...planned, output: execution.path };
     this.directory = resolve(execution.path);
@@ -125,7 +140,7 @@ export class Walk {
       launchOptions,
       runFailed: (persona: string, reason: string) => this.agent.runFailed(persona, reason),
     };
-    const batch = await exploreRuns(args, execution.id, this.cancellation.signal, redactor, driver);
+    const batch = await exploreRuns(args, execution.id, signal, redactor, driver);
     const { report } = finishExecution(batch, args, execution);
     return { text: describeResult(report, this.directory) };
   }

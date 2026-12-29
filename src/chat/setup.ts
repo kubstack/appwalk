@@ -4,6 +4,7 @@ import { resolveAuthMethod } from '../auth-method.js';
 import type { CliArgs } from '../cli/args.js';
 import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../cli/run-options.js';
 import { CONFIG_KEYS, expandStrings, validateConfig, type AppwalkConfig } from '../config.js';
+import { assistedAccounts, withStoredSessions, type SessionFile } from './login-settings.js';
 
 type Setting = Exclude<(typeof CONFIG_KEYS)[number], 'version'>;
 
@@ -28,7 +29,7 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
   screenshots: 'true: also save a picture of the page after each action, for layout and graphics. Default: false.',
   safety:
     'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "ignoreBlocked": [addresses that may stay stopped without a result being left open], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API], "loadOnlyFrom": [other origins its pages may load from]}. Default: change nothing, and let the pages load what they ask for.',
-  auth: 'The login for the tested site, see below: {"email": user name or e-mail, "password": password}, or {"storageState": file with a stored Playwright session}. Default: visit without signing in.',
+  auth: 'The login for the tested site, see below: {"email": user name or e-mail, "password": password}, {"signIn": true} to sign in step by step together with the user, or {"storageState": file with a stored Playwright session}. Default: visit without signing in.',
   accounts:
     'More logins by name, {"seller": {"email": ..., "password": ...}}, for an entry of runs that names one as its "account".',
   responses:
@@ -41,7 +42,10 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
 };
 
 /** Checks the settings and completes them with the defaults. What it throws is meant for the assistant. */
-export function planWalk(settings: Record<string, unknown>): CliArgs {
+export function planWalk(
+  settings: Record<string, unknown>,
+  sessionFile: SessionFile = (account) => `session-${account}.json`,
+): CliArgs {
   const refused = Object.entries(UNAVAILABLE_SETTINGS).find(([key]) => key in settings);
   if (refused) throw new Error(`"${refused[0]}" cannot be set: ${refused[1]}.`);
   const { url, runs } = settings;
@@ -56,7 +60,10 @@ export function planWalk(settings: Record<string, unknown>): CliArgs {
       ? { name: (run as { persona?: string }).persona ?? 'general', ...run }
       : run,
   );
-  const config = validateConfig(expandStrings({ version: 1, ...settings, runs: named }), 'the settings');
+  const config = validateConfig(
+    expandStrings({ version: 1, ...withStoredSessions(settings, sessionFile), runs: named }),
+    'the settings',
+  );
   const args: CliArgs = {
     command: 'run',
     url: '',
@@ -95,6 +102,11 @@ function assertPossibleInChat({ url, allowOrigins }: CliArgs, { browser, safety 
 export function describeSetup(args: CliArgs, settings: Record<string, unknown>): string {
   const line = (label: string, value: string, setting: Setting) =>
     `${label}: ${value}${setting in settings ? '' : ' (default)'}`;
+  const assisted = assistedAccounts(settings);
+  const loginOf = (account: string) =>
+    assisted.includes(account)
+      ? 'the account you sign in to with the user before the start'
+      : describeLogin(args, account);
   const runs = args.runs ?? [];
   const actions = runs.reduce((sum, run) => sum + (run.maxSteps ?? args.maxSteps), 0);
   const lines = [
@@ -105,7 +117,7 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
       ? [`Not sent, but does not matter: ${args.safetyRules.ignoreBlocked.join(', ')}`]
       : []),
     `Pages load from: ${describeLoading(args)}`,
-    line('Signs in as', describeLogin(args, DEFAULT_ACCOUNT), 'auth'),
+    line('Signs in as', loginOf(DEFAULT_ACCOUNT), 'auth'),
     line('Scope', args.scope ?? 'the whole application', 'scope'),
     line('To verify', args.expectations.join('; ') || 'nothing in particular', 'expect'),
     line('Actions for each persona', String(args.maxSteps), 'maxSteps'),
@@ -119,7 +131,7 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
     ...runs.map((run, index) => {
       const account = run.account ?? usualAccountOf(run.persona);
       const own = [
-        ...(account === DEFAULT_ACCOUNT ? [] : [`signs in as ${describeLogin(args, account)}`]),
+        ...(account === DEFAULT_ACCOUNT ? [] : [`signs in as ${loginOf(account)}`]),
         ...(run.maxSteps === undefined ? [] : [`${run.maxSteps} actions`]),
         ...(run.scope === undefined ? [] : [`scope: ${run.scope}`]),
         ...(run.expect === undefined ? [] : [`to verify: ${run.expect.join('; ') || 'nothing in particular'}`]),
