@@ -49,6 +49,7 @@ function reportSteps(
         error: entry.error,
         errorLabel: entry.error ? errorLabel : undefined,
         safetyBlocked: entry.safetyBlocked,
+        notSent: entry.notSent,
         ...(entry.result?.expectation
           ? {
               expectation: {

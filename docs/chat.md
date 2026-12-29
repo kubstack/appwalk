@@ -51,6 +51,8 @@ The settings are the fields of the [configuration file](configuration.md), check
 
 By default Appwalk only reads. `safety.allow` in a chat takes only addresses of the tested application.
 
+When something should have been saved, such as an order or a new record, the assistant names what was stopped and offers to walk again with that address in `safety.allow`. Agree to it only on a test copy of the site, because what is saved is then real.
+
 Some sites collect statistics about their visitors on their own address. Appwalk stops those requests like any other, names them in the result, and leaves what it repeated without them unconfirmed. If nothing depends on such an address, say so: the assistant names it in [`safety.ignoreBlocked`](configuration.md#safety), and the next walk can confirm the result. It is still not sent.
 
 ## Sites that a page loads from
