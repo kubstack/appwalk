@@ -35,7 +35,7 @@ test('generated login helpers are typed and duplicate flow titles are unique', (
   assert.match(spec, /import \{ loginWithConfiguredCredentials \} from '\.\/auth\.js';/);
   assert.match(spec, /await loginWithConfiguredCredentials\(page, 'default'\);/);
   assert.doesNotMatch(spec, /tester|secret/);
-  assert.doesNotMatch(spec, /findLoginField|loginWithCredentials\(page: Page/);
+  assert.doesNotMatch(spec, /findByLabelOrRole|loginWithCredentials\(page: Page/);
   const auth = generateSpecBundle([{ title: 'Login', name: 'Login', entries: [] }], {
     url: 'https://example.test',
     accounts: { default: { username: 'tester', password: 'secret' } },
@@ -43,10 +43,9 @@ test('generated login helpers are typed and duplicate flow titles are unique', (
   assert.ok(auth);
   assert.match(
     auth.content,
-    /findLoginField\(root: Page \| Locator, \.\.\.patterns: RegExp\[\]\): Promise<Locator \| null>/,
+    /findByLabelOrRole\(root: Page \| Locator, \.\.\.patterns: RegExp\[\]\): Promise<Locator \| null>/,
   );
   assert.match(auth.content, /loginWithCredentials\(page: Page, username: string, password: string\): Promise<void>/);
-  assert.match(auth.content, /remainsOnLoginRoute/);
   assert.match(auth.content, /Login did not complete/);
   assert.match(auth.content, /'APPWALK_' \+ account\.toUpperCase\(\) \+ '_' \+ part/);
   assert.match(auth.content, /environmentVariable\(account, 'USERNAME'\)/);

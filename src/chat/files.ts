@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import type { SessionFile } from './login-settings.js';
 
 /** What stays between two commands of a chat. It is on disk because the environment of a chat may end every program
  * while the user thinks about the setup or reads the result. */
 const CHAT_HOME = join(homedir(), '.appwalk');
 const WALKS = join(CHAT_HOME, 'walks');
+const SESSION = 'session-';
 /** How long a walk that nobody uses is kept. Its setup may hold a login. */
 const KEPT_FOR_MS = 24 * 60 * 60_000;
 
@@ -17,6 +19,8 @@ export interface WalkFiles {
   setup: string;
   result: string;
   log: string;
+  /** Where the session of an account is stored that the assistant signed in to. */
+  session: SessionFile;
   /** Where the commands and the running walk leave messages for each other. */
   mailbox: string;
 }
@@ -29,14 +33,25 @@ export function walkFiles(name: string): WalkFiles {
     setup: join(folder, 'setup.json'),
     result: join(folder, 'result.txt'),
     log: join(folder, 'walk.log'),
+    session: (account) => join(folder, `${SESSION}${account}.json`),
     mailbox: join(folder, 'mailbox'),
   };
 }
 
-export function createWalk(): WalkFiles {
-  const files = walkFiles(`walk-${randomBytes(3).toString('hex')}`);
-  mkdirSync(files.folder, { recursive: true, mode: 0o700 });
-  return files;
+/** The files of a new walk. Nothing is on the disk until `saveSetup`. */
+export function newWalk(): WalkFiles {
+  return walkFiles(`walk-${randomBytes(3).toString('hex')}`);
+}
+
+/** Keeps the settings of a walk, which may hold a login. */
+export function saveSetup({ folder, setup }: WalkFiles, settings: Record<string, unknown>): void {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  writeFileSync(setup, JSON.stringify(settings), { mode: 0o600 });
+}
+
+/** Forgets the sessions stored for a walk, so that the assistant signs in again. */
+export function removeSessions({ folder }: WalkFiles): void {
+  for (const name of readdirSync(folder)) if (name.startsWith(SESSION)) rmSync(join(folder, name));
 }
 
 /** The walk of that name. Without a known name it says which walks there are, but never picks one: it may belong to

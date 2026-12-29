@@ -44,10 +44,11 @@ export class ChatAgent implements LlmProvider {
   private systemPrompt: string | undefined;
   private systemPromptSent = false;
   private readonly knownActions = new Map<string, ToolDefinition>();
-  private offeredActions: ToolDefinition[] = [];
   /** The page as it was last shown, whole. */
   private page: string | undefined;
   private fullText = '';
+  /** What stands before that for an assistant that no longer has the conversation. */
+  private briefing = '';
 
   /** Asks the assistant for response scenarios, while what the persona found is being repeated. */
   readonly planner: Pick<LlmProvider, 'start' | 'continue'> = {
@@ -58,6 +59,17 @@ export class ChatAgent implements LlmProvider {
       return this.put({ text, wantsScenarios: true }, signal);
     },
     continue: () => Promise.reject(new Error('Response scenarios are planned in one answer.')),
+  };
+
+  /** Asks the assistant to sign in, before the first persona. */
+  readonly signIn: Pick<LlmProvider, 'start' | 'continue'> = {
+    start: ({ systemPrompt, tools, initialInput, ...params }) => {
+      this.briefing = [systemPrompt, describeActions(tools)].join('\n\n');
+      // No persona came before, whose end `finish` could be mistaken for.
+      this.actedInRun = true;
+      return this.ask(initialInput, `${this.briefing}\n\n${initialInput}`, params);
+    },
+    continue: (result, options) => this.continue(result, options),
   };
 
   constructor(private readonly onQuestion: () => void) {}
@@ -71,8 +83,7 @@ export class ChatAgent implements LlmProvider {
   get pendingQuestionInFull(): Question | undefined {
     const { question } = this;
     if (!question) return undefined;
-    const briefing = [INSTRUCTIONS, this.systemPrompt, describeActions(this.offeredActions)].join('\n\n');
-    return { ...question, text: `${briefing}\n\n${this.fullText}` };
+    return { ...question, text: `${this.briefing}\n\n${this.fullText}` };
   }
 
   /** Whether the assistant took any action as the current persona. */
@@ -148,7 +159,7 @@ export class ChatAgent implements LlmProvider {
     for (const tool of tools) this.knownActions.set(tool.name, tool);
     this.systemPrompt = systemPrompt;
     this.systemPromptSent = true;
-    this.offeredActions = tools;
+    this.briefing = [INSTRUCTIONS, systemPrompt, describeActions(tools)].join('\n\n');
     return parts;
   }
 

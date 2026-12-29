@@ -79,9 +79,17 @@ A connection that breaks, or gets no answer, while Appwalk opens the start page 
 
 ## Signing in
 
-Rosa, Iris and Gail explore as a signed-in user, Owen and Logan always start signed out, and any other persona can do either. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**. Where the assistant runs on your own computer, put the password into an environment variable instead and tell it the name; it then writes `${NAME}` in the settings. A stored Playwright session (`auth.storageState`) works too.
+Rosa, Iris and Gail explore as a signed-in user, Owen and Logan always start signed out, and any other persona can do either. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**. Where the assistant runs on your own computer, put the password into an environment variable instead and tell it the name; it then writes `${NAME}` in the settings.
 
-The password does not appear in the report or in what Appwalk prints. It is in `~/.appwalk/walks/<walk>/setup.json`, readable only by you, until the walk is removed (see [Commands](#commands)), and in the file `.secrets.json` beside the generated tests.
+There are three ways in, and the assistant picks the one that fits:
+
+- **User name and password** (`auth.email`, `auth.password`): Appwalk fills in the form by itself, also when the site asks for one after the other.
+- **Step by step** (`auth: {"signIn": true}`): before the first persona the assistant signs in in Appwalk's browser with what you give it, such as a password alone, a phrase, a code or a link from an e-mail. Appwalk then opens the page in two new browsers, one with the session and one without it, and goes on only if they differ in what the assistant named. The session is stored once and used by every persona, the replay and the tests. The safety rules start with the first persona, because they would stop the login itself.
+- **A stored Playwright session** (`auth.storageState`), for sign-in with Google and the like or a confirmation on a phone, where the assistant runs on your own computer: see [how to capture one](getting-started.md#3-run-a-first-exploration).
+
+Signing in step by step has limits. An assistant on the web can lose its browser when it ends its answer, as in ChatGPT, so it needs everything before the start: a code that the site sends only during the sign-in works only where the assistant runs on your own computer. A session can expire during a long walk, and a flow that signs out ends it for those after it. An application that keeps the login only in the open page (`sessionStorage`) cannot be tested signed in this way.
+
+The password does not appear in the report or in what Appwalk prints. It is in `~/.appwalk/walks/<walk>/setup.json`, readable only by you, until the walk is removed (see [Commands](#commands)), and in the file `.secrets.json` beside the generated tests. The session of a sign-in step by step is kept in the same folder, and in `.storage-state.<account>.json` beside the tests.
 
 ## An application on your computer
 

@@ -192,7 +192,7 @@ test('a replay that cannot sign in is reported on its flow, and the other flows 
     const [first, second] = JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8')).runs[0].flows;
     assert.equal(first.replayConfirmed, false);
     assert.match(first.replayFailure.reason, /clean session for the replay could not be started/, log);
-    assert.match(first.replayFailure.error, /waiting for locator/);
+    assert.match(first.replayFailure.error, /No field for the username was found/);
     assert.equal(second.replayConfirmed, true, log);
   } finally {
     server.closeAllConnections();
