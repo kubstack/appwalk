@@ -14,6 +14,7 @@ import {
   aggregateExpectationResults,
   belongsToCheck,
   checkpointInput,
+  contradictionIn,
   DEFAULT_CONTEXT_CHECKPOINT_ACTIONS,
   hasCheckOf,
   MAX_EMPTY_FLOW_ENDINGS,
@@ -377,9 +378,11 @@ export class Exploration {
 
   /** What to ask of the agent before its flow counts as complete, if anything. Each question is asked once per flow. */
   private whatIsMissing(flow: ActiveFlow, ending: FlowEnding): string | undefined {
+    const steps = this.history.slice(flow.startIndex);
+    const contradiction = flow.ending ? undefined : contradictionIn(this.completionOf(flow, ending).outcome, steps);
+    if (contradiction) return contradiction;
     if (this.lacksCheck(flow, ending)) return MISSING_CHECK + this.uncheckedExpectations();
     if (flow.askedAboutProblem) return undefined;
-    const steps = this.history.slice(flow.startIndex);
     const announced = flow.pageFaults(steps).map((sighting) => {
       const { title, summary } = describePageFault(sighting);
       return `${faultLabelOf(sighting.fault)}: ${title}. ${summary}`;

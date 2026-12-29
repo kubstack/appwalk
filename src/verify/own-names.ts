@@ -6,6 +6,7 @@ import { escapeRegExp } from '../regexp.js';
 import { findCredentialReferences } from '../security/credential-references.js';
 import { containsRedactedValue } from '../security/redaction.js';
 import type { StepResult } from '../types.js';
+import { withoutRelativeTimes } from './relative-times.js';
 
 /**
  * A clean browser is not a clean application: what a flow created while it was explored is still there when the flow
@@ -64,8 +65,9 @@ export interface RenamedReplay<Step> {
 }
 
 /**
- * Prepares the replay of a flow under new names. `steps` are the ones that ran and `evidence` is their record, entry by
- * entry: evidence has secrets taken out of its inputs, so it can say what the pages showed but not be replayed.
+ * Prepares the replay of a flow under new names, and without the relative times that have changed since. `steps` are the
+ * ones that ran and `evidence` is their record, entry by entry: evidence has secrets taken out of its inputs, so it can
+ * say what the pages showed but not be replayed.
  */
 export function renameForReplay<Step extends Omit<NamedStep, 'result'>>(
   steps: readonly Step[],
@@ -77,7 +79,7 @@ export function renameForReplay<Step extends Omit<NamedStep, 'result'>>(
   const withPages = steps.map((step, position) => ({ ...step, result: evidence[position]?.result }));
   return {
     ownNames,
-    steps: fillFreshNames(withFreshNames(withPages, ownNames), freshPart),
+    steps: fillFreshNames(withoutRelativeTimes(withFreshNames(withPages, ownNames)), freshPart),
     asExplored: (result) => ({
       ...result,
       finalSnapshot: withExploredNames(result.finalSnapshot, ownNames, freshPart),

@@ -25,6 +25,7 @@ import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
+import { withoutRelativeTimes } from '../verify/relative-times.js';
 import { onlyOpenedPages, textWithAnyNumbers, withAnyNumbers, withoutNumbers } from './changing-numbers.js';
 import { UNIQUE_VARIABLE, useUniqueVariable } from './fresh-names.js';
 import { EXPECTATION_MATCHERS, isMeasured } from '../expectation-matchers.js';
@@ -731,7 +732,7 @@ function flowToTest(
 ): string {
   const accountName = accountNameOf(flow);
   const account = accountOf(options, flow);
-  const entries = withFreshNames(flow.entries, flow.ownNames ?? []);
+  const entries = withoutRelativeTimes(withFreshNames(flow.entries, flow.ownNames ?? []));
   const toolCalls = entries.filter((entry) => entry.toolCall && !entry.error && entry.toolCall.name !== 'flowComplete');
   // The evidence is a file; a step that sends the test to an address the run was never allowed to reach is refused
   // here, with the same policy the run applied, so a flow the run confirmed never fails to generate for it.

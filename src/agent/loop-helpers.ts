@@ -109,8 +109,8 @@ export function openQuestionsAbout(
   steps: readonly LoopStep[],
   announced: readonly string[],
 ): string | undefined {
-  if (outcome !== 'problem') return undefined;
   const checks = checksOf(steps);
+  if (outcome !== 'problem') return undefined;
   const failed = failedChecks(steps).map((number) => `${number}. ${describeCheck(checks[number - 1]!)}`);
   const questions = [
     ...(problemChecks === undefined && failed.length > 0
@@ -126,6 +126,15 @@ export function openQuestionsAbout(
   ];
   if (questions.length === 0) return undefined;
   return `Not completed yet: call flowComplete again as it was, with the answer added. Any other action completes this flow the way you described it.\n\n${questions.join('\n\n')}`;
+}
+
+/** Asks about a flow that is said to be fine although the last thing checked in it was not. An earlier check that failed
+ * is not asked about: the agent looked again after it. */
+export function contradictionIn(outcome: FlowOutcome, steps: readonly LoopStep[]): string | undefined {
+  const checks = checksOf(steps);
+  const last = checks.at(-1);
+  if (outcome !== 'as_expected' || last?.result?.expectation?.status !== 'violated') return undefined;
+  return `Not completed yet: you say that the application behaved as expected, but the last check of this flow failed:\n${checks.length}. ${describeCheck(last)}\n\nCompare what the page showed with what should be there. If the application got it wrong, call flowComplete again with outcome \`problem\`, say what is wrong, and name the check in \`failedChecks\`. If you looked in the wrong place or expected a wrong value, check what the page does show and call flowComplete again. Any other action completes this flow the way you described it.`;
 }
 
 function describeCheck({ result }: LoopStep): string {

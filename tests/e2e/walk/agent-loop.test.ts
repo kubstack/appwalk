@@ -1297,6 +1297,17 @@ test('a flow completed without a check of its outcome is sent back once, and ver
     const ofUser = await run([remove, missing, turn('flowComplete', { ...problem, failedChecks: [] })], 9, ['Undo']);
     assert.deepEqual(ofUser.flows[0]?.problemChecks, [1], 'an expectation of the user counts, whatever the agent says');
 
+    const contradicted = await run([remove, missing, complete, named], 9);
+    assert.equal(contradicted.asked, 1, 'the last check says that something is wrong');
+    assert.match(
+      contradicted.answers.at(-1)!,
+      /behaved as expected, but[^]*\n1\. visible: Locator #undo is not visible\./,
+    );
+    assert.equal(contradicted.flows[0]?.outcome, 'problem');
+    assert.deepEqual(contradicted.flows[0]?.problemChecks, [1]);
+    const lookedAgain = await run([remove, missing, check, complete], 9);
+    assert.equal(lookedAgain.asked, 0, 'the agent looked again and found it');
+
     const noBudget = await run([remove, complete], 1);
     assert.equal(noBudget.asked, 1);
     assert.equal(noBudget.flows.length, 1);
