@@ -1,5 +1,5 @@
 import type { ReportFlowTest } from './contract.js';
-import type { FlowView, ReportView } from './html-report-model.js';
+import type { FlowView, ProblemView, ReportView } from './html-report-model.js';
 
 export const SKIPPED_TEST_NOTE = 'Skipped until you fill in a value that Appwalk had to hide.';
 
@@ -21,9 +21,14 @@ function isReproduced({ flow, state }: FlowView): boolean {
 }
 
 /** How far a problem got, in a few words for a list. */
-export function proofFacts(view: FlowView): string[] {
+export function proofFacts(view: FlowView, state: ProblemView['state']): string[] {
   return [
-    isReproduced(view) ? 'reproduced' : view.flow.repeatedWithout ? 'repeated, not all sent' : 'not reproduced',
+    // A faulty page is confirmed by itself, also on a flow whose own problem is still to be checked.
+    state === 'bad' || isReproduced(view)
+      ? 'reproduced'
+      : view.flow.repeatedWithout
+        ? 'repeated, not all sent'
+        : 'not reproduced',
     view.flow.test ? 'test written, not run yet' : 'no test',
   ];
 }
@@ -45,7 +50,13 @@ export function renderProof(view: FlowView, { report }: ReportView): string {
     ? item('done', 'Reproduced', same)
     : flow.repeatedWithout
       ? item('open', 'Repeated, not all sent', `${same} Something was not sent, see below.`)
-      : item('none', 'Not reproduced', 'The reason is below.');
+      : flow.pageFaults
+        ? item(
+            'open',
+            'Reproduced in part',
+            'Appwalk came across the confirmed problem again, but not across the rest.',
+          )
+        : item('none', 'Not reproduced', 'The reason is below.');
   const { test } = flow;
   const tests = test
     ? [

@@ -1,3 +1,4 @@
+import { parseTextLocator, type TextLocatorMethod } from '../locator-syntax.js';
 import { stripTerminalControls } from '../security/terminal-controls.js';
 
 export function escapeHtml(value: string): string {
@@ -51,15 +52,49 @@ export function expectationTone(status: 'met' | 'violated' | 'unknown' | 'unchec
   return status === 'met' ? 'success' : status === 'violated' ? 'critical' : 'muted';
 }
 
-/** A locator as a person would say it: the accessible name and the role. The locator itself stays in the tooltip; one
- * that is not a plain role or text locator is shown as it is. */
-export function renderTarget(target: string): string {
-  const role = /^role=([\w-]+)\[name="((?:[^"\\]|\\.)*)"(?: [is])?\]$/.exec(target);
-  const text = role ? undefined : /^text=(?:"((?:[^"\\]|\\.)*)"|([^"'/>][^>]*))$/.exec(target);
-  const name = role?.[2] ?? text?.[1] ?? text?.[2];
-  if (!name) return `<code>${escapeHtml(target)}</code>`;
-  const shown = name.replace(/\\(.)/g, '$1');
-  return `<b class="target" title="${escapeHtml(target)}">${escapeHtml(shown)}</b> <span class="muted">${escapeHtml(role?.[1] ?? 'text')}</span>`;
+const FOUND_BY: Record<TextLocatorMethod, string> = {
+  getByLabel: 'field',
+  getByPlaceholder: 'field',
+  getByAltText: 'image',
+  getByTitle: 'element',
+};
+
+const QUOTED = String.raw`"((?:[^"\\]|\\.)*)"`;
+
+/** The locators that say what an element is called, with what it is. An id does not say the latter. */
+const NAMED_BY: ReadonlyArray<{ pattern: RegExp; kind?: string }> = [
+  { pattern: new RegExp(`^text=${QUOTED}$`), kind: 'text' },
+  { pattern: /^text=([^"'/>][^>]*)$/, kind: 'text' },
+  { pattern: new RegExp(String.raw`^a\[href=${QUOTED}\]$`), kind: 'link' },
+  { pattern: new RegExp(String.raw`^(?:input|select|textarea)\[name=${QUOTED}\]$`), kind: 'field' },
+  { pattern: new RegExp(String.raw`^\[(?:id|data-testid)=${QUOTED}\]$`) },
+];
+const ROLE_AND_NAME = new RegExp(String.raw`^role=([\w-]+)\[name=${QUOTED}(?: [is])?\]$`);
+
+const unescapeQuoted = (text: string): string =>
+  text.replace(/\\(.)/g, (_, character: string) => (character === 'n' || character === 't' ? ' ' : character));
+
+function describeLocator(locator: string): { name: string; kind?: string } | undefined {
+  const role = ROLE_AND_NAME.exec(locator);
+  if (role) return { name: unescapeQuoted(role[2]!), kind: role[1] };
+  for (const { pattern, kind } of NAMED_BY) {
+    const name = pattern.exec(locator)?.[1];
+    if (name) return { name: unescapeQuoted(name), kind };
+  }
+  const method = parseTextLocator(locator);
+  return method?.text.kind === 'string' ? { name: method.text.text, kind: FOUND_BY[method.method] } : undefined;
+}
+
+/** A locator as a person would say it: what the element is called and what it is. The locator itself stays in the
+ * tooltip; one that says neither is shown as it is. An id does not tell what it belongs to, so `unnamedKind` does. */
+export function renderTarget(target: string, unnamedKind = 'element'): string {
+  const [, locator, place] = /^(.*?)(?: >> nth=(\d+))?$/s.exec(target)!;
+  const described = describeLocator(locator!);
+  if (!described?.name) return `<code>${escapeHtml(target)}</code>`;
+  const { name, kind = unnamedKind } = described;
+  // Appwalk takes the first link to an address by itself, so that one is not worth a word.
+  const which = place === undefined || (kind === 'link' && place === '0') ? '' : `, match ${Number(place) + 1}`;
+  return `<b class="target" title="${escapeHtml(target)}">${escapeHtml(name)}</b> <span class="muted">${escapeHtml(kind)}${which}</span>`;
 }
 
 /** Generated code, with its strings set apart. */

@@ -965,7 +965,7 @@ test('report.html shows what the documentation promises for a flow that needs re
     ['the error', /locator not found/],
     ['the last URL', /https:\/\/example\.test\/cart-LASTURL/],
     ['the last page state, escaped, folded away', /<details[^>]*>[^]*SNAPSHOT &lt;b&gt;TEXT&lt;\/b&gt;[^]*<\/details>/],
-    ['the summary of a suspected problem', /What looks wrong[^]*FINDINGSUMMARY/],
+    ['the summary of a suspected problem', /<div class="wrong"><p>[^<]*FINDINGSUMMARY/],
     ['the suspicion at the top, linked to its flow', /href="#run-1-flow-1"[^]*FINDINGSUMMARY[^]*id="run-1-flow-1"/],
     ['that it was not reproduced', /1 step to repeat it · not reproduced · no test[^]*<b>Not reproduced<\/b>/],
     ['why the run stopped', /action budget used up/],
@@ -1271,4 +1271,58 @@ test('a replay that the safety policy limited says how to let through what it di
     page({ step: 2, action: 'click', error: 'gone' }),
     /which may be the reason:<\/p>[^]*POST https:\/\/example\.test\/api\/cart[^]*let this address through on a test copy/,
   );
+});
+
+test('report.html names the element of a step in words and keeps a locator that says nothing as it is', () => {
+  const input = reportInput();
+  const targets: Array<[action: string, target: string, shown: string]> = [
+    ['Click', 'a[href="/labels"] >> nth=0', '/labels</b> <span class="muted">link<'],
+    ['Click', 'role=checkbox[name="Done"] >> nth=2', 'Done</b> <span class="muted">checkbox, match 3<'],
+    ['Fill', '[id="to"]', 'to</b> <span class="muted">field<'],
+    ['Click', '[data-testid="cart"]', 'cart</b> <span class="muted">element<'],
+    ['Fill', 'input[name="q"]', 'q</b> <span class="muted">field<'],
+    ['Fill', 'label="E-mail"', 'E-mail</b> <span class="muted">field<'],
+    ['Click', 'text="Edit \\"A\\""', 'Edit &quot;A&quot;</b> <span class="muted">text<'],
+    ['Click', 'tr >> nth=1', '<code>tr &gt;&gt; nth=1</code>'],
+    ['Click', 'label=/mail/i', '<code>label=/mail/i</code>'],
+  ];
+  const unrecordedSteps = targets.map(([action, target], index) => ({ number: index + 1, action, target }));
+  const html = renderHtmlReport(buildExecutionReport({ ...input, runs: [{ ...input.runs[0]!, unrecordedSteps }] }));
+  for (const [, target, shown] of targets) assert.ok(html.includes(shown), `${target} is shown as ${shown}`);
+});
+
+test('report.html lists the problems of all runs first, and tells runs of one persona apart', () => {
+  const input = reportInput();
+  const flow = (id: string, title: string): ReportFlow => ({
+    id,
+    title,
+    summary: 'Did it.',
+    origin: 'discovered',
+    discoveryVerified: true,
+    replayConfirmed: false,
+    runtimeIssues: [],
+    steps: [],
+  });
+  const odd: ReportFlow = {
+    ...flow('run-2-flow-1', 'Pay'),
+    finding: { status: 'suspected', summary: 'ODDTOTAL' },
+    pageFaults: [{ title: 'WIDEPAGE', summary: 'It scrolls sideways.' }],
+  };
+  const run = input.runs[0]!;
+  const html = renderHtmlReport(
+    buildExecutionReport({
+      ...input,
+      runs: [
+        { ...run, name: 'First visit', flows: [flow('run-1-flow-1', 'Search')] },
+        { ...run, id: 'run-2', name: 'Second visit', flows: [odd] },
+      ],
+    }),
+  );
+  const list = /<section class="view" id="flows"[^]*?<\/section>/.exec(html)![0];
+  assert.match(list, /Pay<[^]*Second visit<[^]*Search<[^]*First visit</);
+  const page = /<section class="view" id="run-2-flow-1"[^]*?<\/section>/.exec(html)![0];
+  assert.match(page, /<h4>Confirmed problem<\/h4><p>WIDEPAGE[^]*<h4>To check<\/h4><p>ODDTOTAL[^]*Reproduced in part/);
+  const problems = /<section class="view" id="problems"[^]*?<\/section>/.exec(html)![0];
+  assert.match(problems, /WIDEPAGE[^]*?· reproduced ·[^]*ODDTOTAL[^]*?· not reproduced ·/);
+  assert.doesNotMatch(html, /<b>0<\/b>/, 'a result that no flow came to is not counted');
 });

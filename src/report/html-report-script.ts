@@ -4,6 +4,12 @@ export const REPORT_SCRIPT = `
   (function(){
     var all = function(selector){ return Array.prototype.slice.call(document.querySelectorAll(selector)); };
     var views = all('.view'), tabs = all('.tabs a'), positions = {}, current = null, restore = true;
+    // Moves the row of tabs only when the open one does not fit in it.
+    function reveal(tab){
+      var row = tab.parentNode, left = tab.offsetLeft - row.offsetLeft, right = left + tab.offsetWidth;
+      if (left < row.scrollLeft) row.scrollLeft = left;
+      else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
+    }
     function show(){
       var id = '';
       try { id = decodeURIComponent(location.hash.slice(1)); } catch (error) { /* a malformed fragment shows the start page */ }
@@ -13,7 +19,7 @@ export const REPORT_SCRIPT = `
       views.forEach(function(view){ view.classList.toggle('on', view === next); });
       tabs.forEach(function(tab){
         var active = tab.getAttribute('href') === '#' + next.dataset.tab;
-        if (active) { tab.setAttribute('aria-current', 'page'); tab.parentNode.scrollLeft = tab.offsetLeft - 60; }
+        if (active) { tab.setAttribute('aria-current', 'page'); reveal(tab); }
         else tab.removeAttribute('aria-current');
       });
       document.body.classList.toggle('detail', !tabs.some(function(tab){ return tab.getAttribute('href') === '#' + next.id; }));
