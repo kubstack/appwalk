@@ -69,8 +69,8 @@ test('a flow that used up something says that its data had changed, a page that 
     assert.equal(clock.replayConfirmed, false, log);
     assert.equal(clock.replayFailure.changedData, undefined, JSON.stringify(clock.replayFailure));
     const html = readFileSync(join(execution, 'report.html'), 'utf8');
-    assert.match(html, /The data had probably already changed/);
-    assert.match(html, /Balance: <mark>100<\/mark> points/);
+    assert.match(html, /had probably already changed/);
+    assert.match(html, /Balance: <b>100<\/b> points/);
   } finally {
     server.closeAllConnections();
     model.closeAllConnections();

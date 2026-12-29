@@ -81,12 +81,10 @@ export const REPORT_CSS = `
   .problem h4{ margin-top:0; }
   .problem p + p, .problem ul{ margin-top:6px; }
   .problem ul{ padding-left:20px; }
-  .changed{ margin:14px 0; padding:14px 16px; border-radius:10px; background:var(--soft); box-shadow:inset 3px 0 0 var(--check); }
-  .changed h4{ margin-top:0; }
-  .changed table{ width:100%; margin:12px 0; border-collapse:collapse; table-layout:fixed; }
-  .changed th, .changed td{ padding:7px 12px 7px 0; border-top:1px solid var(--line); text-align:left; vertical-align:top; }
-  .changed th{ border-top:0; color:var(--muted); font-size:14.5px; font-weight:500; }
-  .changed mark{ padding:0 3px; border-radius:3px; background:color-mix(in srgb,var(--check) 32%,var(--bg)); color:inherit; }
+  .changed{ width:100%; margin:14px 0; border-collapse:collapse; table-layout:fixed; }
+  .changed th, .changed td{ padding:8px 16px 8px 0; border-bottom:1px solid var(--line); color:var(--muted); text-align:left; vertical-align:top; }
+  .changed th{ padding-top:0; font-size:14.5px; font-weight:400; }
+  .changed b{ color:var(--ink); font-weight:600; }
   .problem-row, .row{ display:flex; align-items:baseline; gap:14px; padding:13px 0; border-top:1px solid var(--line); text-decoration:none; }
   .problem-row{ gap:16px; padding:18px 0; }
   .problem-row .text{ flex:1; }

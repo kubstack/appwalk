@@ -142,7 +142,7 @@ function renderDifference(texts: { explored: string; replayed: string }): { expl
     return [
       from > 0 ? '…' : '',
       escapeHtml(words.slice(from, head).join(' ')),
-      marked ? `<mark>${escapeHtml(marked)}</mark>` : '',
+      marked ? `<b>${escapeHtml(marked)}</b>` : '',
       escapeHtml(words.slice(end, to).join(' ')),
       to < words.length ? '…' : '',
     ]
@@ -159,11 +159,13 @@ function renderChangedData({ afterStep, url, texts }: NonNullable<ReplayFailure[
     const { explored, replayed } = renderDifference(text);
     return `<tr><td>${explored}</td><td>${replayed}</td></tr>`;
   });
-  return `<div class="changed"><h4>The data had probably already changed</h4>
-    <p>Appwalk repeats a flow in a clean browser, but what it changed while exploring stays saved in the application. This flow probably needs something that can be used only once, so the replay says nothing about whether it works.</p>
-    <table><thead><tr><th>While exploring</th><th>When repeated</th></tr></thead><tbody>${rows.join('')}</tbody></table>
-    <p class="muted small">${where}, <code>${escapeHtml(url)}</code>. Another run would probably end the same way, so check this flow by hand.</p></div>`;
+  return `<p>The data this flow needs had probably already changed. Appwalk changed it while exploring, and a clean browser does not bring it back. So this does not say whether the flow works.</p>
+    <table class="changed"><thead><tr><th>While exploring</th><th>When repeated</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+    <p class="muted">${where} (<code>${escapeHtml(url)}</code>). Another run would probably end the same way, so check this flow by hand.</p>`;
 }
+
+const renderFold = (title: string, content: string): string =>
+  `<details class="fold"><summary>${title}</summary>${content}</details>`;
 
 /** Why a replay did not confirm a flow: the reason first, then where it stopped and what the page looked like. */
 function renderReplayFailure(failure: ReplayFailure, heading: string): string {
@@ -173,15 +175,16 @@ function renderReplayFailure(failure: ReplayFailure, heading: string): string {
       ? `step ${failure.step}${failure.action ? `: ${escapeHtml(actionLabel(failure.action))}` : ''}`
       : '',
   ].filter(Boolean);
-  return [
-    `<h4>${heading}</h4><p>${escapeHtml(summarizeReason(failure.reason))}${where.length > 0 ? ` <span class="muted">(${where.join(', ')})</span>` : ''}</p>`,
-    failure.changedData ? renderChangedData(failure.changedData) : '',
+  const ending = [
+    `<p>${escapeHtml(summarizeReason(failure.reason))}${where.length > 0 ? ` <span class="muted">(${where.join(', ')})</span>` : ''}</p>`,
     failure.error ? `<p class="muted">${escapeHtml(summarizeReason(failure.error))}</p>` : '',
     failure.lastUrl ? `<p class="muted">Last page <code>${escapeHtml(failure.lastUrl)}</code></p>` : '',
-    failure.lastSnapshot
-      ? `<details class="fold"><summary>Page when replay stopped</summary><pre>${escapeHtml(failure.lastSnapshot)}</pre></details>`
-      : '',
   ].join('');
+  const lastPage = failure.lastSnapshot ? `<pre>${escapeHtml(failure.lastSnapshot)}</pre>` : '';
+  // With the likely reason at hand, where the replay stopped is only a detail of it.
+  if (failure.changedData)
+    return `<h4>${heading}</h4>${renderChangedData(failure.changedData)}${renderFold('Where the replay stopped', ending + lastPage)}`;
+  return `<h4>${heading}</h4>${ending}${lastPage && renderFold('Page when replay stopped', lastPage)}`;
 }
 
 export function renderSteps(steps: ReportStep[], isProblem = false): string {
