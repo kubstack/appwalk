@@ -1,0 +1,36 @@
+name: Measure tests (temporary)
+on:
+  push:
+    branches: [claude/project-thread-rb8lzd]
+permissions:
+  contents: read
+jobs:
+  whole:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm test
+  six-at-once:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { repeat: [1, 2] } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npx tsx --test --test-concurrency=6 tests/unit/*.test.ts tests/e2e/*.test.ts
+  part:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { repeat: [1, 2, 3], part: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --only-shell chromium
+      - run: npx tsx --test --test-shard=${{ matrix.part }}/3 tests/unit/*.test.ts tests/e2e/*.test.ts
