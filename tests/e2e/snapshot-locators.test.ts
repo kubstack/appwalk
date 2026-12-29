@@ -227,3 +227,31 @@ test('the locator of a link still finds one element when another link to the sam
     await browser.close();
   }
 });
+
+// Counted, not timed: the time depends on the machine, the number of searches does not.
+test('the page is searched once for a name that many controls share', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const ROWS = 30;
+    await page.setContent(
+      `<main>${Array.from({ length: ROWS }, () => '<p><button>Edit</button></p>').join('')}<button>Save</button></main>`,
+    );
+    const searched: string[] = [];
+    const locate = page.locator.bind(page);
+    page.locator = (selector, options) => {
+      if (typeof selector === 'string') searched.push(selector);
+      return locate(selector, options);
+    };
+    const snapshot = await captureSnapshot(page);
+
+    assert.equal(searched.filter((selector) => selector === 'text="Edit"').length, 1);
+    const offered = [...snapshot.matchAll(/^- button "Edit" \| locator: (.+?)(?: \||$)/gm)].map((match) => match[1]);
+    assert.deepEqual(
+      offered,
+      Array.from({ length: ROWS }, (_, row) => `text="Edit" >> nth=${row}`),
+    );
+  } finally {
+    await browser.close();
+  }
+});
