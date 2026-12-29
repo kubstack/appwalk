@@ -43,6 +43,11 @@ function application() {
         <table style="width: 1500px"><caption>What each plan includes</caption><tr><td>Basic</td></tr></table></main>`,
       );
     }
+    if (req.url === '/photos') {
+      return res.end(
+        `<main><h1>Photos</h1><button onclick="const main = this.parentElement; main.insertAdjacentHTML('beforeend', '<p role=status>Processing</p>'); setTimeout(() => main.querySelector('[role=status]').remove(), 1500)">Process</button><button>Crop</button></main>`,
+      );
+    }
     if (req.url === '/benefit') {
       return res.end(
         `<main><h1>Benefit</h1><input aria-label="Income"><button onclick="document.querySelector('p').textContent = '$' + parseFloat(document.querySelector('input').value)">Calculate</button><p></p></main>`,
@@ -422,6 +427,32 @@ test('a faulty page is one problem beside what a persona found there, and a test
   assert.match(tests!, /poll\(\(\) => page\.evaluate\(hasKeyboardFocus\)\)\.toBe\(true\);/);
   assert.match(tests!, /getByText|text="Basic"/);
   assert.doesNotMatch(tests!, /Nowhere|Elsewhere/, 'a check that failed by mistake would never pass');
+});
+
+test('a status checked after it was gone is no failed expectation, and its test looks for it where it was shown', async () => {
+  const check = (assertion: string, locator: string) =>
+    call('verifyExpectation', { expectationIndex: 1, assertion, locator });
+  const { json, html, tests, log } = await report(
+    'mia',
+    (base) => [
+      call('navigate', { url: `${base}/photos` }),
+      call('click', { locator: 'text="Process"' }),
+      // The time the agent takes: the status is gone after it.
+      call('waitFor', { locator: 'main:not(:has([role=status]))' }),
+      call('click', { locator: 'text="Crop"' }),
+      check('visible', 'role=status'),
+      check('appeared', 'role=status'),
+      call('flowComplete', { title: 'Process a photo', summary: 'Processed a photo.', outcome: 'as_expected' }),
+    ],
+    6,
+    ['--scope', 'photos', '--expect', 'It is clear that the photo is being processed'],
+  );
+  const [run] = json.runs;
+  assert.equal(run.expectationResults[0].status, 'met', log);
+  assert.equal(run.flows[0].replayConfirmed, true, log);
+  assert.match(html, /It was shown, and was gone again when Appwalk checked\./);
+  assert.match(tests!, /"Process"'\).click\(\);\s+await expect\([^\n]*status[^\n]*\.toBeVisible\(\);/, tests);
+  assert.equal(tests!.match(/status[^\n]*toBeVisible/g)?.length, 1, tests);
 });
 
 test('a persona that reports the fault of a page itself reports the same problem, not a second one', async () => {

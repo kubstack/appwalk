@@ -394,6 +394,19 @@ function checkStatements(
   return showsWrongResult ? [] : [statement];
 }
 
+/** The checks to write after each step, both by their position: after the step itself, but for `appeared` after the action
+ * that brought the element up when it was gone again by the time of the check. */
+function checksByPosition(toolCalls: readonly EvidenceEntry[]): Map<number, number[]> {
+  const actions = toolCalls.flatMap(({ toolCall }, index) => (toolCall!.name === 'verifyExpectation' ? [] : [index]));
+  const positions = new Map<number, number[]>();
+  toolCalls.forEach(({ result }, index) => {
+    const { assertion, shownAfter } = result?.expectation ?? {};
+    const at = (assertion === 'appeared' && shownAfter ? actions[shownAfter - 1] : undefined) ?? index;
+    positions.set(at, [...(positions.get(at) ?? []), index]);
+  });
+  return positions;
+}
+
 /** What a test should do as long as the application stays as it is: a test of a problem fails until that is fixed, unless
  * nothing in it checks the problem. */
 export type ExpectedTestResult = 'pass' | 'fail' | 'unsure';
@@ -457,6 +470,8 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
 
   const assertions = new Set([
     'visible',
+    'appeared',
+    'stayed',
     'hidden',
     'containsText',
     'urlContains',
@@ -561,13 +576,14 @@ function newConfirmationText(entries: EvidenceEntry[]): string | undefined {
 const LOOKING = new Set(['verifyExpectation', 'waitFor']);
 
 /** Whether the test already checks how the flow ended with a check of the flow itself, one after its last action. That
- * a page fits the screen, or how an element is shown, says nothing about it. */
+ * a page fits the screen, how an element is shown, or that one was there for a while, says nothing about it. */
 function checksItsEnd(toolCalls: EvidenceEntry[], problemChecks: ProblemChecks): boolean {
   const lastAction = toolCalls.findLastIndex(({ toolCall }) => !LOOKING.has(toolCall!.name));
   return toolCalls.some(
     (entry, index) =>
       index > lastAction &&
       !isMeasured(entry.result?.expectation?.assertion) &&
+      entry.result?.expectation?.shownAfter === undefined &&
       checkStatements(entry, toolCalls.slice(0, index), problemChecks).length > 0,
   );
 }
@@ -730,6 +746,8 @@ function flowToTest(
   const problemChecks = problemChecksIn(entries, flow);
   // Preserve the original timeline: an expectation may describe an intermediate state (e.g. an
   // item is present in the cart) and must run before later actions navigate away from that state.
+  // An element that was gone again when it was checked is checked where it was there.
+  const checksAt = checksByPosition(toolCalls);
   const bodyLines = toolCalls
     .flatMap((entry, index) => [
       actionToStatement(
@@ -739,7 +757,9 @@ function flowToTest(
         needsTabRegistry,
         flow.devicePreset,
       ),
-      ...checkStatements(entry, toolCalls.slice(0, index), problemChecks),
+      ...(checksAt.get(index) ?? []).flatMap((at) =>
+        checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks),
+      ),
     ])
     .filter((line): line is string => line !== null)
     .map((line) => resolveCredentialReferences(line, accountName));

@@ -56,6 +56,7 @@ function reportSteps(
                 index: entry.result.expectation.expectationIndex,
                 status: entry.result.expectation.status,
                 detail: entry.result.expectation.detail,
+                shownAfter: entry.result.expectation.shownAfter,
               },
             }
           : {}),

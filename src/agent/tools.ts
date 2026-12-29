@@ -13,7 +13,7 @@ import type { ExpectationAssertion, ExpectationObservation, StepResult } from '.
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { assertOriginAllowed } from '../safety/origin-policy.js';
-import { markLocatorSeen, rememberPage, wasLocatorSeen } from './locator-presence.js';
+import { firstShown, markLocatorSeen, rememberAction, rememberPage, wasLocatorSeen } from './locator-presence.js';
 import { EXPECTATION_MATCHERS, isMeasured, type ExpectationMatcher } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { validateToolInput } from './validation.js';
@@ -51,7 +51,7 @@ export interface ExpectationCheck {
   expectedCount?: number;
 }
 
-type CheckOutcome = Pick<ExpectationObservation, 'status' | 'detail' | 'matchedText'>;
+type CheckOutcome = Pick<ExpectationObservation, 'status' | 'detail' | 'matchedText' | 'shownAfter'>;
 
 /** Why a check cannot be evaluated as given, or undefined when it has what its assertion needs. */
 function incompleteCheck(check: ExpectationCheck, matcher: ExpectationMatcher): string | undefined {
@@ -132,6 +132,9 @@ function outcomeDetail(check: ExpectationCheck, met: boolean, received: unknown)
       return met
         ? `Locator ${locator} is shown without the fault ${check.value}.`
         : `Locator ${locator} is shown with a fault: ${String(received)}.`;
+    case 'appeared':
+    case 'stayed':
+      return `Locator ${locator} is ${met ? '' : 'not '}visible.`;
     default:
       return met ? `Locator ${locator} is ${assertion}.` : `Locator ${locator} is not ${assertion}.`;
   }
@@ -177,11 +180,57 @@ function assertionTargetOf(page: Page, locator: Locator | undefined, matcher: Ex
   }
 }
 
+/**
+ * What an element that is not there now, but was visible earlier in the flow, says about a check that it is there; nothing
+ * when it never was, or when the check is about something else. Whether it was meant to go away, as a progress message
+ * is, or got lost, as an item of a cart, is not Appwalk's to guess: `appeared` and `stayed` say which.
+ */
+async function outcomeOfGone(
+  page: Page,
+  { assertion, locator, value }: ExpectationCheck,
+): Promise<CheckOutcome | undefined> {
+  if (!locator || !['visible', 'containsText', 'stayed'].includes(assertion)) return undefined;
+  const text = assertion === 'containsText' ? value : undefined;
+  const earlier = await firstShown(page, locator, { text });
+  if (assertion === 'stayed') {
+    return earlier
+      ? {
+          status: 'violated',
+          detail: `Locator ${locator} was visible earlier in this flow and is gone.`,
+          shownAfter: earlier.after,
+        }
+      : {
+          status: 'unknown',
+          detail: `Locator ${locator} was not visible at any point in this flow, so it could not stay. Check with visible whether it is there.`,
+        };
+  }
+  if (!earlier) return undefined;
+  const named = text === undefined ? '' : ', with a locator that names the text';
+  return {
+    status: 'unknown',
+    detail: `Locator ${locator} was visible${text === undefined ? '' : ' with the expected text'} earlier in this flow and is gone, which alone does not show whether something is wrong. If it is meant to be shown only for a while, check it with appeared${named}. If it should still be there, check it with stayed${named}.`,
+    shownAfter: earlier.after,
+  };
+}
+
+/** The outcome of `appeared` for an element that is no longer visible, or nothing when no action brought it up. */
+async function outcomeOfAppeared(page: Page, locator: string): Promise<CheckOutcome | undefined> {
+  const earlier = await firstShown(page, locator, { fromAction: 1 });
+  return (
+    earlier && {
+      status: 'met',
+      detail: `Locator ${locator} was visible earlier in this flow.`,
+      matchedText: earlier.texts.map((text) => text.slice(0, MAX_MATCHED_TEXT_CHARS)),
+      shownAfter: earlier.after,
+    }
+  );
+}
+
 async function evaluateCheck(
   page: Page,
   check: ExpectationCheck,
   timeoutMs: number,
-  requirePriorPresence: boolean,
+  usesEarlierPages: boolean,
 ): Promise<CheckOutcome | undefined> {
   const { assertion, locator: locatorInput, expectedCount } = check;
   const locator = locatorInput ? resolveLocator(page, locatorInput) : undefined;
@@ -204,7 +253,7 @@ async function evaluateCheck(
   if (noFocusToKeep) return { status: 'unknown', detail: noFocusToKeep };
 
   const isAbsenceCheck = assertion === 'hidden' || (assertion === 'count' && expectedCount === 0);
-  if (requirePriorPresence && isAbsenceCheck && !(await wasLocatorSeen(page, locatorInput!))) {
+  if (usesEarlierPages && isAbsenceCheck && !(await wasLocatorSeen(page, locatorInput!))) {
     return {
       status: 'unknown',
       detail: `Locator ${locatorInput} matched nothing at any point in this flow, so its absence does not show that anything went away. Check that it is present before the action that should remove it, then check it again afterwards.`,
@@ -215,6 +264,11 @@ async function evaluateCheck(
       status: 'unknown',
       detail: `Locator ${locatorInput} matched ${matched} elements, so the check cannot tell which one it is about, and the generated test would fail on it. Narrow it to one element (an id, a role with its name, or nth=).`,
     };
+  }
+
+  if (assertion === 'appeared' && !(await locator!.isVisible())) {
+    const appeared = await outcomeOfAppeared(page, locatorInput!);
+    if (appeared) return appeared;
   }
 
   // A Playwright timeout of 0 means no limit; the shortest real one still reads the page once.
@@ -236,16 +290,21 @@ async function evaluateCheck(
   } catch (error) {
     const failure = assertionFailure(error);
     if (!failure) throw error;
-    const inapplicable = (await countNow()) > 0 ? inapplicableReason(failure) : undefined;
+    const present = await countNow();
+    const inapplicable = present > 0 ? inapplicableReason(failure) : undefined;
     if (inapplicable) {
       return {
         status: 'unknown',
         detail: `Locator ${locatorInput} cannot be checked this way: ${inapplicable}. Choose a kind of check that fits this element.`,
       };
     }
+    // An element that is there with another text is wrong now, whatever it said before.
+    const gone = usesEarlierPages && (present === 0 || assertion !== 'containsText');
+    const goneOutcome = gone ? await outcomeOfGone(page, check) : undefined;
+    if (goneOutcome) return goneOutcome;
     if (matcher.subject !== 'display')
       return { status: 'violated', detail: outcomeDetail(check, false, failure.actual) };
-    if ((await countNow()) === 0)
+    if (present === 0)
       return { status: 'unknown', detail: `Locator ${locatorInput} matched nothing, so there is nothing to measure.` };
     return { status: 'violated', detail: outcomeDetail(check, false, await displayFaultsOf(locator!, timeout)) };
   }
@@ -262,15 +321,16 @@ export async function verifyExpectation(
   page: Page,
   check: ExpectationCheck,
   pollTimeoutMs: number = ACTION_TIMEOUT_MS,
-  { requirePriorPresence = true }: { requirePriorPresence?: boolean } = {},
+  { usesEarlierPages = true }: { usesEarlierPages?: boolean } = {},
 ): Promise<ToolCallResult> {
   const { expectationIndex, assertion, locator: locatorInput, value, expectedCount } = check;
   let status: ExpectationObservation['status'] = 'unknown';
   let detail = 'No reliable observable signal was supplied.';
   let matchedText: string[] | undefined;
+  let shownAfter: number | undefined;
   try {
-    const outcome = await evaluateCheck(page, check, pollTimeoutMs, requirePriorPresence);
-    if (outcome) ({ status, detail, matchedText } = outcome);
+    const outcome = await evaluateCheck(page, check, pollTimeoutMs, usesEarlierPages);
+    if (outcome) ({ status, detail, matchedText, shownAfter } = outcome);
   } catch (error) {
     status = 'unknown';
     detail = `Could not evaluate the signal: ${(error as Error).message}`;
@@ -287,6 +347,7 @@ export async function verifyExpectation(
       value,
       expectedCount,
       ...(matchedText ? { matchedText } : {}),
+      ...(shownAfter === undefined ? {} : { shownAfter }),
       detail,
     },
   };
@@ -378,6 +439,7 @@ export async function executeToolCall(
       const named = validatedInput[key];
       if (typeof named === 'string') markLocatorSeen(page, named);
     }
+    await rememberAction(page, result.activePage ?? page);
   }
   if (tabs && tabsBefore && call.name !== 'openTab') {
     const newTabIds = [...tabs.keys()].filter((id) => !tabsBefore.has(id));

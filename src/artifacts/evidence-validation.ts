@@ -20,6 +20,8 @@ import {
 
 const EXPECTATION_ASSERTIONS = new Set([
   'visible',
+  'appeared',
+  'stayed',
   'hidden',
   'containsText',
   'urlContains',
@@ -42,7 +44,17 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
   if (!object) return;
   knownKeys(
     object,
-    new Set(['expectationIndex', 'status', 'assertion', 'locator', 'value', 'expectedCount', 'matchedText', 'detail']),
+    new Set([
+      'expectationIndex',
+      'status',
+      'assertion',
+      'locator',
+      'value',
+      'expectedCount',
+      'matchedText',
+      'shownAfter',
+      'detail',
+    ]),
     path,
     issues,
   );
@@ -58,6 +70,7 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
   // An empty value is a real expectation: a cleared field.
   optionalText(object, 'value', path, issues);
   optionalInteger(object, 'expectedCount', path, issues, 0);
+  optionalInteger(object, 'shownAfter', path, issues, 0);
   requiredString(object, 'detail', path, issues);
 }
 

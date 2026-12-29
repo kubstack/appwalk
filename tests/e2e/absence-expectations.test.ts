@@ -3,7 +3,8 @@ import test from 'node:test';
 import { chromium, type Page } from 'playwright';
 import { executeToolCall, verifyExpectation } from '../../src/agent/tools.js';
 
-// An absence check is evidence that something went away only if the thing it names was seen before.
+// An absence check is evidence that something went away only if the thing it names was seen before. A presence check of
+// something that was seen before and is gone does not tell by itself whether it was meant to go.
 
 const PAGE = `<ul><li id="row-1">Item 1 <button id="remove" onclick="document.getElementById('row-1').remove()">Remove</button></li></ul>`;
 
@@ -95,8 +96,61 @@ test('what one browser context saw does not carry over to another', async () => 
 test('a caller that opts out of the presence requirement gets the plain absence check', async () => {
   await withPage(async (page) => {
     const result = await verifyExpectation(page, { expectationIndex: 1, assertion: 'hidden', locator: '#row-1x' }, 0, {
-      requirePriorPresence: false,
+      usesEarlierPages: false,
     });
     assert.equal(result.expectation?.status, 'met');
+  });
+});
+
+/** Shows a status for a moment. An empty one is in the page all along, as is a hidden one that names a failure. */
+const PROCESSING = `<h1>Photos</h1><style>.failure { display: none }</style><p class="failure">Failed</p>
+  <button onclick="const s = document.createElement('p'); s.role = 'status'; s.textContent = 'Processing 10%'; document.body.append(s); setTimeout(() => s.remove(), 1500)">Process</button>
+  <p id="total">3 items</p><a onclick="document.querySelector('#total').textContent = '2 items'">Remove one</a>`;
+
+async function withProcessed(run: (page: Page) => Promise<void>): Promise<void> {
+  await withPage(async (page) => {
+    await page.setContent(PROCESSING);
+    await executeToolCall(page, { id: 'a', name: 'click', input: { locator: 'role=button' } });
+    // The agent's next turn takes a while; by then the status is gone.
+    await page.locator('role=status').waitFor({ state: 'detached' });
+    await run(page);
+  });
+}
+
+test('a check of an element that was shown and is gone is left to the agent, which says whether it should have stayed', async () => {
+  await withProcessed(async (page) => {
+    for (const input of [
+      { assertion: 'visible', locator: 'role=status' },
+      { assertion: 'containsText', locator: 'role=status', value: 'Processing' },
+    ]) {
+      const { expectation } = await check(page, input);
+      assert.equal(expectation?.status, 'unknown', input.assertion);
+      assert.match(expectation!.detail, /earlier in this flow and is gone.*appeared.*stayed/);
+    }
+    const appeared = (await check(page, { assertion: 'appeared', locator: 'role=status' })).expectation!;
+    assert.deepEqual(
+      [appeared.status, appeared.shownAfter, appeared.matchedText],
+      ['met', 1, ['Processing 10%']],
+      appeared.detail,
+    );
+    assert.equal(statusOf(await check(page, { assertion: 'stayed', locator: 'role=status' })), 'violated');
+    assert.equal(await page.locator('[data-appwalk-shown]').count(), 0, 'the application is left as it is');
+  });
+});
+
+test('what no user saw did not appear, and what is wrong now is not excused by how it was', async () => {
+  await withProcessed(async (page) => {
+    const never = [
+      { assertion: 'visible', locator: '.failure' },
+      { assertion: 'appeared', locator: '.failure' },
+      { assertion: 'appeared', locator: 'frame=iframe >> role=status' },
+      { assertion: 'containsText', locator: 'role=status', value: 'Uploading' },
+    ];
+    for (const input of never) assert.equal(statusOf(await check(page, input)), 'violated', JSON.stringify(input));
+    assert.equal(statusOf(await check(page, { assertion: 'stayed', locator: '.failure' })), 'unknown');
+    await executeToolCall(page, { id: 'b', name: 'click', input: { locator: 'text="Remove one"' } });
+    const total = { assertion: 'containsText', locator: '#total', value: '3 items' };
+    assert.equal(statusOf(await check(page, total)), 'violated', 'the element is there, with another text');
+    assert.equal(statusOf(await check(page, { assertion: 'stayed', locator: '#total' })), 'met');
   });
 });

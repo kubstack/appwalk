@@ -191,7 +191,7 @@ export async function replay(
       isLastCheck ? ACTION_TIMEOUT_MS : 0,
       // The planner picked this locator for a response the replay is about to change; whether the base flow
       // ever saw it is not something the variant's own check can know.
-      { requirePriorPresence: false },
+      { usesEarlierPages: false },
     );
     if (expectationResult.expectation?.status === 'met') {
       variantExpectationResult = expectationResult;
@@ -266,7 +266,8 @@ export async function replay(
       return Boolean(
         actual &&
         actual.expectationIndex === expected.expectationIndex &&
-        actual.status === expected.status &&
+        // A check that could not be decided says nothing a replay could contradict.
+        (expected.status === 'unknown' || actual.status === expected.status) &&
         actual.assertion === expected.assertion &&
         actual.locator === expected.locator &&
         actual.value === expected.value &&
