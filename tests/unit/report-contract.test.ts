@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describeResult } from '../../src/chat/result-text.js';
 import { buildExecutionReport, type ReportSafety } from '../../src/report/contract.js';
 import { renderHtmlReport } from '../../src/report/html-report.js';
+import { describeResult } from '../../src/chat/result-text.js';
 import { renderExecutionSummary } from '../../src/report/terminal-summary.js';
 
 const safety: ReportSafety = {
