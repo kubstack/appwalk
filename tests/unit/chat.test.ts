@@ -182,6 +182,26 @@ test('a second persona gets its own instructions but not the actions again', () 
   assert.equal(agent.pendingQuestion, undefined);
 });
 
+test('everything said again includes the page when the last action failed', () => {
+  const agent = new ChatAgent(() => undefined);
+  const page = pageContent(`URL: ${SHOP}/\n- button "Buy"`);
+  void agent.nextRun().start({ systemPrompt: 'You are Noah.', tools: [], initialInput: page });
+  assert.equal(agent.pendingQuestionInFull!.text.split('"Buy"').length, 2, 'a page that is there is not repeated');
+
+  agent.act('click', { locator: 'text="Sell"' });
+  const failure = `Error:\n${pageContent('locator.click: Timeout 5000ms exceeded.')}`;
+  void agent.continue({ toolCallId: '1', toolName: 'click', result: failure });
+  assert.equal(agent.pendingQuestion!.text, failure);
+  assert.match(
+    agent.pendingQuestionInFull!.text,
+    /You are Noah\.[\s\S]*Timeout 5000ms[\s\S]*last shown like this:\n<page_content>\nURL: [\s\S]*"Buy"/,
+  );
+
+  agent.act('click', {});
+  void agent.planner.start({ systemPrompt: 'Plan.', tools: [], initialInput: 'Responses' });
+  assert.doesNotMatch(agent.pendingQuestionInFull!.text, /"Buy"/, 'response scenarios are not about the page');
+});
+
 test('a run its assistant has finished asks nothing more, and the next one does', async () => {
   const agent = new ChatAgent(() => undefined);
   const params = { systemPrompt: 'You are Noah.', tools: [], initialInput: 'Page' };
