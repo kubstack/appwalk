@@ -109,8 +109,8 @@ export function openQuestionsAbout(
   steps: readonly LoopStep[],
   announced: readonly string[],
 ): string | undefined {
-  const checks = checksOf(steps);
   if (outcome !== 'problem') return undefined;
+  const checks = checksOf(steps);
   const failed = failedChecks(steps).map((number) => `${number}. ${describeCheck(checks[number - 1]!)}`);
   const questions = [
     ...(problemChecks === undefined && failed.length > 0
