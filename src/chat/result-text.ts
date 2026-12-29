@@ -2,7 +2,14 @@ import { join } from 'node:path';
 import { pageContent } from '../agent/page-content.js';
 import { isApplicationError } from '../evidence/application-error.js';
 import { distinctRequests } from '../safety/guard.js';
-import type { ExecutionReport, ReportFinding, ReportFlow, ReportRun, ReportStep } from '../report/contract.js';
+import type {
+  ExecutionReport,
+  ReportFinding,
+  ReportFlow,
+  ReportRun,
+  ReportStep,
+  ReportStepExpectation,
+} from '../report/contract.js';
 import { flowState } from '../report/html-report-model.js';
 
 const SHOWN_ERRORS = 5;
@@ -80,11 +87,20 @@ function repeatableSteps(flow: ReportFlow): string[] {
   return flow.steps.filter((step) => !step.error).map((step, index) => `   ${index + 1}) ${describeStep(step)}`);
 }
 
+const CHECK_RESULT: Record<ReportStepExpectation['status'], string> = {
+  met: 'it was so',
+  violated: 'it was not so',
+  unknown: 'it could not be decided',
+};
+
 function describeStep({ action, target, value, expectation }: ReportStep): string {
   const detail = value === undefined ? undefined : JSON.stringify(value);
   if (expectation) {
-    const looked = ['Look at', target ?? 'the address', detail && `for ${detail}`].filter(Boolean).join(' ');
-    return `${looked} (${expectation.status === 'met' ? 'it was so' : 'it was not so'}: ${expectation.detail})`;
+    // Only a check of the address has a value but no element. One without both is about the page as a whole.
+    const looked = ['Look at', target ?? (detail ? 'the address' : 'the page'), detail && `for ${detail}`]
+      .filter(Boolean)
+      .join(' ');
+    return `${looked} (${CHECK_RESULT[expectation.status]}: ${expectation.detail})`;
   }
   return [action, target, detail && `with ${detail}`].filter(Boolean).join(' ');
 }
