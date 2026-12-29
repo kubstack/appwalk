@@ -15,6 +15,11 @@ updates:
     # One PR per group instead of one PR per package, so the lockfile
     # doesn't conflict after every merge. Major bumps stay separate.
     groups:
+      # Both packages must be the same version: each one needs its own browser build. First, because a
+      # dependency goes to the first group it matches.
+      playwright:
+        patterns: ['playwright', '@playwright/test']
+        update-types: ['minor', 'patch']
       production:
         dependency-type: 'production'
         update-types: ['minor', 'patch']
@@ -23,7 +28,7 @@ updates:
         update-types: ['minor', 'patch']
     ignore:
       # TypeScript 7 (native compiler) is not supported by typescript-eslint
-      # or rolldown-plugin-dts yet, and tests use the TS 5 compiler API.
+      # or rolldown-plugin-dts yet, and tests use the JavaScript compiler API.
       - dependency-name: 'typescript'
         versions: ['>=7']
   - package-ecosystem: 'github-actions'

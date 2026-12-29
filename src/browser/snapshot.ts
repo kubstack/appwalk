@@ -398,14 +398,14 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
   ]);
   try {
     const domObservation = await domHandle.evaluate((dom) => dom.observation);
-    const nodes = await domHandle.getProperty('nodes');
+    const matchesOf = matchesAmong(page, await domHandle.getProperty('nodes'));
     await Promise.all(
       domObservation.interactiveElements.map(async (element, index) => {
         const { attributeLocators = [], locatorCandidates = [] } = element;
         // An id made up on each load finds nothing in the replay, so it is offered only when nothing else names the control.
         element.locator =
           attributeLocators.find(({ id }) => id === undefined || !looksGeneratedId(id))?.locator ??
-          (await ownLocator(page, locatorCandidates, element.tag, nodes, index)) ??
+          (await ownLocator(matchesOf, locatorCandidates, element.tag, index)) ??
           attributeLocators[0]?.locator;
         delete element.attributeLocators;
         delete element.locatorCandidates;
@@ -423,6 +423,36 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
   }
 }
 
+/** What a locator finds: how many elements, and where each listed control stands among them (-1 when it does not). */
+interface LocatorMatches {
+  count: number;
+  positions: number[];
+}
+
+/** Undefined when Playwright cannot use the locator. */
+type MatchesOf = (locator: string) => Promise<LocatorMatches | undefined>;
+
+/**
+ * Asks the page once for each locator, for all listed controls together. Every row of a table can have an "Edit"
+ * button, and searching a long page again for each of them takes seconds.
+ */
+function matchesAmong(page: Page, nodes: JSHandle<HTMLElement[]>): MatchesOf {
+  const asked = new Map<string, Promise<LocatorMatches | undefined>>();
+  return (locator) => {
+    const known = asked.get(locator);
+    if (known) return known;
+    const matches = page
+      .locator(locator)
+      .evaluateAll((found, listed) => {
+        const positions = new Map(found.map((element, position) => [element as Element, position]));
+        return { count: found.length, positions: listed.map((node) => positions.get(node) ?? -1) };
+      }, nodes)
+      .catch(() => undefined);
+    asked.set(locator, matches);
+    return matches;
+  };
+}
+
 /**
  * The first candidate that finds this control alone, by Playwright's own matching, which the step the agent takes
  * uses too. When every candidate also finds other controls (an "Add" button on every card), the first one that finds
@@ -430,26 +460,20 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
  * its position among the elements of its kind has to do: a locator that finds nothing would only cost a step.
  */
 async function ownLocator(
-  page: Page,
+  matchesOf: MatchesOf,
   candidates: readonly string[],
   tag: string,
-  nodes: JSHandle<HTMLElement[]>,
   index: number,
 ): Promise<string | undefined> {
   if (candidates.length === 0) return undefined;
   let shared: { candidate: string; position: number } | undefined;
   for (const candidate of [...candidates, tag]) {
     if (candidate === tag && shared) break;
-    const match = await page
-      .locator(candidate)
-      .evaluateAll((matches, [all, own]) => ({ count: matches.length, position: matches.indexOf(all[own]!) }), [
-        nodes,
-        index,
-      ] as const)
-      .catch(() => undefined);
-    if (!match || match.position < 0) continue;
-    if (match.count === 1) return candidate;
-    shared ??= { candidate, position: match.position };
+    const matches = await matchesOf(candidate);
+    const position = matches?.positions[index] ?? -1;
+    if (!matches || position < 0) continue;
+    if (matches.count === 1) return candidate;
+    shared ??= { candidate, position };
   }
   return shared ? `${shared.candidate} >> nth=${shared.position}` : candidates[0];
 }
