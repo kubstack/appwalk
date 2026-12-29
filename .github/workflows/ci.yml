@@ -42,8 +42,20 @@ jobs:
       - run: npm ci
       - run: npm run format:check
 
-  test:
+  # The tests mostly wait for a browser, so each group runs on a machine of its own.
+  tests:
+    name: 'tests: ${{ matrix.name }}'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: units and browser
+            files: tests/unit/*.test.ts tests/e2e/browser/*.test.ts
+          - name: walks
+            files: tests/e2e/walk/*.test.ts
+          - name: replay, reports and generated tests
+            files: tests/e2e/results/*.test.ts
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -51,8 +63,16 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - run: npx playwright install --only-shell chromium
+      - run: npx tsx --test ${{ matrix.files }}
+
+  # The one check that main requires for all groups of tests.
+  test:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.tests.result }}" = success
 
   audit:
     runs-on: ubuntu-latest
