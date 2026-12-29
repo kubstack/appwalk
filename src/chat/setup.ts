@@ -27,7 +27,7 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
   maxSteps: `How many actions each persona has, with no upper limit. More finds more, takes longer and uses more of what the user may use of you. Default: ${maxSteps}.`,
   screenshots: 'true: also save a picture of the page after each action, for layout and graphics. Default: false.',
   safety:
-    'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API], "loadOnlyFrom": [other origins its pages may load from]}. Default: change nothing, and let the pages load what they ask for.',
+    'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "ignoreBlocked": [addresses that may stay stopped without a result being left open], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API], "loadOnlyFrom": [other origins its pages may load from]}. Default: change nothing, and let the pages load what they ask for.',
   auth: 'The login for the tested site, see below: {"email": user name or e-mail, "password": password}, or {"storageState": file with a stored Playwright session}. Default: visit without signing in.',
   accounts:
     'More logins by name, {"seller": {"email": ..., "password": ...}}, for an entry of runs that names one as its "account".',
@@ -82,7 +82,8 @@ function assertPersonasReady(args: CliArgs): void {
 
 function assertPossibleInChat({ url, allowOrigins }: CliArgs, { browser, safety }: AppwalkConfig): void {
   if (browser !== undefined && browser !== 'chromium') throw new Error('Only chromium can be used in a chat.');
-  if (safety?.config !== undefined) throw new Error('Write the rules into safety.allow and safety.block.');
+  if (safety?.config !== undefined)
+    throw new Error('Write the rules into safety.allow, safety.block and safety.ignoreBlocked.');
   const origins = [new URL(url).origin, ...allowOrigins];
   const elsewhere = safety?.allow?.find((rule) => !origins.some((origin) => rule.startsWith(`${origin}/`)));
   if (elsewhere !== undefined) {
@@ -100,6 +101,9 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
     `Address: ${args.url}`,
     line('May change on the site', describeChanges(args), 'safety'),
     ...(args.allowOrigins.length > 0 ? [`Other addresses of the application: ${args.allowOrigins.join(', ')}`] : []),
+    ...(args.safetyRules?.ignoreBlocked
+      ? [`Not sent, but does not matter: ${args.safetyRules.ignoreBlocked.join(', ')}`]
+      : []),
     `Pages load from: ${describeLoading(args)}`,
     line('Signs in as', describeLogin(args, DEFAULT_ACCOUNT), 'auth'),
     line('Scope', args.scope ?? 'the whole application', 'scope'),

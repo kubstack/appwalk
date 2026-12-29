@@ -102,6 +102,7 @@ function reportFlowsForRun(
       runtimeIssues,
       steps: reportSteps(entries, 'Exploration action failed', redactor),
       replayFailure: run.replayFailures[index],
+      repeatedWithout: run.repeatedWithout[index],
       finding,
       test: testOf(run.confirmedFlows.findIndex((base) => base.origin !== 'derived' && base.sourceFlowIndex === index)),
     };

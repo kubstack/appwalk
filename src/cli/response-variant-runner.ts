@@ -14,9 +14,8 @@ import {
   responseFixtureMatchesSelector,
 } from '../response/variants.js';
 import type { ExpectationObservation } from '../types.js';
-import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
-import { installDestructiveActionGuard } from '../safety/guard.js';
+import { installDestructiveActionGuard, type BlockedRequest, type SafetyRequestOptions } from '../safety/guard.js';
 import { hasObservableReplayDifference, replay, type ReplayAction, type ReplayResult } from '../verify/replay.js';
 import type { ReportResponseScenario, ReportResponseVariantAudit } from '../report/contract.js';
 import type { Redactor } from '../security/redaction.js';
@@ -29,6 +28,7 @@ import {
   type FlowBaselineState,
 } from './browser-lifecycle.js';
 import { derivedEvidenceEntries, proposeResponseVariants } from './response-variant-support.js';
+import { limitedBySafety } from './run-summaries.js';
 import type { ConfirmedFlow, RuntimeErrorPhaseEntry } from './run-types.js';
 import { formatTestTitle } from '../codegen/spec.js';
 
@@ -51,7 +51,7 @@ export interface ResponseVariantRunnerInput {
   uploadInputs: UploadInputPolicy;
   /** Browser storage right after the run's setup; every flow after the first starts from it. */
   baselineStorageState: FlowBaselineState;
-  getSafetyBlockCount: () => number;
+  getBlockedRequests: () => readonly BlockedRequest[];
   navigateOrLogin: (
     page: Page,
     args: CliArgs,
@@ -98,7 +98,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
     guardOptions,
     uploadInputs,
     baselineStorageState,
-    getSafetyBlockCount,
+    getBlockedRequests,
     navigateOrLogin,
     setActiveRecorder,
     trackedContexts,
@@ -262,7 +262,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         expectedExpectations,
         variant.expectation,
         flowLogger.child({ scenarioId }),
-        getSafetyBlockCount,
+        getBlockedRequests,
         {
           selector: {
             method: variant.sourceMethod,
@@ -302,8 +302,8 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         skip(
           variantResult.failedAt
             ? `Replay failed at step ${variantResult.failedAt.step}: ${variantResult.failedAt.error}`
-            : variantResult.safetyBlocked > 0
-              ? `Replay was limited by the safety policy: ${variantResult.safetyBlocked} request${variantResult.safetyBlocked === 1 ? '' : 's'} blocked.`
+            : variantResult.blockedRequests.length > 0
+              ? limitedBySafety(variantResult)
               : variantResult.variantSourceMatched === false
                 ? 'The source response was not observed during replay.'
                 : variantResult.variantExpectationResult?.expectation?.status !== 'met'

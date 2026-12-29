@@ -143,6 +143,13 @@ export function renderSteps(steps: ReportStep[], isProblem = false): string {
   return `<ol class="steps">${steps.map((step) => renderStep(step, isProblem)).join('')}</ol>`;
 }
 
+/** What was not sent in a flow that otherwise repeated, and what the reader can do about it. */
+function renderNotSent(requests: string[]): string {
+  return `<h4>What was not sent</h4><ul class="issues">${requests.map((request) => `<li><code>${escapeHtml(request)}</code></li>`).join('')}</ul>
+    <p>The safety policy stopped ${requests.length === 1 ? 'this request' : 'these requests'} to the application. The page came to the same result without ${requests.length === 1 ? 'it' : 'them'}, but Appwalk cannot tell whether something should have been saved.</p>
+    <p class="muted">If nothing depends on ${requests.length === 1 ? 'it' : 'them'}, such as visit statistics, name the address in <code>safety.ignoreBlocked</code>. It is still not sent, and the flow can be confirmed in the next run.</p>`;
+}
+
 /** What the reader has to know about a flow before its steps: the problem, what was done, and why it is not settled. */
 function renderStory({ flow, state }: FlowView): string {
   const parts: string[] = [];
@@ -166,6 +173,7 @@ function renderStory({ flow, state }: FlowView): string {
       `<h4>${heading}</h4><p>The persona did not reach a result that could be verified, so the flow was not replayed.</p>`,
     );
   }
+  if (flow.repeatedWithout) parts.push(renderNotSent(flow.repeatedWithout));
   parts.push(renderRuntimeIssues(flow.runtimeIssues, 'Browser errors during replay'));
   return parts.join('');
 }

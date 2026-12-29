@@ -84,6 +84,9 @@ export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnab
         ...(args.loadOnlyFrom ? [`loads only from: ${['the application', ...args.loadOnlyFrom].join(', ')}`] : []),
         ...(args.safetyRules?.allow ? [`always allowed: ${args.safetyRules.allow.join(', ')}`] : []),
         ...(args.safetyRules?.block ? [`always blocked: ${args.safetyRules.block.join(', ')}`] : []),
+        ...(args.safetyRules?.ignoreBlocked
+          ? [`not counted when blocked: ${args.safetyRules.ignoreBlocked.join(', ')}`]
+          : []),
         ...(args.safetyConfigPath ? [`URL rules: ${args.safetyConfigPath}`] : []),
       ].join('; '),
     },

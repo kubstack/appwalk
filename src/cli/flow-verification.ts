@@ -6,6 +6,7 @@ import { BROKEN_VALUE_TEXT } from '../browser/page-faults.js';
 import { flowOrigins } from '../agent/state-change.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import type { EvidenceRecorder } from '../evidence/recorder.js';
+import { distinctRequests } from '../safety/guard.js';
 import { logError, type Logger } from '../logging/logger.js';
 import type { LlmProvider } from '../providers/provider.js';
 import type { ReportFlow, ReportResponseVariantAudit } from '../report/contract.js';
@@ -25,6 +26,7 @@ import { runResponseVariants } from './response-variant-runner.js';
 import { navigateOrLogin, type RunSession } from './run-session.js';
 import {
   hasMinimumChallengeEvidence,
+  limitedBySafety,
   replayFailureOf,
   selectFlowsForReplay,
   contradictsUserExpectation,
@@ -50,6 +52,8 @@ export interface VerificationResults {
   findings: FlowFinding[];
   responseVariantAudits: ReportResponseVariantAudit[];
   replayFailures: Record<number, NonNullable<ReportFlow['replayFailure']>>;
+  /** What was not sent in the flows that came to the same result all the same, by flow. */
+  repeatedWithout: Record<number, NonNullable<ReportFlow['repeatedWithout']>>;
   runtimeErrors: RuntimeErrorPhaseEntry[];
   /** Why the replays stopped before every flow was verified. */
   error?: string;
@@ -76,6 +80,7 @@ export class FlowVerification {
     findings: [],
     responseVariantAudits: [],
     replayFailures: {},
+    repeatedWithout: {},
     runtimeErrors: [],
     cancelled: false,
   };
@@ -191,7 +196,10 @@ export class FlowVerification {
     if (problemConfirmed) return;
     if (!result.reproduced) {
       if (faults.length > 0) return;
-      this.results.replayFailures[index] = replayFailureOf(result, recorder.runtimeErrors);
+      if (result.sameResult && flow.verified) {
+        this.results.repeatedWithout[index] = distinctRequests(result.blockedRequests);
+        this.unconfirmedReasons[index] = limitedBySafety(result);
+      } else this.results.replayFailures[index] = replayFailureOf(result, recorder.runtimeErrors);
       logger.warn(`Flow ${index + 1} not confirmed: ${unconfirmedFlowReason(result)}`);
       return;
     }
@@ -240,7 +248,7 @@ export class FlowVerification {
       guardOptions: session.guardOptions,
       uploadInputs: session.uploadInputs,
       baselineStorageState: this.baselineStorageState,
-      getSafetyBlockCount: () => session.blockedRequests('replay'),
+      getBlockedRequests: () => session.blockedRequests('replay'),
       navigateOrLogin,
       setActiveRecorder: (recorder: EvidenceRecorder) => {
         session.activeRecorder = recorder;

@@ -11,7 +11,8 @@ function result(overrides: Partial<ReplayResult> = {}): ReplayResult {
     finalUrl: 'https://example.test/products',
     steps: [],
     expectationsReproduced: true,
-    safetyBlocked: 0,
+    sameResult: false,
+    blockedRequests: [],
     finalSnapshot: '- main\n  - heading "Products"',
     pageFaults: [],
     finalPage: undefined as never,
@@ -44,8 +45,20 @@ test('a visible password field, a login address and an unauthorized response are
 
 test('a request the safety guard blocked is a safety failure, not a request failure', () => {
   const blocked = [httpError(0, { kind: 'request_failed', status: undefined, safetyRelated: true })];
-  assert.equal(classifyReplayFailure(result({ safetyBlocked: 1 }), blocked), 'safety');
+  assert.equal(
+    classifyReplayFailure(
+      result({ blockedRequests: [{ method: 'POST', url: 'https://example.test/api/x', reason: 'method' }] }),
+      blocked,
+    ),
+    'safety',
+  );
   assert.equal(classifyReplayFailure(result(), blocked), 'action');
-  assert.equal(classifyReplayFailure(result({ safetyBlocked: 1 }), [httpError(500)]), 'safety');
+  assert.equal(
+    classifyReplayFailure(
+      result({ blockedRequests: [{ method: 'POST', url: 'https://example.test/api/x', reason: 'method' }] }),
+      [httpError(500)],
+    ),
+    'safety',
+  );
   assert.equal(classifyReplayFailure(result(), [httpError(500)]), 'request');
 });

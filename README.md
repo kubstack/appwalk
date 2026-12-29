@@ -27,6 +27,8 @@ Test https://your-app.example with the npm package @kubstack/appwalk.
 Start by running: npx -y @kubstack/appwalk chat
 ```
 
+At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file. If the file is missing, ask for it.
+
 **In your terminal**, with OpenAI, Anthropic, Gemini, Grok or Ollama:
 
 ```bash
@@ -36,6 +38,8 @@ export OPENAI_API_KEY="..."
 npx @kubstack/appwalk run https://your-app.example \
   --provider openai --model your-model --persona noah
 ```
+
+Test only apps you own or have permission to test. Appwalk has no telemetry: what it reads in your app goes to the AI you chose, and [nothing comes to us](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#where-your-data-goes).
 
 ## 29 personas, each looking for something else
 

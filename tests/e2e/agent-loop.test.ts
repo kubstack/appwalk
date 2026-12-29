@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import test from 'node:test';
+import type { BlockedRequest } from '../../src/safety/guard.js';
 import { chromium } from 'playwright';
 import { buildSystemPrompt, runAgentLoop } from '../../src/agent/loop.js';
 import { captureSnapshot } from '../../src/browser/snapshot.js';
@@ -881,20 +882,20 @@ test('a checkpoint keeps the safety notice of the action it follows', async () =
   await withShop(async (page) => {
     const provider = new RecordingProvider([clickTurn('1'), clickTurn('2'), completeTurn('3')]);
     // The count rises while the second click runs, as the safety guard's does when it blocks a request.
-    let blocked = 0;
+    const blocked: BlockedRequest[] = [];
     let reads = 0;
     await runAgentLoop(page, provider, {
       maxSteps: 20,
       contextCheckpointActions: 2,
-      getSafetyBlockCount: () => {
+      getBlockedRequests: () => {
         reads += 1;
-        if (reads === 4) blocked += 1;
-        return blocked;
+        if (reads === 4) blocked.push({ method: 'POST', url: 'https://shop.test/visits', reason: 'method' });
+        return [...blocked];
       },
     });
     const checkpoint = provider.starts[1]!;
     assert.match(checkpoint, /Context checkpoint/);
-    assert.match(checkpoint, /Safety policy blocked 1 network request/);
+    assert.match(checkpoint, /did not send[^.]*: POST https:\/\/shop\.test\/visits\./);
   });
 });
 

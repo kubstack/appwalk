@@ -1,14 +1,19 @@
 import { join } from 'node:path';
 import { pageContent } from '../agent/page-content.js';
 import { isApplicationError } from '../evidence/application-error.js';
+import { distinctRequests } from '../safety/guard.js';
 import type { ExecutionReport, ReportFinding, ReportFlow, ReportRun, ReportStep } from '../report/contract.js';
 
 const SHOWN_ERRORS = 5;
 
+/** Which files the user gets at the end. The guide says it before a walk and the result says it again after it. */
+export const FILES_FOR_THE_USER =
+  'Always give them the original report.html as a file, unchanged, also when nothing was found or it says little. Do not write a report of your own in its place. If there are generated tests, offer them in one sentence. Give any other file, such as report.json, only when they ask.';
+
 const TELLING_THE_USER = `The walk is over. Tell the user in their own language and in plain words, without field names or locators:
 - First the problems. Say what is wrong, why it matters to someone using the site, and how to repeat it. Keep the confirmed ones apart from the ones to check: the first showed again when Appwalk repeated them by itself, the second are what you saw but Appwalk could not confirm, each with the reason, and may not be bugs.
 - Then in a sentence or two what was tried and works, and what stayed untested.
-- Give them the report as a file. Do not mention tests unless they ask, or you are working in their code.`;
+- ${FILES_FOR_THE_USER}`;
 
 /** What a walk came to, with the problems first: the assistant tells its user from this, and answers what they ask next. */
 export function describeResult(report: ExecutionReport, directory: string): string {
@@ -40,7 +45,7 @@ function describeTests({ summary, runs }: ExecutionReport, directory: string): s
   const passing = titles(ofProblems.filter(({ test }) => test!.expected !== 'fail'));
   return [
     [
-      `If the user wants tests: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}. Appwalk wrote them but did not run them.`,
+      `Tests to offer: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}. Appwalk wrote them but did not run them.`,
       ...(failing ? [`These show a problem that was seen, so they fail until it is fixed: ${failing}.`] : []),
       ...(passing
         ? [
@@ -115,6 +120,9 @@ function describeScenarios({ responseVariants }: ReportRun): string[] {
 function flowOutcome(flow: ReportFlow): string {
   if (flow.finding) return flow.finding.status === 'confirmed' ? 'a confirmed problem' : 'a problem to check';
   if (flow.replayConfirmed) return 'works, and worked again when repeated';
+  if (flow.repeatedWithout) {
+    return `came to the same result when repeated, but Appwalk did not send ${flow.repeatedWithout.join(', ')}`;
+  }
   return flow.replayFailure ? 'seemed to work, but could not be repeated' : 'its outcome could not be verified';
 }
 
@@ -131,6 +139,7 @@ function describeErrors({ runs }: ExecutionReport): string {
 
 function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
   const exhausted = runs.filter((run) => run.exhausted).map(({ name }) => name);
+  const notSent = distinctRequests(runs.flatMap((run) => run.safety.samples));
   const leftOut = [...new Set(runs.flatMap((run) => run.safety.leftOutSites ?? []))];
   return [
     ...(summary.cancelled ? ['- It was stopped before the end, so the results are partial.'] : []),
@@ -139,7 +148,7 @@ function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
       : []),
     ...(summary.safetyBlockedRequests > 0
       ? [
-          `- ${summary.safetyBlockedRequests} request(s) were stopped by the safety settings, such as data sent to the site, so what follows them is untested.`,
+          `- ${summary.safetyBlockedRequests} request(s) were stopped by the safety settings, so what depends on them is untested: ${notSent.join(', ')}. Tell the user what was not sent. If they say that nothing depends on an address, such as statistics of visits, offer to walk again with it in \`safety.ignoreBlocked\`: it is still not sent, but what repeats without it is confirmed.`,
         ]
       : []),
     ...(leftOut.length > 0

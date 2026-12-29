@@ -1,3 +1,4 @@
+import { showsBrowserMessage } from '../browser/browser-message.js';
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import { hasNewSuccessLine, looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
 import { flowOrigins, hasSuccessfulStateChange, isFlowRequest, isSuccessfulStateChange } from './state-change.js';
@@ -239,6 +240,8 @@ function looksLikeRejection(ctx: VerificationContext): boolean {
   // The agent's own passing check of a success message says the input went through. It outweighs an error marker on
   // the page, which can be left over from an earlier attempt in the same flow.
   if (hasMetSuccessConfirmation(ctx)) return false;
+  // The browser itself stopped the form the flow ended on.
+  if (showsBrowserMessage(ctx.finalSnapshot)) return true;
   const newAlertOrInvalidMarker =
     // A success toast ("Item added to cart") is announced as an alert too; it says the input was accepted.
     hasNewMatchingLine(ctx.flowStartSnapshot, ctx.finalSnapshot, ALERT_PATTERN, looksLikeSuccessBySnapshot) ||

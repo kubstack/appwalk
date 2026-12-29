@@ -9,9 +9,8 @@ import type { FlowResult } from '../agent/loop.js';
 import type { CliArgs } from './args.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { ExpectationObservation } from '../types.js';
-import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
-import { installDestructiveActionGuard } from '../safety/guard.js';
+import { installDestructiveActionGuard, type BlockedRequest, type SafetyRequestOptions } from '../safety/guard.js';
 import { replay, type ReplayAction, type ReplayResult } from '../verify/replay.js';
 import type { Logger } from '../logging/logger.js';
 import { resolveAuthMethod } from '../auth-method.js';
@@ -48,7 +47,7 @@ export interface ReplayExecutionInput {
   baselineStorageState: FlowBaselineState;
   /** Set when a flow ended the session the baseline holds: the replay then signs in itself (see `endsSession`). */
   signInAgain?: boolean;
-  getSafetyBlockCount: () => number;
+  getBlockedRequests: () => readonly BlockedRequest[];
   navigateOrLogin: (
     page: Page,
     args: CliArgs,
@@ -103,7 +102,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     guardOptions,
     uploadInputs,
     baselineStorageState,
-    getSafetyBlockCount,
+    getBlockedRequests,
     navigateOrLogin,
     setActiveRecorder,
     trackedContexts,
@@ -180,7 +179,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
       input.expectedExpectations,
       undefined,
       flowLogger,
-      getSafetyBlockCount,
+      getBlockedRequests,
       undefined,
       async (newPage) => {
         trackedContexts.add(newPage.context());

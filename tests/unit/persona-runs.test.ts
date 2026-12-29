@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  blockedRequestCount,
+  blockedRequestsThatCount,
   createPersonaRuns,
   redactorForArgs,
   signedInAccountOf,
@@ -204,11 +204,11 @@ test("the blocks a phase counts leave out a host's infrastructure beacon, as the
       reason: 'method' as const,
     },
   ];
-  assert.equal(blockedRequestCount(events, 'replay', APPLICATION_ORIGINS), 1);
-  assert.equal(blockedRequestCount(events, 'exploration', APPLICATION_ORIGINS), 1);
+  assert.equal(blockedRequestsThatCount(events, 'replay', APPLICATION_ORIGINS).length, 1);
+  assert.equal(blockedRequestsThatCount(events, 'exploration', APPLICATION_ORIGINS).length, 1);
   assert.equal(
     summarizeSafety(events, [], APPLICATION_ORIGINS).replayBlocked,
-    blockedRequestCount(events, 'replay', APPLICATION_ORIGINS),
+    blockedRequestsThatCount(events, 'replay', APPLICATION_ORIGINS).length,
   );
 });
 
@@ -227,10 +227,20 @@ test('a blocked request to another site is not counted; one to an origin the run
     { phase: 'replay' as const, method: 'POST', url: 'https://example.test/api/orders', reason: 'method' as const },
   ];
   const origins = new Set(['https://example.test', 'https://api.example.test']);
-  assert.equal(blockedRequestCount(events, 'replay', origins), 2);
+  assert.equal(blockedRequestsThatCount(events, 'replay', origins).length, 2);
   const safety = summarizeSafety(events, [], origins);
   assert.equal(safety.blockedRequests, 2);
   assert.ok(!safety.samples.some((sample) => sample.url.includes('google-analytics')));
+});
+
+test('a blocked request the user said nothing depends on is not counted, whatever blocked it', () => {
+  const visits = { phase: 'replay' as const, method: 'POST', url: 'https://example.test/visits' };
+  const events = [
+    { ...visits, reason: 'method' as const, ignored: true as const },
+    { ...visits, reason: 'url' as const, ignored: true as const },
+    { ...visits, reason: 'method' as const },
+  ];
+  assert.equal(blockedRequestsThatCount(events, 'replay', APPLICATION_ORIGINS).length, 1);
 });
 
 // A URL rule is the user's own choice of what a run must not reach, so a request it stopped counts wherever it was
@@ -242,7 +252,7 @@ test('a request a URL rule blocked counts wherever it went; a method block to an
     { phase: 'replay' as const, method: 'POST', url: 'https://payments.other.test/charge', reason: 'method' as const },
     { phase: 'replay' as const, method: 'POST', url: 'https://example.test/cdn-cgi/rum', reason: 'url' as const },
   ];
-  assert.equal(blockedRequestCount(events, 'replay', APPLICATION_ORIGINS), 2);
+  assert.equal(blockedRequestsThatCount(events, 'replay', APPLICATION_ORIGINS).length, 2);
   const safety = summarizeSafety(events, [], APPLICATION_ORIGINS);
   assert.equal(safety.blockedRequests, 2);
   assert.deepEqual(

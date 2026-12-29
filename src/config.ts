@@ -8,6 +8,9 @@ import { webUrlProblem } from './url.js';
 /** The settings of `safety` that are lists of origins. */
 const ORIGIN_LISTS = ['allowOrigins', 'loadOnlyFrom'] as const;
 
+/** The settings of `safety` that are lists of address rules. */
+const RULE_LISTS = ['allow', 'block', 'ignoreBlocked'] as const;
+
 export type ProviderName = 'anthropic' | 'gemini' | 'ollama' | 'grok' | 'openai';
 export type BrowserEngine = 'chromium' | 'firefox' | 'webkit';
 
@@ -55,12 +58,14 @@ export interface AppwalkConfig {
   accounts?: Record<string, AccountConfig>;
   safety?: {
     allowDestructive?: boolean;
-    /** A JSON file with `allow` and `block` rules, like the two below. */
+    /** A JSON file with `allow`, `block` and `ignoreBlocked` rules, like the three below. */
     config?: string;
     /** Addresses that pass whatever their method. */
     allow?: string[];
     /** Addresses that never pass, unless an `allow` rule names them too. */
     block?: string[];
+    /** Addresses that may stay blocked without keeping a flow from being confirmed. */
+    ignoreBlocked?: string[];
     /** Origins besides the application's own that `navigate` and `apiRequest` may reach. */
     allowOrigins?: string[];
     loadOnlyFrom?: string[];
@@ -344,13 +349,13 @@ export function validateConfig(value: unknown, path: string): AppwalkConfig {
   }
   if (config.safety !== undefined) {
     const safety = validateObject(config.safety, 'safety', path);
-    validateKnownKeys(safety, ['allowDestructive', 'config', 'allow', 'block', ...ORIGIN_LISTS], `${path}.safety`, {
+    validateKnownKeys(safety, ['allowDestructive', 'config', ...RULE_LISTS, ...ORIGIN_LISTS], `${path}.safety`, {
       blockMethods: `only ${SAFE_METHODS_TEXT} pass unless allowDestructive is true; allow a single address with a URL allow rule instead.`,
     });
     if (safety.allowDestructive !== undefined && typeof safety.allowDestructive !== 'boolean') {
       throw new Error(`safety.allowDestructive must be a boolean in ${path}.`);
     }
-    for (const key of ['allow', 'block'] as const) {
+    for (const key of RULE_LISTS) {
       if (safety[key] !== undefined) validateStringList(safety[key], `safety.${key}`, path);
     }
     for (const key of ORIGIN_LISTS) {

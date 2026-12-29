@@ -37,6 +37,16 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | `.secrets.json`                 | Local generated suite         | `{ "accounts": { "<account>": { "username": …, "password": … } } }`, read by `auth.ts`; add it to your `.gitignore` and never commit it.                                                            |
 | `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                      |
 
+## Where your data goes
+
+- **To us: nothing.** Appwalk has no telemetry and collects no statistics.
+- **To the AI you choose**: what the pages of the tested application show, their addresses and errors, what is in the text files it downloads and the server answers it asks for, and captured JSON responses when response variants are turned on. With an API key that is the provider you set (Ollama can run on your own computer); in a chat it is the assistant you write to. Pictures of the pages are sent only when screenshots are turned on. Known secrets are taken out first, as described in [Data handling](#data-handling).
+- **On the computer where Appwalk runs**: reports, evidence and generated tests. In a chat on the web that computer belongs to the provider of the assistant.
+- **To other sites**: whatever the tested pages load by themselves, as in any browser. [`safety.loadOnlyFrom`](configuration.md#safety) limits it.
+- **Opening `report.html`** loads its font from Google Fonts (`fonts.googleapis.com` and `fonts.gstatic.com`), so Google sees your IP address, but nothing from the report. Without a connection the report uses a font of your system.
+
+Installing Appwalk and its browser downloads them from npm and Playwright.
+
 ## Data handling
 
 Textual evidence, reports, discovery metadata, browser snapshots, console/runtime messages, response
@@ -103,14 +113,15 @@ Exit code is a process/CI signal only. The report does not assign a status to th
 
 ## Flow states
 
-The report uses four simple flow results. Discovery and replay remain supporting facts because they answer different questions. Runtime issues are observations, not a flow result; they are shown separately and do not change the flow result by themselves:
+The report uses five simple flow results. Discovery and replay remain supporting facts because they answer different questions. Runtime issues are observations, not a flow result; they are shown separately and do not change the flow result by themselves:
 
-| Result            | Meaning                                                                                                                                                                                                                                                   |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Confirmed to work | Replay confirmed the flow and no problem was reported in it. Runtime issues, when present, are shown separately on the flow.                                                                                                                              |
-| To check          | The agent described a problem that Appwalk could not settle. The note on the flow says why. Check it by hand: it may not be a bug, even when replay reached the same result and the flow has a test.                                                      |
-| Confirmed problem | The agent reported a problem and replay reproduced the evidence for it, a check of one of your [expectations](getting-started.md#6-use-a-focused-exploration) failed in both, or replay came across the same [faulty page](#faulty-pages) as the persona. |
-| Not confirmed     | Replay did not confirm the flow, or the evidence was insufficient. The flow page includes the failed step, error, last URL, and last captured page state when an action failed. It is not proof of a bug.                                                 |
+| Result                 | Meaning                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Confirmed to work      | Replay confirmed the flow and no problem was reported in it. Runtime issues, when present, are shown separately on the flow.                                                                                                                                                                                                                                                |
+| To check               | The agent described a problem that Appwalk could not settle. The note on the flow says why. Check it by hand: it may not be a bug, even when replay reached the same result and the flow has a test.                                                                                                                                                                        |
+| Confirmed problem      | The agent reported a problem and replay reproduced the evidence for it, a check of one of your [expectations](getting-started.md#6-use-a-focused-exploration) failed in both, or replay came across the same [faulty page](#faulty-pages) as the persona.                                                                                                                   |
+| Repeated, not all sent | Replay came to the same result, but the safety policy stopped requests to the application in it. The flow page and `runs[].flows[].repeatedWithout` name them. Appwalk cannot tell whether something should have been saved, so the flow is not confirmed and gets no test. If nothing depends on an address, name it in [`safety.ignoreBlocked`](configuration.md#safety). |
+| Not confirmed          | Replay did not confirm the flow, or the evidence was insufficient. The flow page includes the failed step, error, last URL, and last captured page state when an action failed. It is not proof of a bug.                                                                                                                                                                   |
 
 Supporting facts shown on a flow are:
 

@@ -1,14 +1,15 @@
 import type { ExecutionReport, ReportFlow, ReportResponseScenario, ReportRun } from './contract.js';
 
 /** How a flow ended, in the one word the whole report uses for it: its colour, its filter and its label. */
-export type FlowState = 'bad' | 'check' | 'ok' | 'open';
+export type FlowState = 'bad' | 'check' | 'ok' | 'limited' | 'open';
 
-export const FLOW_STATES: readonly FlowState[] = ['bad', 'check', 'ok', 'open'];
+export const FLOW_STATES: readonly FlowState[] = ['bad', 'check', 'ok', 'limited', 'open'];
 
 export const FLOW_STATE_LABEL: Record<FlowState, string> = {
   bad: 'Confirmed problem',
   check: 'To check',
   ok: 'Confirmed to work',
+  limited: 'Repeated, not all sent',
   open: 'Not confirmed',
 };
 
@@ -20,7 +21,8 @@ export function flowLabel({ flow, state }: FlowView): string {
 export function flowState(flow: ReportFlow): FlowState {
   if (flow.finding?.status === 'confirmed') return 'bad';
   if (flow.finding?.status === 'suspected') return 'check';
-  return flow.replayConfirmed ? 'ok' : 'open';
+  if (flow.replayConfirmed) return 'ok';
+  return flow.repeatedWithout ? 'limited' : 'open';
 }
 
 export interface ScenarioView {
@@ -120,6 +122,7 @@ export function buildReportView(report: ExecutionReport): ReportView {
       bad: inState('bad').length,
       check: inState('check').length,
       ok: inState('ok').length,
+      limited: inState('limited').length,
       open: inState('open').length,
     },
   };

@@ -80,6 +80,8 @@ Each browser result contains an accessibility tree from Playwright's `ariaSnapsh
 
 A page that is wider than the screen, shows nothing or shows a broken value such as `$NaN` is announced on the first line of the observation (`src/browser/page-faults.ts`). Replay looks for the same fault and confirms it as a finding (see [Faulty pages](reports.md#faulty-pages)).
 
+A form that the browser itself refuses to send (an empty `required` field, a malformed email) changes nothing on the page: the message is in a bubble of the browser's own. The observation repeats it on a `Browser message:` line (`src/browser/browser-message.ts`) for as long as the user is at that field, and it counts as a rejection. A generated test for a flow that ends there checks that the focus is in an invalid field, because the words differ between browsers. Forms inside an iframe are not watched.
+
 Locator selection follows this order: `data-testid`, stable `id` or app-owned attribute, role and accessible name, stable visible text, then a CSS structure selector. The address of a link counts as an attribute and is offered with `nth=0`: when another state of the page has a second link to the same place, either will do. Screenshots remain an optional visual supplement rather than the primary page representation.
 
 ## Testing strategy

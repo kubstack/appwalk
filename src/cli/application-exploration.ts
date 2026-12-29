@@ -93,7 +93,7 @@ export async function exploreApplication(
     scope: args.scope,
     expectations: args.expectations,
     logger,
-    getSafetyBlockCount: () => session.blockedRequests('exploration'),
+    getBlockedRequests: () => session.blockedRequests('exploration'),
     getLeftOutSites: () => session.leftOutSites(),
     tabRegistryHandle: session.tabRegistryHandle,
     redactor: session.redactor,

@@ -20,7 +20,9 @@ function inconclusiveCauses(report: ExecutionReport): string {
   const { summary } = report;
   const causes: string[] = [];
   if (summary.suspectedFindings > 0) causes.push(`${plural(summary.suspectedFindings, 'suspected problem')} to check`);
+  const repeated = report.runs.flatMap((run) => run.flows).filter((flow) => flow.repeatedWithout).length;
   if (summary.replayConfirmed === 0) causes.push('nothing replay-confirmed');
+  if (repeated > 0) causes.push(`${plural(repeated, 'flow')} repeated with requests that were not sent`);
   const exhaustedRuns = report.runs.filter((run) => run.exhausted).length;
   const coverage = [
     exhaustedRuns > 0 ? `the action budget ran out in ${plural(exhaustedRuns, 'run')}` : undefined,
@@ -136,6 +138,10 @@ export interface ReportFlow {
     lastUrl: string;
     lastSnapshot: string;
   };
+  /** Set when the replay came to the same result, but the safety policy did not send these requests ("POST" and the
+   * address) in it. That keeps the flow from being confirmed, because only the application's owner knows whether
+   * anything depends on them; `safety.ignoreBlocked` says that nothing does. */
+  repeatedWithout?: string[];
   finding?: {
     status: 'confirmed' | 'suspected';
     summary: string;

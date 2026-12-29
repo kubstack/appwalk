@@ -6,6 +6,9 @@ import { mayLoadFrom, type OriginPolicy } from './origin-policy.js';
 export interface SafetyConfig {
   block?: string[];
   allow?: string[];
+  /** Addresses whose blocked requests say nothing about the application, such as statistics it collects itself. They
+   * are not let through, only not counted. */
+  ignoreBlocked?: string[];
 }
 
 /** A request the policy stopped (or would have stopped), and which part of the policy covers it. */
@@ -17,6 +20,13 @@ export interface BlockedRequest {
   reason: BlockedDecision['reason'];
   /** What the browser wanted it for: `page` when a tab was to open the address, else Playwright's resource type. */
   loads?: string;
+  /** The user said that nothing depends on this address (`ignoreBlocked`). */
+  ignored?: true;
+}
+
+/** Each address once with its method, as an agent or a reader is told what was not sent. */
+export function distinctRequests(requests: ReadonlyArray<Pick<BlockedRequest, 'method' | 'url'>>): string[] {
+  return [...new Set(requests.map(({ method, url }) => `${method} ${url}`))];
 }
 
 export interface SafetyRequestOptions {
@@ -231,7 +241,13 @@ export function reportBlockedRequest(
   decision: BlockedDecision,
   loads?: string,
 ): void {
-  options.onBlocked?.({ method, url: safePath(url), reason: decision.reason, ...(loads ? { loads } : {}) });
+  options.onBlocked?.({
+    method,
+    url: safePath(url),
+    reason: decision.reason,
+    ...(loads ? { loads } : {}),
+    ...(matchesAny(url, options.config?.ignoreBlocked) ? { ignored: true } : {}),
+  });
   const what = decision.reason === 'site' ? 'request to another site' : 'destructive request';
   options.logger?.verbose(`Blocked ${what}: ${method} ${safePath(url)}`);
   options.logger?.debug('safety.request_blocked', `Blocked ${what}`, {

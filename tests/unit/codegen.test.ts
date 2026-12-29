@@ -1356,3 +1356,21 @@ test('a check that did not hold is written into the test only when the flow repo
   });
   assert.match(passing, /no check failed: [^\n]*does not catch the problem\.\ntest\(/);
 });
+
+test('a flow the browser ended by refusing the form is checked by where that leaves the user', () => {
+  const entry = (snapshot: string): EvidenceEntry => ({
+    index: 0,
+    flowIndex: 0,
+    timestamp: '2026-01-01T00:00:00.000Z',
+    network: [],
+    console: [],
+    toolCall: { name: 'click', input: { locator: 'text="Send"' } },
+    result: { url: 'https://example.test/', snapshot },
+  });
+  const page = 'Accessibility tree:\n- heading "Contact" [level=1]';
+  const refused = `${page}\n\nBrowser message: "Please fill out this field." at the field "Message". The form was not sent.`;
+  const specOf = (snapshot: string) =>
+    generateSpec([{ title: 'Contact', name: 'Contact', entries: [entry(snapshot)] }], { url: 'https://example.test' });
+  assert.match(specOf(refused), /locator\(':focus:invalid'\)\)\.toHaveCount\(1\)/);
+  assert.doesNotMatch(specOf(page), /:focus:invalid/);
+});

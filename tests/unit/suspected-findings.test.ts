@@ -44,12 +44,16 @@ test('a suspicion says what replay made of its flow', () => {
 
 test('replay confirms a reported problem only when it reproduced it and holds evidence for it', () => {
   const replay = (overrides: Partial<ReplayResult> = {}) =>
-    ({ safetyBlocked: 0, expectationsReproduced: true, verificationPassed: false, ...overrides }) as ReplayResult;
+    ({ blockedRequests: [], expectationsReproduced: true, verificationPassed: false, ...overrides }) as ReplayResult;
+  const saved = { method: 'POST', url: 'https://shop.test/save', reason: 'method' as const };
   assert.equal(unconfirmedFindingReason(replay(), true), undefined);
   assert.match(unconfirmedFindingReason(replay(), false)!, /not enough evidence/);
   assert.match(unconfirmedFindingReason(replay({ verificationPassed: true }), true)!, /defended/);
   assert.match(unconfirmedFindingReason(replay({ expectationsReproduced: false }), true)!, /did not reproduce/);
-  assert.match(unconfirmedFindingReason(replay({ safetyBlocked: 1 }), true)!, /1 request blocked/);
+  assert.match(
+    unconfirmedFindingReason(replay({ blockedRequests: [saved, saved] }), true)!,
+    /did not send: POST https:\/\/shop\.test\/save\.$/,
+  );
   assert.match(
     unconfirmedFindingReason(replay({ failedAt: { step: 2, action: 'click', error: 'gone' } }), true)!,
     /step 2, click: gone/,

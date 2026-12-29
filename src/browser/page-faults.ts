@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { textsOf } from './element-text.js';
 import { pageFitsWidth } from './page-width.js';
 
 /**
@@ -165,6 +166,6 @@ async function showsMessage(page: Page): Promise<boolean> {
   const messages = page.locator(
     '[role="alert"], [role="status"], [role="alertdialog"], [role="dialog"], dialog[open], [aria-live="polite"], [aria-live="assertive"]',
   );
-  const texts = await messages.filter({ visible: true }).allInnerTexts();
+  const texts = await textsOf(messages.filter({ visible: true }));
   return texts.some((text) => text.trim() !== '');
 }
