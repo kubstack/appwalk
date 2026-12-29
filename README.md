@@ -29,7 +29,7 @@ Start by running: npx -y @kubstack/appwalk chat
 
 At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file. If the file is missing, ask for it.
 
-**In your terminal**, with OpenAI, Anthropic, Gemini, Grok or Ollama:
+**In your terminal**, with Node 24 and OpenAI, Anthropic, Gemini, Grok or Ollama:
 
 ```bash
 npx -p @kubstack/appwalk -- playwright install chromium
