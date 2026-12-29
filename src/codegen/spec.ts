@@ -1,5 +1,5 @@
 import type { EvidenceEntry } from '../evidence/log.js';
-import { assertValidBurstCount } from '../limits.js';
+import { assertValidBurstCount, BUSY_PAGE_TIMEOUT_MS } from '../limits.js';
 import { type ResponseFixture, type ResponseVariant } from '../response/variants.js';
 import { showsBrowserMessage } from '../browser/browser-message.js';
 import { accessibilityTreeOf, firstHeadingName, treeLineText } from '../browser/aria-snapshot.js';
@@ -534,6 +534,15 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
  * the worker ends. */
 const CLOSE_OWNED_CONTEXTS = 'await Promise.all(ownedContexts.map((context) => context.close()));';
 
+/** How long a check of a generated test waits by itself. */
+const CHECK_TIMEOUT_MS = 5_000;
+const PATIENT_EXPECT_NAME = 'patientExpect';
+
+/** Whether a page of the flow was busy for longer than a check waits, so that the test needs more patience too. */
+function keepsPageBusy(entries: readonly EvidenceEntry[]): boolean {
+  return entries.some(({ error, durationMs = 0 }) => !error && durationMs > CHECK_TIMEOUT_MS);
+}
+
 /** Whether a flow scrolls without a target, which its test does with the same in-page function the run used. */
 function usesLocatorlessScroll(entries: EvidenceEntry[]): boolean {
   return entries.some(
@@ -816,6 +825,7 @@ function flowToTest(
     .map((line) => `  ${useUniqueVariable(line)}`)
     .join('\n');
   const uniqueSetup = bodyLines.some((line) => line.includes(FRESH)) ? UNIQUE_VARIABLE : [];
+  const patienceSetup = keepsPageBusy(toolCalls) ? ['test.slow();', `const expect = ${PATIENT_EXPECT_NAME};`] : [];
 
   // `openInNewTab`/`reopenBrowser` need the `browser` fixture to open a fresh context from; `openTab`
   // only needs `page.context()`, since it stays in the same context. Every other action only ever
@@ -849,6 +859,7 @@ function flowToTest(
       .map((line) => `  ${line}`)
       .join('\n');
     const setupLines = [
+      ...patienceSetup,
       ...uniqueSetup,
       ...tabRegistrySetup,
       ...(fixtureScenario
@@ -871,6 +882,7 @@ ${indentedBody}
   }
 
   const setup = [
+    ...patienceSetup,
     ...uniqueSetup,
     ...tabRegistrySetup,
     ...(fixtureScenario
@@ -1089,6 +1101,11 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     parts.push("import { dirname, join } from 'node:path';");
     parts.push("import { fileURLToPath } from 'node:url';");
     parts.push('const generatedSuiteDirectory = dirname(fileURLToPath(import.meta.url));');
+  }
+  if (flows.some((flow) => keepsPageBusy(flow.entries))) {
+    parts.push(
+      `// For a flow in which a page did not respond for a while: its checks wait longer.\nconst ${PATIENT_EXPECT_NAME} = expect.configure({ timeout: ${BUSY_PAGE_TIMEOUT_MS} });`,
+    );
   }
   parts.push(ALLOW_COPYING);
   const usedTitles = new Set<string>();

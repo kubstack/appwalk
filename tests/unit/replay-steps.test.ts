@@ -21,8 +21,9 @@ test('actions are the successful tool calls, with the inputs exactly as the agen
     { id: 'replay-0', name: 'fill', input: { locator: '#email', value: 'qa.tester@example.com' }, recordedMs: 1000 },
     { id: 'replay-1', name: 'click', input: { locator: '#go' }, recordedMs: 12000 },
   ]);
-  // The application had twelve seconds until the click worked, failed attempt included; a replay gives it as long.
-  assert.deepEqual(actions.map(stepTimeoutMs), [5000, 12000]);
+  // The application had twelve seconds until the click worked, failed attempt included; a replay gives it half as much
+  // again, because it does not take exactly as long every time.
+  assert.deepEqual(actions.map(stepTimeoutMs), [5000, 18000]);
   assert.equal(stepTimeoutMs({ ...actions[1]!, recordedMs: 600_000 }), 30_000);
 });
 

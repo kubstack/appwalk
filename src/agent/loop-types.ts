@@ -6,6 +6,8 @@ export interface LoopStep {
   toolCall?: { name: string; input: Record<string, unknown> };
   result?: StepResult;
   error?: string;
+  /** How long the action took, until the page could be read again. */
+  durationMs?: number;
   finalText?: string;
   safetyBlocked?: number;
   /** The requests behind `safetyBlocked` ("POST" and the address), each once. */

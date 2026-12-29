@@ -465,6 +465,7 @@ export class Exploration {
     const cost = refusal === undefined ? actionBudgetCost(toolCall) : 1;
     let result: StepResult | undefined;
     let error: string | undefined;
+    const startedAt = Date.now();
     try {
       if (refusal !== undefined) throw new Error(refusal);
       const ran = await this.runTool(toolCall);
@@ -479,6 +480,7 @@ export class Exploration {
       logger?.actionFailure(`${action} failed: ${actionLabel(toolCall.name)} — ${actionFailureReason(error)}`);
       logger?.debug('agent.tool_call_failed', 'Browser action failed', { ...context, error });
     }
+    const durationMs = Date.now() - startedAt;
     if (toolCall.name === 'burst' && !error) flow.burstFinished(before);
 
     const blocked = getBlockedRequests?.().slice(blockedBefore) ?? [];
@@ -496,6 +498,7 @@ export class Exploration {
       toolCall: { name: toolCall.name, input: toolCall.input },
       result,
       error,
+      durationMs,
       safetyBlocked: safetyBlocked || undefined,
       notSent: safetyBlocked > 0 ? distinctRequests(blocked) : undefined,
     };
