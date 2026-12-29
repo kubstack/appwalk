@@ -47,6 +47,18 @@ function scriptedModel(script) {
   });
 }
 
+/** Each step of a chat starts the program again, so a command that only talks to the running walk has to start without
+ * the browser and model libraries. Here they cannot be loaded at all. */
+function assertChatLoadsNoLargeLibrary(binary) {
+  const refuseLargeLibraries = `import { registerHooks } from 'node:module';
+    registerHooks({ resolve(name, context, next) {
+      if (/^(playwright|openai|@anthropic-ai|@google)/.test(name)) throw new Error('A chat command loads ' + name);
+      return next(name, context);
+    } });`;
+  const preload = `--import=data:text/javascript,${encodeURIComponent(refuseLargeLibraries)}`;
+  run(binary, ['chat'], { env: { ...process.env, NODE_OPTIONS: preload } });
+}
+
 const servers = [];
 try {
   console.log('Building and packing ...');
@@ -71,6 +83,7 @@ try {
   if (version !== expectedVersion) throw new Error(`appwalk --version printed "${version}", not ${expectedVersion}`);
   if (!run(binary, ['--help']).startsWith('Usage:')) throw new Error('appwalk --help did not print the usage');
   if (!run(binary, ['chat']).includes('prepare')) throw new Error('appwalk chat did not print its guide');
+  assertChatLoadsNoLargeLibrary(binary);
 
   // The AI SDKs travel inside the bundle, with their licenses, and must not be installed next to it as well.
   const installed = readdirSync(join(project, 'node_modules'));

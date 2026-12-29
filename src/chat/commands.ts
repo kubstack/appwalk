@@ -10,7 +10,7 @@ import { sameLogins } from './login-settings.js';
 import { askWalk, isWalkRunning } from './mailbox.js';
 import { describeSetup, planWalk } from './setup.js';
 import type { Answer } from './walk.js';
-import { runWalkProcess, type WalkRequest } from './walk-process.js';
+import type { WalkRequest } from './walk-process.js';
 
 /** The command that `start` leaves running in the background. */
 const WALK_COMMAND = 'walk';
@@ -24,6 +24,8 @@ const WALK_IS_GONE =
 export async function runChatCommand([command, ...rest]: string[]): Promise<number> {
   if (command === WALK_COMMAND) {
     const files = findWalk(rest[0]);
+    // Only this command needs the browser. The others stay quick to start without it.
+    const { runWalkProcess } = await import('./walk-process.js');
     await runWalkProcess(readSetup(files), files);
     return EXIT_CODES.success;
   }
