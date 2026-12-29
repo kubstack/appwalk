@@ -48,11 +48,13 @@ function scriptedModel(script) {
 }
 
 /** Each step of a chat starts the program again, so a command that only talks to the running walk has to start without
- * the browser and model libraries. Here they cannot be loaded at all. */
-function assertChatLoadsNoLargeLibrary(binary) {
+ * the browser and model libraries. Here they cannot be loaded at all: Playwright by its name, the bundled AI SDKs by the
+ * file the build puts them in. */
+function assertChatLoadsNoLargeLibrary(binary, bundledFiles) {
+  if (!bundledFiles.some((file) => /^ai-sdks-.*\.mjs$/.test(file))) throw new Error('The AI SDKs have no own file');
   const refuseLargeLibraries = `import { registerHooks } from 'node:module';
     registerHooks({ resolve(name, context, next) {
-      if (/^(playwright|openai|@anthropic-ai|@google)/.test(name)) throw new Error('A chat command loads ' + name);
+      if (/^(playwright|\\.\\/ai-sdks-)/.test(name)) throw new Error('A chat command loads ' + name);
       return next(name, context);
     } });`;
   const preload = `--import=data:text/javascript,${encodeURIComponent(refuseLargeLibraries)}`;
@@ -83,14 +85,12 @@ try {
   if (version !== expectedVersion) throw new Error(`appwalk --version printed "${version}", not ${expectedVersion}`);
   if (!run(binary, ['--help']).startsWith('Usage:')) throw new Error('appwalk --help did not print the usage');
   if (!run(binary, ['chat']).includes('prepare')) throw new Error('appwalk chat did not print its guide');
-  assertChatLoadsNoLargeLibrary(binary);
+  const bundle = join(project, 'node_modules', '@kubstack', 'appwalk', 'dist');
+  assertChatLoadsNoLargeLibrary(binary, readdirSync(bundle));
 
   // The AI SDKs travel inside the bundle, with their licenses, and must not be installed next to it as well.
   const installed = readdirSync(join(project, 'node_modules'));
-  const notices = readFileSync(
-    join(project, 'node_modules', '@kubstack', 'appwalk', 'dist', 'THIRD-PARTY-NOTICES.md'),
-    'utf8',
-  );
+  const notices = readFileSync(join(bundle, 'THIRD-PARTY-NOTICES.md'), 'utf8');
   for (const sdk of ['openai', '@anthropic-ai/sdk', '@google/genai']) {
     if (installed.includes(sdk.split('/')[0])) throw new Error(`Installing appwalk also installed ${sdk}`);
     if (!notices.includes(`## ${sdk} `)) throw new Error(`The license of the bundled ${sdk} is missing`);
