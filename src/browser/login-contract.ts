@@ -2,6 +2,8 @@
 const USERNAME_FIELDS = ['input[type="email"]', 'input[autocomplete~="username"]', 'input[name="username"]'];
 
 const STORED_SESSION_REST = 'use a stored session (--storage-state, or auth.storageState in the settings)';
+const LOGIN_PAGE =
+  'Give the address of the page with the login form (--login-url, or loginUrl beside the e-mail and password in the settings)';
 const STORED_SESSION = `U${STORED_SESSION_REST.slice(1)}`;
 
 /** Shared login selectors and patterns used by runtime login and generated test helpers. */
@@ -25,9 +27,9 @@ export const LOGIN_CONTRACT = {
   passwordAfterUsernameMs: 2_000,
   loginRoutePattern: String.raw`(^|\/)login(?:\/|$)`,
   errors: {
-    noForm: `Login form not found. ${STORED_SESSION} if the site uses SSO, 2FA, or has no password login.`,
+    noForm: `Login form not found. ${LOGIN_PAGE}, or ${STORED_SESSION_REST} if the site uses SSO, 2FA, or has no password login.`,
     noUsername: `No field for the username was found beside the password. ${STORED_SESSION} if the site uses a custom login flow.`,
-    noPassword: `The site did not ask for a password after the username. Check the username, or ${STORED_SESSION_REST} if the site signs in with a code, a link or another account.`,
+    noPassword: `The site did not ask for a password after the username. ${LOGIN_PAGE} if the form that was filled in is another one, such as for a newsletter. Otherwise check the username, or ${STORED_SESSION_REST} if the site signs in with a code, a link or another account.`,
     noSubmit: `Login submit control not found. ${STORED_SESSION} if the site uses a custom login flow.`,
     codeNeeded: `The site asks for a code after the password. ${STORED_SESSION} for 2FA.`,
     notCompleted: `Login did not complete. Check credentials, or ${STORED_SESSION_REST} for 2FA, SSO, or CAPTCHA.`,

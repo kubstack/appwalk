@@ -1,3 +1,4 @@
+import { ANSWER_TIMEOUT_MS, CONTENT_TYPES, QUIET_MS, SETTLE_MS } from '../../browser/settle.js';
 import { LOGIN_CONTRACT } from '../../browser/login-contract.js';
 import { GENERATED_CREDENTIALS_FILE } from '../generated-file-names.js';
 
@@ -6,7 +7,7 @@ import { GENERATED_CREDENTIALS_FILE } from '../generated-file-names.js';
 // The steps are those of browser/login.ts, which says why: keep both in step.
 const text = (value: string): string => JSON.stringify(value);
 
-export const GENERATED_AUTH_HELPER = `import type { Locator, Page, Response } from 'playwright/test';
+export const GENERATED_AUTH_HELPER = `import type { Locator, Page, Request, Response } from 'playwright/test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,7 +61,36 @@ export async function loginWithCredentials(page: Page, username: string, passwor
   await openLoginForm(page);
   const usernameFirst = await usernameComesFirst(page);
   if (usernameFirst) await submitUsername(page, username);
-  await submitPassword(page, usernameFirst ? undefined : username, password);
+  await answered(page, () => submitPassword(page, usernameFirst ? undefined : username, password));
+}
+
+/** Waits until the server has answered what the page asked for meanwhile: leaving the page before that stops the login. */
+async function answered(page: Page, change: () => Promise<void>): Promise<void> {
+  const pending = new Set<Request>();
+  let lastActivityAt = Date.now();
+  const sent = (request: Request): void => {
+    if (!${JSON.stringify([...CONTENT_TYPES])}.includes(request.resourceType())) return;
+    pending.add(request);
+    lastActivityAt = Date.now();
+  };
+  const done = (request: Request): void => {
+    if (pending.delete(request)) lastActivityAt = Date.now();
+  };
+  page.on('request', sent);
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  try {
+    await change();
+    await page.waitForTimeout(${SETTLE_MS});
+    const deadline = Date.now() + ${ANSWER_TIMEOUT_MS};
+    while (Date.now() < deadline && (pending.size > 0 || Date.now() - lastActivityAt < ${QUIET_MS})) {
+      await page.waitForTimeout(25);
+    }
+  } finally {
+    page.off('request', sent);
+    page.off('requestfinished', done);
+    page.off('requestfailed', done);
+  }
 }
 
 async function findByLabelOrRole(root: Page | Locator, ...patterns: RegExp[]): Promise<Locator | null> {

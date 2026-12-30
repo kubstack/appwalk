@@ -67,11 +67,20 @@ npx @kubstack/appwalk run https://your-app.example \
   --password "$APP_PASSWORD" \
   --provider "$PROVIDER" --model "$MODEL" --persona mia
 
+# The same, when the login form is on a page of its own that Appwalk does not find.
+npx @kubstack/appwalk run https://your-app.example \
+  --email "$APP_USERNAME" \
+  --password "$APP_PASSWORD" \
+  --login-url https://your-app.example/account/login \
+  --provider "$PROVIDER" --model "$MODEL" --persona mia
+
 # Reuse a browser storage state captured separately.
 npx @kubstack/appwalk run https://your-app.example \
   --storage-state ./auth/storage-state.json \
   --provider "$PROVIDER" --model "$MODEL" --persona mia
 ```
+
+Appwalk finds the form by itself when it is on the start page, or behind a link or a button named "log in" or "sign in". In any other case, such as an application in another language, add `--login-url`. It only says where to sign in: the personas still start at the address of the run. [Signing in](configuration.md#signing-in) explains all the ways and which one to choose.
 
 Use `--storage-state` for SSO, MFA, CAPTCHA, or login flows that cannot be completed by a simple credential form. To capture one, sign in by yourself in a window that Playwright opens, and close it when you are signed in:
 

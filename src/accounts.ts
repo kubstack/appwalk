@@ -27,6 +27,7 @@ export type Accounts = Record<string, AuthInputs>;
 export interface AccountSources {
   email?: string;
   password?: string;
+  loginUrl?: string;
   storageStatePath?: string;
   accounts: Accounts;
 }
@@ -39,6 +40,7 @@ export function accountsOf(sources: AccountSources): Accounts {
     [DEFAULT_ACCOUNT]: {
       email: sources.email,
       password: sources.password,
+      loginUrl: sources.loginUrl,
       storageState: sources.storageStatePath,
     },
   };

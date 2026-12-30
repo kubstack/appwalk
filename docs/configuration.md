@@ -33,6 +33,8 @@ responses:
 auth:
   email: ${APP_USERNAME}
   password: ${APP_PASSWORD}
+  # The page with the login form, when Appwalk does not find it from the url above. See "Signing in" below.
+  # loginUrl: https://your-app.example/account/login
   # Use storageState instead of email/password for SSO, MFA, or CAPTCHA.
   # storageState: ./auth/storage-state.json
 
@@ -100,6 +102,7 @@ A path written in the config file (`output`, `auth.storageState`, `accounts.<nam
 | `responses.maxFixtureBytes` | non-negative integer | No                           | Maximum captured response body size.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `auth.email`                | string               | No                           | Credential-login username/email.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `auth.password`             | string               | No                           | Credential-login password. Prefer `${ENV_VAR}`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `auth.loginUrl`             | string               | No                           | Address of the page with the login form, when Appwalk does not find it from `url`. Needs `email` and `password`. The run still starts at `url`. See [Signing in](#signing-in).                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `auth.storageState`         | string               | No                           | Path to Playwright storage state.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `safety.allowDestructive`   | boolean              | No                           | If true, every request method passes. Without it only `GET`, `HEAD`, `OPTIONS` and `QUERY` pass.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `safety.allowOrigins`       | string list          | No                           | Origins besides the application's own that `navigate` and `apiRequest` may reach, each written as a scheme and host (and a port when it is not the default), for example `https://api.example.com`. See [Safety](#safety).                                                                                                                                                                                                                                                                                                                                                     |
@@ -109,7 +112,7 @@ A path written in the config file (`output`, `auth.storageState`, `accounts.<nam
 | `safety.block`              | list of strings      | No                           | Addresses that never pass, unless an `allow` rule names them too.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `safety.ignoreBlocked`      | list of strings      | No                           | Addresses nothing depends on, such as statistics the application collects itself. They are still blocked, but do not keep a flow from being confirmed. See [Safety](#safety).                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `uploads.dir`               | string               | No                           | Directory of files the agent may upload and generated tests reuse, relative to the config file. Defaults to `./agent-inputs/uploads` in the working directory. The CLI option `--uploads-dir` takes precedence and is relative to the working directory.                                                                                                                                                                                                                                                                                                                       |
-| `accounts.<name>`           | object               | No                           | A further account of the application under test, with the same `email`/`password`/`storageState` fields as `auth`. The name is lowercase letters, digits and underscores, starting with a letter; `default` is reserved for `auth` and `nobody` for a run without a login.                                                                                                                                                                                                                                                                                                     |
+| `accounts.<name>`           | object               | No                           | A further account of the application under test, with the same `email`/`password`/`loginUrl`/`storageState` fields as `auth`. The name is lowercase letters, digits and underscores, starting with a letter; `default` is reserved for `auth` and `nobody` for a run without a login.                                                                                                                                                                                                                                                                                          |
 | `runs`                      | run list             | No                           | Independent persona runs. Every run needs a `name`; `persona`, `maxSteps`, `scope`, `expect`, and `account` override global values for that run. `account` names an entry under `accounts`, `default`, or `nobody` for a run that stays signed out; the run signs in as that whole account, never as a mix of it and the default one. Without it a run signs in as `default`, except for [`owen` and `logan`](personas.md#access), which start signed out. The per-run `email`/`password`/`storageState` of earlier versions are rejected: declare the login under `accounts`. |
 
 ## Response scenarios
@@ -144,6 +147,48 @@ auth:
   password: ${APP_PASSWORD}
 ```
 
+## Signing in
+
+Without `auth` Appwalk explores as a visitor who is not signed in. To test what is behind a login, choose by how people sign in to your application:
+
+| How people sign in                                                                         | What to set                                                                                                                                     |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Username and password                                                                      | `email` and `password`. When the form is not on the page at `url`, add `loginUrl`                                                               |
+| Google and other accounts (SSO), a code or a confirmation on a phone (MFA, 2FA), a CAPTCHA | `storageState`: you sign in once yourself and Appwalk uses that session. See [how to capture one](getting-started.md#3-run-a-first-exploration) |
+| In a [chat](chat.md#signing-in): anything else you can tell the assistant, such as a code  | `{"signIn": true}`: the assistant signs in step by step                                                                                         |
+
+### Where the login form is
+
+Appwalk opens `url` and fills in the login form it finds there, in any language. If there is none, it looks for a link or a button named "log in" or "sign in". When yours is called something else, such as "My account" or "Přihlásit se", give the address of the page with the form:
+
+```yaml
+url: https://your-app.example/products
+auth:
+  email: ${APP_USERNAME}
+  password: ${APP_PASSWORD}
+  loginUrl: https://your-app.example/account/login
+```
+
+Appwalk then signs in at `loginUrl` and opens `url`, where every persona starts. `url` can be any page, such as the one feature you want to test. Personas that are not signed in go straight to `url`. The replay and the generated tests do the same.
+
+Set `loginUrl` also when the start page has a form that asks only for an e-mail address, such as for a newsletter: without it, Appwalk can take that form for the first step of the login and send it.
+
+- `loginUrl` is a full address, and it can be on another domain. Like `url`, it is written to logs and generated tests, so it must not contain a password.
+- It belongs to one account. Customers and administrators can each have their own:
+
+  ```yaml
+  accounts:
+    admin:
+      email: ${ADMIN_USERNAME}
+      password: ${ADMIN_PASSWORD}
+      loginUrl: https://your-app.example/admin
+  ```
+
+- A form that opens in a window over the page, with no address of its own, is found only through a link or a button named "log in" or "sign in". Otherwise use `storageState`, or `signIn` in a chat.
+- An application that keeps the login only in the memory of the open page loses it when `url` opens. Such an application cannot be tested with `loginUrl`.
+
+If it does not work, see [Troubleshooting](troubleshooting.md#the-login-form-is-not-found).
+
 ## Multi-person coverage
 
 Runs execute sequentially by default; set `maxConcurrentPersonas` above 1 (or pass `--max-concurrent-personas`) to run that many at once instead. Each run gets a fresh browser session and its own LLM conversation regardless of concurrency; one persona's context is never sent to another. The output is aggregated into one execution report and one discovery bundle, while each run remains identifiable by its run ID and persona.
@@ -158,7 +203,7 @@ Running personas concurrently does not raise the account's real provider rate li
 
 Runs that sign in as the same account (the same `accounts` entry, or the default `auth`) never run at the same time, whatever `maxConcurrentPersonas` says. They would share everything the application keeps for that account (a cart, drafts, settings, its sessions, where a new login often ends the account's other sessions), so one run's actions would change what another explores and replays. They run one after the other while runs with other accounts, or without a sign-in, fill the free slots, and the log names the runs that wait.
 
-To run personas side by side, declare the accounts once under `accounts` and name one in each run with `account` (see [Fields](#fields)); a run signs in as that whole account, it doesn't merge with the default one. Each account can be a login (`email`/`password`) or a `storageState` (see [Getting started](getting-started.md) for how to capture one). Which values of a stored session Appwalk treats as secrets is described under [Data handling](reports.md#data-handling).
+To run personas side by side, declare the accounts once under `accounts` and name one in each run with `account` (see [Fields](#fields)); a run signs in as that whole account, it doesn't merge with the default one. Each account can be a login (`email`/`password`, with its own `loginUrl` where needed) or a `storageState` (see [Signing in](#signing-in)). Which values of a stored session Appwalk treats as secrets is described under [Data handling](reports.md#data-handling).
 
 The generated tests sign in as the account their flow was explored under. See [Reports and artifacts](reports.md#which-file-to-open) for how a suite with several accounts is laid out, and [Commands](commands.md#generate) for how `generate` is given the accounts again.
 

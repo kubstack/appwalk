@@ -76,6 +76,14 @@ export const OPTIONS: readonly OptionSpec[] = [
     help: 'Login password',
   },
   {
+    flags: ['--login-url'],
+    key: 'loginUrl',
+    kind: 'text',
+    placeholder: 'url',
+    commands: COMMANDS,
+    help: 'Page with the login form, when it is not found from the start page',
+  },
+  {
     flags: ['-o', '--output'],
     key: 'output',
     kind: 'text',

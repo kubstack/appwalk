@@ -5,12 +5,12 @@ import { isHeldBySimulation } from './network-simulation.js';
 /** How long to let a page react by itself: a debounce, a transition, the first request. */
 export const SETTLE_MS = 500;
 /** How much longer to wait for what it asked for. Until that has come, a page often still shows what was there before. */
-const ANSWER_TIMEOUT_MS = 2500;
+export const ANSWER_TIMEOUT_MS = 2500;
 /** No new request for this long counts as answered, so one that a response leads to is still caught. */
 export const QUIET_MS = 100;
 /** What a page is made of or shows, in Playwright's naming: a navigation, its data, and code or styles loaded late. An
  * image, a font or a stream that stays open does not hold back the rest of the page. */
-const CONTENT_TYPES = new Set(['document', 'fetch', 'xhr', 'script', 'stylesheet']);
+export const CONTENT_TYPES: ReadonlySet<string> = new Set(['document', 'fetch', 'xhr', 'script', 'stylesheet']);
 
 /**
  * Runs something that changes a page and waits until the page has got what it asked for in return, wherever that comes

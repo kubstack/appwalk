@@ -9,6 +9,8 @@ export interface RunOptions {
   url: string;
   email?: string;
   password?: string;
+  /** The page with the login form, when it is not found from `url`. */
+  loginUrl?: string;
   output: string;
   maxSteps: number;
   maxConcurrentPersonas: number;
@@ -24,7 +26,7 @@ export interface RunOptions {
   safetyRules?: SafetyConfig;
   safetyConfigPath?: string;
   storageStatePath?: string;
-  /** The named accounts of the config. The default account is `email`/`password`/`storageStatePath` above. */
+  /** The named accounts of the config. The default account is `email`/`password`/`loginUrl`/`storageStatePath` above. */
   accounts: Accounts;
   /** The account this run signs in as; a run's own options carry that account's login in the fields above. */
   accountName: string;
@@ -77,6 +79,7 @@ export function optionsFromConfig(config: AppwalkConfig, resolvePath: (path: str
     responseFixtureMaxBytes: responses?.maxFixtureBytes,
     email: auth?.email,
     password: auth?.password,
+    loginUrl: auth?.loginUrl,
     storageStatePath: path(auth?.storageState),
     accounts: Object.fromEntries(
       Object.entries(config.accounts ?? {}).map(([name, account]) => [

@@ -7,6 +7,8 @@ export interface AuthInputs {
   storageState?: string;
   email?: string;
   password?: string;
+  /** The page with the login form, when it is not found from the start page. */
+  loginUrl?: string;
 }
 
 /**
