@@ -29,3 +29,29 @@ jobs:
       - run: npm pack
       # Authenticates via OIDC trusted publishing (configured on npmjs.com) — no token needed.
       - run: npm publish ./kubstack-appwalk-*.tgz --provenance --access public
+
+  # The plugin runs exactly this version of the package, so it must not be out before it. The branch holds nothing but
+  # the built plugin: the plugin directory and .claude-plugin/marketplace.json take it from there.
+  plugin:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:plugin
+      - name: Publish the plugin to its branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin plugin || echo 'The first release of the plugin creates the branch.'
+          parent=$(git rev-parse --verify --quiet refs/remotes/origin/plugin || true)
+          git add --force dist-plugin
+          tree=$(git write-tree --prefix=dist-plugin/)
+          commit=$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "Appwalk ${GITHUB_REF_NAME}")
+          git push origin "$commit:refs/heads/plugin"

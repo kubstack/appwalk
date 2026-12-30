@@ -4,13 +4,20 @@
 
 ## Use it
 
-Write to the assistant, on the web or on a phone:
+**With the plugin in Claude**, from Appwalk 0.10.0 on, ask in your own words, such as "Find bugs on https://your-app.example". Add it once, and it is there in chats, in Cowork and in Claude Code:
+
+- On the web or in the desktop app: open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace**, enter `kubstack/appwalk` and add Appwalk.
+- In Claude Code: `/plugin install appwalk --marketplace kubstack/appwalk`
+
+Each version of the plugin runs the version of Appwalk it was made for. A new release of Appwalk brings a new version of both.
+
+**Without the plugin**, or in ChatGPT, write to the assistant, on the web or on a phone:
 
 ```text
 Use the npm package @kubstack/appwalk (npx -y @kubstack/appwalk chat) and test https://your-app.example
 ```
 
-It reads from the package how to go on, offers personas, shows the whole setup and waits for your yes. Then it explores in one long answer.
+The assistant knows from the plugin or the package how to go on, offers personas, shows the whole setup and waits for your yes. Then it explores in one long answer.
 
 At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file, `report.html`, also when nothing was found, unless the application [did not open](#when-a-persona-fails) at all. If the file is missing, ask for it. If Appwalk wrote tests, the assistant offers them. The [other files](reports.md) of the walk, such as `report.json`, you get when you ask for them.
 

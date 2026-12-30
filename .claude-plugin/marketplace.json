@@ -1,0 +1,11 @@
+{
+  "name": "kubstack",
+  "description": "AI personas use your web app like real users, report the problems they find and write Playwright tests.",
+  "owner": { "name": "kubstack", "url": "https://github.com/kubstack" },
+  "plugins": [
+    {
+      "name": "appwalk",
+      "source": { "source": "github", "repo": "kubstack/appwalk", "ref": "plugin" }
+    }
+  ]
+}

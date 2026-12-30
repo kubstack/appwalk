@@ -74,6 +74,20 @@ jobs:
     steps:
       - run: test "${{ needs.tests.result }}" = success
 
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:plugin
+      # A part of what the plugin directory checks when a version reaches it.
+      - run: npx -y @anthropic-ai/claude-code@2.1.358 plugin validate ./dist-plugin --profile directory --strict
+      - run: npx -y @anthropic-ai/claude-code@2.1.358 plugin validate . --strict
+
   audit:
     runs-on: ubuntu-latest
     steps:
