@@ -97,6 +97,7 @@ const AFFIRMATIVE_ASSERTIONS = new Set<ExpectationAssertion>([
   'fitsWidth',
   'lacksFault',
   'keepsFocus',
+  'dialogSaid',
 ]);
 
 function expectationLooksLikeSuccessSignal(expectation: ExpectationObservation): boolean {

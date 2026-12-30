@@ -7,7 +7,7 @@ import type { StepResult } from '../types.js';
 import { assertValidBurstCount } from '../limits.js';
 import { assertValidWebUrl } from '../url.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
-import { clearUnusedDialogHandler } from './dialog.js';
+import { watchDialogs } from './dialog.js';
 import { clearUnusedRouteHandlers } from './network-simulation.js';
 import { waitForContent } from './page-faults.js';
 import { trackInFlight } from './in-flight.js';
@@ -16,7 +16,6 @@ import { QUIET_MS, SETTLE_MS, settle } from './settle.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
 import { describeFocus, focusedElement, hasKeyboardFocus, rememberKey } from './keyboard-focus.js';
 
-export * from './dialog.js';
 export * from './network-simulation.js';
 
 export const ACTION_TIMEOUT_MS = 5000;
@@ -525,7 +524,7 @@ export async function download(page: Page, locator: string, options: DownloadOpt
 /** Cleans every one-shot handler left by an earlier tool action. */
 export async function clearUnusedTransientHandlers(page: Page): Promise<{ dialog: boolean; routes: number }> {
   return {
-    dialog: clearUnusedDialogHandler(page),
+    dialog: watchDialogs(page.context()).discardAnswer(),
     routes: await clearUnusedRouteHandlers(page),
   };
 }

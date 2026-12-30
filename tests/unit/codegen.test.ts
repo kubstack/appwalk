@@ -388,8 +388,12 @@ test('codegen validates action inputs and never interpolates handleDialog behavi
   const spec = generateSpec([{ name: 'Safe dialog', entries: [baseEntry('handleDialog', { behavior: 'dismiss' })] }], {
     url: 'https://example.test',
   });
-  assert.match(spec, /dialog\.dismiss\(\)/);
-  assert.doesNotMatch(spec, /dialog\.accept\(\); hacked/);
+  assert.match(spec, /dialogs\.prepare\(\{ accept: false \}\);/);
+  const typing = generateSpec(
+    [{ name: 'Typed text', entries: [baseEntry('handleDialog', { behavior: 'accept', text: "'}); hacked(); //" })] }],
+    { url: 'https://example.test' },
+  );
+  assert.match(typing, /dialogs\.prepare\(\{ accept: true, text: '\\'\}\); hacked\(\); \/\/' \}\);/);
 });
 
 test('codegen rejects malformed expectations before interpolating them', () => {

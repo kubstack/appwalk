@@ -142,7 +142,7 @@ const SEARCH_FIELD = /search|filter|query|find\b/i;
 const MAX_PIECES = 5;
 
 /**
- * The names this flow gave to records it created: typed into a field, on no page before that, and shown by the
+ * The names this flow gave to records it created: typed into a field or a dialog, on no page before that, and shown by the
  * application after a write of its own went through. A value typed to look for something that exists fails one of these.
  *
  * An application may show what was typed in pieces instead of as it stands: the note "Call Eva #work" as a text and a
@@ -157,9 +157,8 @@ export function findOwnNames(steps: readonly NamedStep[], flow: { startUrl: stri
   const names: string[] = [];
   let seen = pageTextOf(flow.startSnapshot).toLowerCase();
   steps.forEach((step, index) => {
-    if (step.toolCall?.name === 'fill' && !step.error && !SEARCH_FIELD.test(String(step.toolCall.input.locator))) {
-      const { value } = step.toolCall.input;
-      const typed = typeof value === 'string' ? value.trim() : '';
+    const typed = typedText(step);
+    if (typed !== undefined) {
       const isNew = (name: string): boolean =>
         canBeName(name) && !seen.includes(name.toLowerCase()) && !names.some((own) => wholeWords([own]).test(name));
       if (canBeName(typed) && !names.includes(typed) && names.some((own) => looksAlike(own, typed))) names.push(typed);
@@ -168,6 +167,15 @@ export function findOwnNames(steps: readonly NamedStep[], flow: { startUrl: stri
     if (step.result) seen += `\n${pageTextOf(step.result.snapshot).toLowerCase()}`;
   });
   return names;
+}
+
+/** What a step types into a field or a dialog, unless it is to look for something. */
+function typedText({ toolCall, error }: NamedStep): string | undefined {
+  if (!toolCall || error) return undefined;
+  const { name, input } = toolCall;
+  if (name === 'handleDialog') return typeof input.text === 'string' ? input.text.trim() : undefined;
+  if (name !== 'fill' || SEARCH_FIELD.test(String(input.locator))) return undefined;
+  return typeof input.value === 'string' ? input.value.trim() : '';
 }
 
 /** Whether two names differ only in letter case, accents or spaces, so that people read them as the same. */

@@ -35,8 +35,10 @@ const EXPECTATION_ASSERTIONS = new Set([
   'fitsWidth',
   'lacksFault',
   'keepsFocus',
+  'dialogSaid',
   'unknown',
 ]);
+const DIALOG_TYPES = new Set(['alert', 'confirm', 'prompt', 'beforeunload']);
 const RUNTIME_ERROR_KINDS = new Set(['console_error', 'page_error', 'request_failed', 'http_error', 'page_crash']);
 
 function validateExpectation(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
@@ -77,10 +79,15 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
 function validateStepResult(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
   const object = recordAt(value, path, issues);
   if (!object) return;
-  knownKeys(object, new Set(['url', 'snapshot', 'expectation', 'download']), path, issues);
+  knownKeys(object, new Set(['url', 'snapshot', 'expectation', 'download', 'dialogs']), path, issues);
   requiredString(object, 'url', path, issues);
   requiredString(object, 'snapshot', path, issues);
   if (has(object, 'expectation')) validateExpectation(object.expectation, `${path}.expectation`, issues);
+  if (has(object, 'dialogs')) {
+    arrayAt(object.dialogs, `${path}.dialogs`, issues)?.forEach((dialog, index) =>
+      validateDialog(dialog, `${path}.dialogs[${index}]`, issues),
+    );
+  }
   if (has(object, 'download')) {
     const download = recordAt(object.download, `${path}.download`, issues);
     if (download) {
@@ -88,6 +95,17 @@ function validateStepResult(value: unknown, path: string, issues: ArtifactValida
       requiredInteger(download, 'bytes', `${path}.download`, issues, 1);
     }
   }
+}
+
+function validateDialog(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
+  const object = recordAt(value, path, issues);
+  if (!object) return;
+  knownKeys(object, new Set(['type', 'message', 'accepted', 'text']), path, issues);
+  enumValue(object, 'type', path, DIALOG_TYPES, issues, true);
+  // A page can open a dialog that says nothing, and send an empty answer.
+  if (typeof object.message !== 'string') issue(issues, `${path}.message`, 'must be a string');
+  if (typeof object.accepted !== 'boolean') issue(issues, `${path}.accepted`, 'must be a boolean');
+  optionalText(object, 'text', path, issues);
 }
 
 function validateNetworkEntry(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {

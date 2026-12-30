@@ -453,3 +453,28 @@ test('a replayed step waits as long as the application had for it when it was re
     await browser.close();
   }
 });
+
+test('a replay confirms what a dialog said, and does not when it says something else', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const refusalBy = async (message: string) => {
+      const page = await (await browser.newContext()).newPage();
+      await page.setContent(`<button onclick="alert('${message}')">Finish</button>`);
+      const check = { expectationIndex: 1, assertion: 'dialogSaid', value: 'Cannot finish' } as const;
+      return replay(
+        page,
+        [
+          { id: '1', name: 'click', input: { locator: 'text="Finish"' } },
+          { id: '2', name: 'verifyExpectation', input: check },
+        ],
+        'rejection',
+        new EvidenceRecorder(page.context()),
+        [{ ...check, status: 'met', detail: '' }],
+      );
+    };
+    assert.equal((await refusalBy('Cannot finish: no owner')).reproduced, true);
+    assert.equal((await refusalBy('Done')).reproduced, false);
+  } finally {
+    await browser.close();
+  }
+});

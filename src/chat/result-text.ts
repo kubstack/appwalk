@@ -93,7 +93,7 @@ const CHECK_RESULT: Record<ReportStepExpectation['status'], string> = {
   unknown: 'it could not be decided',
 };
 
-function describeStep({ action, target, value, expectation }: ReportStep): string {
+function describeStep({ action, target, value, expectation, dialogs = [] }: ReportStep): string {
   const detail = value === undefined ? undefined : JSON.stringify(value);
   if (expectation) {
     // Only a check of the address has a value but no element. One without both is about the page as a whole.
@@ -102,7 +102,8 @@ function describeStep({ action, target, value, expectation }: ReportStep): strin
       .join(' ');
     return `${looked} (${CHECK_RESULT[expectation.status]}: ${expectation.detail})`;
   }
-  return [action, target, detail && `with ${detail}`].filter(Boolean).join(' ');
+  const said = dialogs.map((message) => `(browser dialog: ${JSON.stringify(message)})`);
+  return [action, target, detail && `with ${detail}`, ...said].filter(Boolean).join(' ');
 }
 
 function describeExpectations(run: ReportRun): string[] {

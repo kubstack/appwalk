@@ -26,7 +26,7 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   setViewportSize: 'Set viewport',
   uploadFile: 'Upload file',
   download: 'Download',
-  handleDialog: 'Handle dialog',
+  handleDialog: 'Answer the next browser dialog',
   waitFor: 'Wait for element',
   burst: 'Repeat action',
   simulateFailure: 'Simulate failure',
