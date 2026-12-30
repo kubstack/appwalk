@@ -53,6 +53,94 @@ test('on a long page the list holds what the screen shows, and moves along as it
   }
 });
 
+const listOf = (snapshot: string) => snapshot.split('Interactive elements:')[1]!.split('\n\nFrames:')[0]!;
+const buttonsIn = (count: number, name: string) =>
+  Array.from({ length: count }, (_, index) => `<button>${name} ${index}.</button>`).join('');
+
+test('a long toolbar takes one line of the list, and its controls are reached through it', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const editor = `
+      <div role="toolbar" aria-label="Editor toolbar"><div role="group">${buttonsIn(45, 'Tool')}</div></div>
+      <div contenteditable="true" role="textbox" aria-label="Text"></div>`;
+    await page.setContent(`<main>${editor}${editor}<button onclick="this.textContent = 'Saved'">Save</button></main>`);
+    const snapshot = await captureSnapshot(page);
+    const list = listOf(snapshot);
+    assert.match(list, /button "Save"/);
+    assert.doesNotMatch(list, /Tool \d/);
+    assert.doesNotMatch(list, /more interactive elements/);
+    assert.equal(snapshot.match(/button "Tool 44\."/g)?.length, 2, 'the accessibility tree still names them all');
+
+    const bars = [...list.matchAll(/^- toolbar "Editor toolbar" \| locator: (.+?) \| 46 elements in it/gm)];
+    assert.equal(bars.length, 2, list);
+    for (const [position, bar] of bars.entries()) {
+      const tool = page.locator(`${bar[1]} >> role=button[name="Tool 44."]`);
+      assert.equal(await tool.count(), 1);
+      assert.ok(
+        await tool.evaluate(
+          (found, index) => document.querySelectorAll('[role=toolbar]')[index]!.contains(found),
+          position,
+        ),
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a toolbar keeps in the list what only the list tells, and a short one all of it', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<main>
+      <div role="toolbar" aria-label="Short">${buttonsIn(10, 'Short')}</div>
+      <div role="menubar" aria-label="Long">${buttonsIn(11, 'Long')}
+        <button id="icon"><svg width="9" height="9"></svg></button>
+        <a href="/help">Help</a>
+        <input placeholder="Find">
+        <select aria-label="Size"><option>Small</option></select>
+        <button style="width: 40px; overflow: hidden; white-space: nowrap">Much too long for it</button>
+        <button>Color</button><button aria-expanded="false">Color</button>
+        <span aria-hidden="true"><button>Unseen</button></span>
+      </div></main>`);
+    const list = listOf(await captureSnapshot(page));
+    assert.equal(list.match(/button "Short \d\."/g)?.length, 10);
+    assert.doesNotMatch(list, /button "Long \d/);
+    assert.match(list, /menubar "Long".* \| 11 elements in it are not listed here/);
+    for (const kept of [
+      '[id="icon"]',
+      'href: /help',
+      'placeholder: "Find"',
+      'options: Small',
+      'content-overflows',
+      '"Unseen"',
+    ])
+      assert.ok(list.includes(kept), `${kept} is missing in:\n${list}`);
+    assert.equal(list.match(/button "Color" \| locator: text="Color" >> nth=[01]/g)?.length, 2, 'one name for two');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('toolbars side by side in one element are one bar', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const part = (name: string) => `<div role="toolbar">${buttonsIn(4, name)}</div>`;
+    await page.setContent(`<main>
+      <div role="group" aria-label="Editor">${part('Font')}${part('Align')}${part('Insert')}</div>
+      <div role="group" aria-label="Filters">${part('Sort')}${part('Show')}${part('Export')}<button>Search</button></div>
+    </main>`);
+    const list = listOf(await captureSnapshot(page));
+    assert.match(list, /group "Editor".* \| 15 elements in it are not listed here/);
+    assert.doesNotMatch(list, /button "(Font|Align|Insert) /);
+    assert.equal(list.match(/button "(Sort|Show|Export) \d/g)?.length, 12, 'the element holds more than toolbars');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('elements that only look interactive do not use up the list', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
