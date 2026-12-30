@@ -38,6 +38,14 @@ The selected hosted provider key is not present in the environment. Set the vari
 
 The exploration hit a failure part-way through, most often a provider error (overload, rate limit, a dropped connection) or the browser. Flows that were already complete are not lost: they are still replay-verified and turned into tests, and the report shows the run's error and a stop reason of `error`. The process exit code is `2`. Run again to cover what the interrupted exploration did not reach; a smaller `--max-steps` or a provider with more headroom makes a repeat less likely to hit the same limit.
 
+## `The application could not be opened`
+
+The start page opened for no persona, so nothing was tested and there is no report. The lines below the message say why. Open the same address in a browser on the computer that runs Appwalk:
+
+- **HTTP 502, 503 or 504**: the application is down, or a proxy or a gateway on the way does not reach it. A chat or a CI job often lets programs out only to addresses that were allowed.
+- **`net::ERR_TUNNEL_CONNECTION_FAILED`**: a proxy did not let Appwalk through to the address.
+- **`net::ERR_CONNECTION_REFUSED`**: nothing runs at the address.
+
 ## `No flows were ready for replay`
 
 The agent may have spent the action budget without completing a flow, returned plain text instead of calling `flowComplete` (it is asked once more before a flow it is in is left out), ended a flow in which none of its actions succeeded (such a flow has nothing to verify and is never replayed), or encountered a broken/unreachable page. Read the report and use `--verbose` or `--debug` for the next run. Increasing `--max-steps` can help, but it also increases provider usage.

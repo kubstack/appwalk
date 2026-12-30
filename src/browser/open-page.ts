@@ -1,4 +1,5 @@
 import { errors, type Page } from 'playwright';
+import { isPageGone } from './page-gone.js';
 import { settle } from './settle.js';
 
 /** How long to wait before each further attempt. */
@@ -29,24 +30,60 @@ export async function arrive<T>(
 const BROKEN_CONNECTION =
   /ERR_(?:CONNECTION_(?:CLOSED|RESET|ABORTED|TIMED_OUT)|EMPTY_RESPONSE|NETWORK_CHANGED|TIMED_OUT)|NS_ERROR_NET_(?:RESET|INTERRUPT|TIMEOUT|EMPTY_RESPONSE)|network connection was lost|interrupted by another navigation to "chrome-error:/i;
 
+/** What a gateway or a proxy answers in place of an application it cannot reach. The answer does not tell on which side
+ * of it the fault is, so it says nothing about the application. A crash of the application itself is a 500. */
+const UNREACHABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
+
+/** The page a run or a flow starts on did not open, so nothing could be tried on it. */
+export class StartPageNotOpenedError extends Error {
+  constructor(url: string, { reason, cause }: FailedAttempt) {
+    super(`${url} did not open. ${reason}`, { cause });
+  }
+}
+
+interface FailedAttempt {
+  reason: string;
+  /** Whether the next attempt may end differently. */
+  mayPass: boolean;
+  cause?: unknown;
+}
+
 /**
  * Opens the page a run or a flow starts on, and lets it load its content: what comes later would be taken for
  * something the first action did. One connection that broke or got no answer would otherwise end the whole run before its first
- * action. Only for these pages: when an action of a flow opens a page, a broken connection is what the persona saw.
+ * action. Only for these pages: when an action of a flow opens a page, a broken connection or an error of the server is
+ * what the persona saw.
  */
 export async function openStartPage(page: Page, url: string, retryDelaysMs = RETRY_DELAYS_MS): Promise<void> {
   await settle(page, () => openWithRetries(page, url, retryDelaysMs));
 }
 
 async function openWithRetries(page: Page, url: string, retryDelaysMs: readonly number[]): Promise<void> {
-  for (const delay of retryDelaysMs) {
-    try {
-      await arrive(page, (options) => page.goto(url, options));
-      return;
-    } catch (error) {
-      if (!(error instanceof errors.TimeoutError) && !BROKEN_CONNECTION.test(String(error))) throw error;
-      await page.waitForTimeout(delay);
-    }
+  for (const delay of [...retryDelaysMs, undefined]) {
+    const failed = await tryToOpen(page, url);
+    if (!failed) return;
+    if (delay === undefined || !failed.mayPass) throw new StartPageNotOpenedError(url, failed);
+    await page.waitForTimeout(delay);
   }
-  await arrive(page, (options) => page.goto(url, options));
+}
+
+async function tryToOpen(page: Page, url: string): Promise<FailedAttempt | undefined> {
+  try {
+    const status = (await arrive(page, (options) => page.goto(url, options)))?.status();
+    if (status === undefined || !UNREACHABLE_STATUSES.has(status)) return undefined;
+    return {
+      reason: `The answer was HTTP ${status}, which can come from the application or from the network on the way to it, such as a proxy.`,
+      mayPass: true,
+    };
+  } catch (cause) {
+    // A browser that is gone says nothing about the address.
+    if (isPageGone(cause)) throw cause;
+    const { message } = cause as Error;
+    const [reason = ''] = message.replace(/^page\.goto: /, '').split('\n');
+    return {
+      reason,
+      mayPass: cause instanceof errors.TimeoutError || BROKEN_CONNECTION.test(message),
+      cause,
+    };
+  }
 }

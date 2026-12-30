@@ -112,20 +112,26 @@ according to the environment's retention policy.
 
 ## Exit codes
 
-| Exit code | Meaning                                                                                                                                                                                             |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`       | Confirmed flow coverage exists without findings or incomplete evidence.                                                                                                                             |
-| `1`       | At least one flow contains a confirmed potential bug.                                                                                                                                               |
-| `2`       | An execution-level error prevented the run from completing, including invalid CLI/configuration or provider setup. A report may not exist when the failure happens before execution initialization. |
-| `3`       | A suspected problem needs a check by hand, coverage or evidence is incomplete, or no confirmed regression flow survived.                                                                            |
-| `130`     | The execution was cancelled with Ctrl+C (SIGINT). A partial report was written.                                                                                                                     |
-| `143`     | The execution was cancelled with SIGTERM. A partial report was written.                                                                                                                             |
+| Exit code | Meaning                                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`       | Confirmed flow coverage exists without findings or incomplete evidence.                                                                                                                                                                    |
+| `1`       | At least one flow contains a confirmed potential bug.                                                                                                                                                                                      |
+| `2`       | An execution-level error prevented the run from completing, including invalid CLI/configuration or provider setup. A report may not exist when the failure happens before execution initialization, or when the application does not open. |
+| `3`       | A suspected problem needs a check by hand, coverage or evidence is incomplete, or no confirmed regression flow survived.                                                                                                                   |
+| `130`     | The execution was cancelled with Ctrl+C (SIGINT). A partial report was written.                                                                                                                                                            |
+| `143`     | The execution was cancelled with SIGTERM. A partial report was written.                                                                                                                                                                    |
 
 A cancelled execution stops promptly: exploration, replay and response-scenario planning all end, the browsers are closed, and `report.json` and `report.html` are written with `summary.cancelled: true` and `stopReason: cancelled` on the runs that were cut short (`report.html` and the terminal summary say "cancelled"). What was already completed is reported; no tests are generated, because a flow that was not replay-verified cannot become one. A second signal quits at once, without a report. The `cancelled` value was added to `stopReason` and to `summary` without a schema version change, so a consumer that checks `stopReason` against a fixed list must accept it.
 
 The stamp at the top of `report.html` and the last line of the terminal summary are worded from the exit code, issues included, so they never say more than the process does; the issues themselves are listed in the report. For exit code `3` they name the causes that apply: suspected problems to check, nothing replay-confirmed, and what left coverage incomplete (an action budget that ran out, requests blocked by the safety policy, runtime errors).
 
 Exit code is a process/CI signal only. The report does not assign a status to the execution or to a persona. Review status on individual flows, alongside the summary counts and coverage warnings. A generated test suite can exist whatever the exit code is, `2` included when a later step failed after the suite was written; generation and application health are separate signals.
+
+### When the application does not open
+
+When the start page opens for no persona, nothing was tested. Appwalk then writes no report and leaves no execution directory. It says why the page did not open and ends with exit code `2`. When at least one persona got in, there is a report, and the others are listed in it as failed runs.
+
+An answer of HTTP 502, 503 or 504 counts as not opened, after two more attempts. A proxy or a gateway on the way gives the same answer when it cannot reach the application, so it does not tell whose fault it is. This holds only for the page a run or a flow starts on. A page that answers so later in a flow is a [faulty page](#faulty-pages), and so is a start page that answers with another server error, such as 500.
 
 ## Flow states
 
@@ -172,7 +178,7 @@ Five things are wrong with a page whatever the application is for, so Appwalk co
 
 - **A page wider than the screen**: it scrolls sideways as a whole, or cannot and cuts a text off at the edge. When the main area of the application has a box of its own, as next to a menu that stays in view, that box is measured too. A table, a carousel or a board that scrolls in its own box, or a menu waiting beyond the edge, does not count.
 - **An empty page**: one that shows nothing at all, or one with a menu but nothing in its main area after a failed request or a script error. A main area that is hidden, such as that of the page before, which some frameworks keep in the document, is left out. Replay checks the page the flow ended on, and waits for late content and for notifications that close themselves. A page that keeps a message on the screen is not empty.
-- **A server error**: the server answered the page itself with a status of 500 or above. A page that is refused or missing (401, 403, 404) does not count, nor does a failed request of a script on a page that loaded, an address that answers with JSON, or a failure Appwalk staged itself. Nothing else is reported about the look of such a page.
+- **A server error**: the server answered the page itself with a status of 500 or above. A page that is refused or missing (401, 403, 404) does not count, nor does HTTP 502, 503 or 504 on the page a run starts on, which then [did not open](#when-the-application-does-not-open), a failed request of a script on a page that loaded, an address that answers with JSON, or a failure Appwalk staged itself. Nothing else is reported about the look of such a page.
 - **A broken value**: `NaN` where a number belongs (`$NaN`, `NaN %`), `[object Object]`, or `Invalid Date`. It has to stay for a second. Code samples, texts about programming, a form that calls a date invalid, and a text the persona typed itself do not count.
 - **A word or a number broken in the middle**: `$1,400` shown as `$1,40` on one line and `0` on the next, or `Subscription` as `Subscri` and `ption`, on any size of the screen. It has to stay for a second. What may have to break does not count: an email address, a link, a code, code samples, a word of more than 20 letters or one that takes more than half of the width of the screen, a word divided with a hyphen, and scripts written without spaces, such as Japanese or Thai. Neither does a text that is hidden or cut off.
 
