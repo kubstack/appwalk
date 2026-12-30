@@ -516,14 +516,3 @@ function formatPageObservation(observation: PageObservation): string {
     : '';
   return `${formatPageFaults(observation.faults)}Accessibility tree:\n${observation.accessibilityTree}\n\nInteractive elements:\n${interactive}${interactiveNote}\n\nFrames:\n${frames}${framesNote}${formatBrowserMessage(observation.browserMessage)}`;
 }
-
-export async function captureScreenshot(page: Page, options: { maskInputs?: boolean } = {}): Promise<string> {
-  // JPEG at CSS scale keeps vision useful while avoiding a full-resolution PNG on every LLM turn.
-  const buffer = await page.screenshot({
-    type: 'jpeg',
-    quality: 60,
-    scale: 'css',
-    ...(options.maskInputs ? { mask: [page.locator('input'), page.locator('textarea')], maskColor: '#000000' } : {}),
-  });
-  return buffer.toString('base64');
-}
