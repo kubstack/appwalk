@@ -46,9 +46,7 @@ function renderExpectation({ index, status, detail }: ReportStepExpectation): st
 }
 
 /** The actions that only a form field takes. */
-const FIELD_ACTIONS: ReadonlySet<string> = new Set(
-  ['fill', 'select', 'check', 'uncheck', 'uploadFile'].map(actionLabel),
-);
+const FIELD_ACTIONS: ReadonlySet<string> = new Set(['fill', 'select', 'check', 'uncheck'].map(actionLabel));
 
 function renderStep(step: ReportStep): string {
   const parts = [`<span class="verb">${escapeHtml(step.action)}</span>`];

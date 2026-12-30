@@ -214,6 +214,7 @@ interface TestSetup {
 function actionToStatement(
   name: string,
   input: Record<string, unknown>,
+  result: EvidenceEntry['result'],
   { fixtureScenario, trackPopups, watchesDialogs, emulation }: TestSetup,
 ): string | null {
   const locatorExpr = () => toLocatorExpression(input.locator as string);
@@ -311,7 +312,8 @@ function actionToStatement(
         (value) =>
           `join(generatedSuiteDirectory, '${GENERATED_UPLOADS_DIRECTORY}', '${escapeJsString(assertRelativeUploadPath(value, 'Cannot generate uploadFile'))}')`,
       );
-      return `await ${locatorExpr()}.setInputFiles([${files.join(', ')}]);`;
+      if (!result?.throughFileWindow) return `await ${locatorExpr()}.setInputFiles([${files.join(', ')}]);`;
+      return `{ const [fileWindow] = await Promise.all([page.waitForEvent('filechooser'), ${locatorExpr()}.click()]); await fileWindow.setFiles([${files.join(', ')}]); }`;
     }
     case 'download':
       // A real, non-empty saved file, not just the event having fired — the same distinction the
@@ -885,6 +887,7 @@ function flowToTest(
       actionToStatement(
         entry.toolCall!.name,
         validateCodegenToolInput(entry.toolCall!.name, entry.toolCall!.input),
+        entry.result,
         setup,
       ),
       dialogsAnswered(toolCalls, index),

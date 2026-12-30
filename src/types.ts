@@ -54,6 +54,8 @@ export interface StepResult {
   download?: { bytes: number };
   /** The dialogs since the step before, if there were any. */
   dialogs?: BrowserDialog[];
+  /** Set by an upload that clicked a control and chose its files in the window that opened. */
+  throughFileWindow?: true;
   /** The path to the iframe the step was about, as the snapshot names it: `frame=iframe[title="Payment"]`. */
   usedFrame?: string;
 }

@@ -9,6 +9,7 @@ import { assertValidBurstCount } from '../limits.js';
 import { assertValidWebUrl } from '../url.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { watchDialogs } from './dialog.js';
+import { watchFileWindows } from './file-window.js';
 import { clearUnusedRouteHandlers } from './network-simulation.js';
 import { waitForContent } from './page-faults.js';
 import { trackInFlight } from './in-flight.js';
@@ -203,18 +204,19 @@ export async function click(
   button?: ClickButton,
   modifiers?: ClickModifier[],
 ): Promise<StepResult> {
-  const options: ClickOptions = { button, modifiers };
-  return actAndRead(page, async () => {
-    try {
-      await resolveLocator(page, locator).click(options);
-    } catch (err) {
-      // A modal/overlay from a previous action can intercept pointer events on the next
-      // click. Escape closes most modal libraries — retry once before giving up.
-      if (!isPointerInterceptionError(err)) throw err;
-      await page.keyboard.press('Escape');
-      await resolveLocator(page, locator).click(options);
-    }
-  });
+  return actAndRead(page, () => clickThrough(page, locator, { button, modifiers }));
+}
+
+async function clickThrough(page: Page, locator: string, options?: ClickOptions): Promise<void> {
+  try {
+    await resolveLocator(page, locator).click(options);
+  } catch (err) {
+    // A modal/overlay from a previous action can intercept pointer events on the next
+    // click. Escape closes most modal libraries — retry once before giving up.
+    if (!isPointerInterceptionError(err)) throw err;
+    await page.keyboard.press('Escape');
+    await resolveLocator(page, locator).click(options);
+  }
 }
 
 export async function doubleClick(
@@ -429,6 +431,10 @@ export async function setViewportSize(page: Page, width: unknown, height: unknow
   return actAndRead(page, () => page.setViewportSize(size));
 }
 
+/**
+ * Uploads as a user does: through the control that opens the window for choosing a file. A file field named itself gets
+ * the files straight, because an application often hides it behind such a control.
+ */
 export async function uploadFile(
   page: Page,
   locator: string,
@@ -437,7 +443,20 @@ export async function uploadFile(
 ): Promise<StepResult> {
   const approved = inputPolicy.resolve(filePaths);
   const files = approved.map((file) => file.absolutePath);
-  return actAndRead(page, () => resolveLocator(page, locator).setInputFiles(files));
+  const target = resolveLocator(page, locator);
+  const isFileField = await target.evaluate((element) => element.matches('input[type="file"]'));
+  if (isFileField) return actAndRead(page, () => target.setInputFiles(files));
+
+  const result = await actAndRead(page, async () => {
+    const fileWindow = await watchFileWindows(page.context()).openedBy(page, () => clickThrough(page, locator));
+    if (!fileWindow) {
+      throw new Error(
+        `uploadFile: ${locator} was clicked and no window for choosing a file opened, so nothing was uploaded. The click may have changed the page.`,
+      );
+    }
+    await fileWindow.setFiles(files);
+  });
+  return { ...result, throughFileWindow: true };
 }
 
 export interface DownloadOptions {
