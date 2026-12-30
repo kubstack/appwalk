@@ -93,8 +93,11 @@ password, can be neither stored nor referenced. A flow that uses one is still re
 generated, as `test.fixme` with a note: it stays in the suite, skipped, and the CLI names it. Replace each
 `[REDACTED]` in that test (written `%5BREDACTED%5D` inside an address) with the real value and change `test.fixme` to `test`.
 
-Screenshots are sent to a provider only when `--screenshots` is enabled, and form controls are masked
-in those screenshots. A Playwright trace is a diagnostic artifact and can contain page content,
+Screenshots are sent to a provider only when `--screenshots` is enabled. Every field that holds typed text is
+covered in them, also inside an embedded frame; checkboxes, radio buttons, sliders, color pickers and buttons stay
+visible, so the picture shows what is selected. A list of options and an editor that is not a form field (such as a
+rich text editor) are not covered. When a frame is replaced while the picture is taken, all frames in it are covered
+whole. A Playwright trace is a diagnostic artifact and can contain page content,
 network data, and source metadata; treat `--trace` output as sensitive and protect or delete it
 according to the environment's retention policy.
 

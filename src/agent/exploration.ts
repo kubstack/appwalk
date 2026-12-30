@@ -1,7 +1,8 @@
 import type { Page } from 'playwright';
 import { faultLabelOf } from '../browser/page-faults.js';
 import { openStartPage } from '../browser/open-page.js';
-import { captureScreenshot, toStepResult } from '../browser/snapshot.js';
+import { captureScreenshot } from '../browser/screenshot.js';
+import { toStepResult } from '../browser/snapshot.js';
 import type { LlmProvider, ProviderTurn, ToolCall, ToolDefinition } from '../providers/provider.js';
 import { containsRedactedValue, defaultRedactor, REDACTED_VALUE, type Redactor } from '../security/redaction.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
@@ -200,7 +201,7 @@ export class Exploration {
   }
 
   private async screenshot(): Promise<string | undefined> {
-    return this.showsScreenshots() ? captureScreenshot(this.page, { maskInputs: true }) : undefined;
+    return this.showsScreenshots() ? captureScreenshot(this.page) : undefined;
   }
 
   private async startContext(
