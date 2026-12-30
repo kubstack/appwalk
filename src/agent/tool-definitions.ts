@@ -203,7 +203,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'uploadFile',
     description:
-      'Upload one or more files from the upload input directory to a file input. Use the paths exactly as listed in your instructions (relative to that directory, e.g. images/avatar.png); absolute paths, traversal, and any file outside the directory are rejected.',
+      'Upload one or more files from the upload input directory. Name the control a user clicks to choose a file (a button, a link, a label): it is clicked and the files are chosen in the window it opens, which also shows that the control works. A file input can be named too, and gets the files straight. Use the paths exactly as listed in your instructions (relative to that directory, e.g. images/avatar.png); absolute paths, traversal, and any file outside the directory are rejected.',
     inputSchema: {
       type: 'object',
       properties: {

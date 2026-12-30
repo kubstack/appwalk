@@ -3,6 +3,7 @@ import { expect } from 'playwright/test';
 import * as actions from '../browser/actions.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { describeDialogs, watchDialogs } from '../browser/dialog.js';
+import { FILE_WINDOW_NOTE, watchFileWindows } from '../browser/file-window.js';
 import { DISPLAY_FAULTS, displayFaultsOf, isDisplayFault } from '../browser/display-faults.js';
 import { textsOf } from '../browser/element-text.js';
 import { observedFramePath } from '../browser/embedded-frames.js';
@@ -440,10 +441,11 @@ export interface TabRegistryHandle {
   tabs: TabRegistry;
 }
 
-/** Discards what was prepared for an action once it is over, and tells of that and of the dialogs it met. */
+/** Discards what was prepared for an action once it is over, and tells of that and of the windows it met. */
 async function finishAction(page: Page, name: string): Promise<{ dialogs: BrowserDialog[]; notes: string[] }> {
   const shown = watchDialogs(page.context()).takeNew();
   const notes = describeDialogs(shown);
+  if (watchFileWindows(page.context()).takeClosed()) notes.push(FILE_WINDOW_NOTE);
   if (!PREPARES_NEXT_ACTION.has(name)) {
     const unused = await actions.clearUnusedTransientHandlers(page);
     if (unused.dialog)
@@ -478,6 +480,7 @@ export async function executeToolCall(
   if (!definition)
     throw new Error(`Unknown tool: ${call.name}. Use one of: ${TOOL_DEFINITIONS.map(({ name }) => name).join(', ')}.`);
   const dialogWatch = watchDialogs(page.context());
+  watchFileWindows(page.context());
   let validatedInput: Record<string, unknown>;
   try {
     validatedInput = validateToolInput(definition, call.input);

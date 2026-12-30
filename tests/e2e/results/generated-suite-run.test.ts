@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ import type { CodegenOptions } from '../../../src/codegen/spec.js';
 import type { EvidenceEntry } from '../../../src/evidence/log.js';
 import type { ResponseFixture, ResponseVariant } from '../../../src/response/types.js';
 import { defaultRedactor } from '../../../src/security/redaction.js';
+import { UploadInputPolicy } from '../../../src/security/upload-inputs.js';
 
 // These tests run generated suites with the real Playwright test runner. What a generated test does to
 // the browser around it cannot be judged from its source text alone.
@@ -673,6 +674,49 @@ test('a generated test answers the dialogs of its flow as the run did and checks
   assert.match(run.output, /1 failed/, run.output);
   assert.match(run.output, /1 passed/, run.output);
   assert.match(run.output, /Expected substring: "Assign an owner"/);
+});
+
+const IMPORT_PAGE = `<p>Nothing</p><button onclick="const field = Object.assign(document.createElement('input'), { type: 'file' });
+field.onchange = () => document.querySelector('p').textContent = 'Imported ' + field.files[0].name; field.click()">Import</button>
+<button>Broken import</button>`;
+
+test('a generated test uploads through the window the control opens, and fails when it opens none', async () => {
+  const uploads = mkdtempSync(join(tmpdir(), 'appwalk-generated-uploads-'));
+  try {
+    mkdirSync(join(uploads, 'files'));
+    writeFileSync(join(uploads, 'files', 'orders.csv'), 'id');
+    const flow = (name: string) => {
+      const imported = { expectationIndex: 1, assertion: 'visible' as const, locator: 'text="Imported orders.csv"' };
+      const result = { url: 'http://app.test/', snapshot: '' };
+      return {
+        name,
+        entries: [
+          {
+            ...entry('uploadFile', { locator: `role=button[name="${name}"]`, filePaths: ['files/orders.csv'] }),
+            result: { ...result, throughFileWindow: true as const },
+          },
+          {
+            ...entry('verifyExpectation', imported),
+            result: { ...result, expectation: { ...imported, status: 'met' as const, detail: 'met' } },
+          },
+        ],
+      };
+    };
+    const { output } = await runGeneratedSuite(
+      [flow('Import'), flow('Broken import')],
+      'test.setTimeout(5000);',
+      (_request, response) => {
+        response.writeHead(200, { 'content-type': 'text/html' });
+        response.end(IMPORT_PAGE);
+      },
+      { uploadInputs: new UploadInputPolicy(uploads) },
+    );
+    assert.match(output, /1 passed/, output);
+    assert.match(output, /1 failed/, output);
+    assert.match(output, /waiting for event "filechooser"/, output);
+  } finally {
+    rmSync(uploads, { recursive: true, force: true });
+  }
 });
 
 test('what a flow did in a frame is checked in that frame', async () => {

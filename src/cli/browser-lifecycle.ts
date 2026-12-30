@@ -15,6 +15,7 @@ import type { Persona } from '../agent/personas.js';
 import { configurePageTimeouts, type BrowserLifecycle } from '../browser/actions.js';
 import { watchBrowserMessages } from '../browser/browser-message.js';
 import { watchDialogs } from '../browser/dialog.js';
+import { watchFileWindows } from '../browser/file-window.js';
 import { openStartPage } from '../browser/open-page.js';
 import { logError, type Logger } from '../logging/logger.js';
 import { limitLoading, type SafetyRequestOptions } from '../safety/guard.js';
@@ -259,6 +260,7 @@ export function createBrowserLifecycle(options: BrowserLifecycleOptions): Browse
       });
       await watchBrowserMessages(context);
       watchDialogs(context);
+      watchFileWindows(context);
       if (options.safety) await limitLoading(context, options.safety);
       return context;
     },
