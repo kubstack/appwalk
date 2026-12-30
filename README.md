@@ -20,14 +20,21 @@ AI personas use your web app like real users, report the problems they find and 
 
 ## Get started
 
-**In Claude or ChatGPT**, with your subscription, without an API key. Just send:
+**In Claude**, with your subscription, without an API key:
+
+1. Open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace**, enter `kubstack/appwalk` and add Appwalk. In Claude Code, run `/plugin install appwalk --marketplace kubstack/appwalk`.
+2. Ask in a new chat, in your own words, such as "Find bugs on https://your-app.example".
+
+At the end you get the problems it found, with the steps to repeat them, the whole report as an HTML file, and Playwright tests.
+
+**In ChatGPT**, also with your subscription, just send:
 
 ```text
 Test https://your-app.example with the npm package @kubstack/appwalk.
 Start by running: npx -y @kubstack/appwalk chat
 ```
 
-At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file. If the file is missing, ask for it.
+If the report file is missing at the end, ask for it.
 
 **In your terminal**, with Node 24 and OpenAI, Anthropic, Gemini, Grok or Ollama:
 
