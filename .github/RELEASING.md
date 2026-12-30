@@ -11,3 +11,13 @@ Appwalk uses [release-please](https://github.com/googleapis/release-please) for 
    - Merge the Release PR (squash). Repo rulesets require a review that, as sole maintainer, you can't give yourself — use the admin bypass option in the merge UI.
 4. Merging creates tag `vX.Y.Z` and a GitHub Release. The tag push triggers `.github/workflows/release.yml`, which typechecks, lints, builds, tests, packs, and publishes the packed file with `npm publish ./kubstack-appwalk-*.tgz --provenance --access public`. A plain `npm publish` is refused: it would list the bundled AI SDKs as dependencies again (see `scripts/bundled-packages.mjs`).
 5. Publishing authenticates via OIDC trusted publishing configured on npmjs.com (package settings → Trusted Publisher → GitHub Actions, repo `kubstack/appwalk`, workflow `release.yml`, "Allow npm publish" enabled) — no token involved.
+6. After the package is on npm, the same workflow builds the [plugin](../docs/architecture.md#the-plugin) for exactly that version and pushes it to the branch `plugin`. Nobody edits that branch, and nothing else has a place there. If only this job fails, run it again: the package is already out and stays as it is.
+
+## The plugin directories
+
+The plugin is submitted once to each directory, from an account that owns it. After that:
+
+- **Claude** follows the branch `plugin` and checks every new version by itself. The submission is on [claude.ai/directory/manage](https://claude.ai/directory/manage), with the repository `kubstack/appwalk`, no path, and the branch `plugin`. Until a new version passes, users keep the one before, which goes on working, because it runs its own version of the package.
+- **ChatGPT** takes a ZIP of the same plugin for every version, uploaded by hand on [platform.openai.com/plugins](https://platform.openai.com/plugins): [download the branch](https://github.com/kubstack/appwalk/archive/refs/heads/plugin.zip) and upload it as it is.
+
+To try the plugin before a release, build it for a package that already exists: `npm run build:plugin -- --package @kubstack/appwalk@0.9.0`, or `--package file:/path/to/kubstack-appwalk-0.9.0.tgz` for one made by `npm pack`. Then start `claude --plugin-dir dist-plugin`, or zip `dist-plugin` and upload it in Claude under **Plugins > Add > Upload plugin**.

@@ -101,6 +101,12 @@ A form that the browser itself refuses to send (an empty `required` field, a mal
 
 Locator selection follows this order: `data-testid`, stable `id` or app-owned attribute, role and accessible name, stable visible text, then a CSS structure selector. The address of a link counts as an attribute and is offered with `nth=0`: when another state of the page has a second link to the same place, either will do. Screenshots remain an optional visual supplement rather than the primary page representation.
 
+## The plugin
+
+The plugin brings Appwalk to an assistant without a prompt to copy. It has no code of its own: `scripts/build-plugin.ts` makes it from the guide of `appwalk chat` (`src/chat/guide.ts`), so the two never differ, and from `plugin/`, which holds the page and the icon of its listing. The guide is inside the plugin rather than read from the package, because a plugin directory has to see what the assistant is told to do.
+
+It names one exact version of the package. The guide and the program it describes therefore always belong together, also for users who have an older plugin. That is why the built plugin is not on `main`, where the guide is often ahead of the last release: the release workflow puts it on the branch `plugin` once the package is on npm. `.claude-plugin/marketplace.json` on `main` points there. See [Releasing](../.github/RELEASING.md).
+
 ## Testing strategy
 
 `npm test` runs two kinds of test. `tests/unit` holds pure logic and the provider adapters against stubs; `tests/e2e` drives a real browser against local pages, and the real command against a local application with a scripted model, so a change is seen through the same path a user takes. Its folders say what is tested: `browser` for reading and driving a page, `walk` for the agent and the command that lead a walk, `results` for replay, reports and generated tests. CI runs each on a machine of its own, and `tests/unit/ci-tests.test.ts` checks that no test file is left out there. They are aimed at the contracts with a high regression risk:

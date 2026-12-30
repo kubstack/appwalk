@@ -1,0 +1,11 @@
+{
+  "name": "kubstack",
+  "description": "Appwalk, the plugin that walks your web app as AI personas and finds its bugs",
+  "owner": { "name": "kubstack", "url": "https://github.com/kubstack" },
+  "plugins": [
+    {
+      "name": "appwalk",
+      "source": { "source": "github", "repo": "kubstack/appwalk", "ref": "plugin" }
+    }
+  ]
+}

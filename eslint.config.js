@@ -4,7 +4,7 @@ import eslintConfigPrettier from 'eslint-config-prettier';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'appwalk-output/**', 'appwalk-live/**', 'test-results/**'],
+    ignores: ['dist/**', 'dist-plugin/**', 'appwalk-output/**', 'appwalk-live/**', 'test-results/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
