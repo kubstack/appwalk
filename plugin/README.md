@@ -1,6 +1,6 @@
 # Appwalk
 
-AI personas use your web app like real users, find its problems and report them with the steps to repeat each one.
+AI personas use your web app like real users, report the problems they find and write Playwright tests.
 
 Noah has never seen your app. Mia is on a phone. Freddie breaks forms, and Iris tries to open what belongs to somebody else. You pick who goes, and the assistant walks your app as each of them in a real browser. Appwalk then repeats what they found in a clean browser, so you know which problems are confirmed and which are only suspected.
 
@@ -24,7 +24,7 @@ Ask in your own words, with the address of your app:
 - "Test the sign-up form of https://your-app.example on a phone."
 - "Walk through the checkout of https://your-app.example. The total should include shipping."
 
-The assistant offers personas, shows you the whole setup and starts after you agree. At the end you get the problems in plain words and the report as an HTML file. If Appwalk wrote Playwright tests, you can have those too.
+The assistant offers personas, shows you the whole setup and starts after you agree. At the end you get the problems with the steps to repeat them, the report as an HTML file, and Playwright tests of what was confirmed, which run without AI.
 
 Test only apps you own or have permission to test. By default Appwalk only reads: it stops whatever would change data in your app until you allow it.
 

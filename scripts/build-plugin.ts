@@ -17,7 +17,7 @@ const MANIFEST = {
   displayName: 'Appwalk',
   version: packageJson.version,
   description:
-    'AI personas use your web app like real users, find its problems and report them with the steps to repeat each one.',
+    'AI personas use your web app like real users, report the problems they find and write Playwright tests.',
   author: { name: 'Jakub Mareš', url: 'https://github.com/kubzej' },
   homepage: 'https://appwalk.dev',
   repository: packageJson.repository.url.replace(/^git\+/, ''),
@@ -32,7 +32,7 @@ const MANIFEST = {
 const SKILL = {
   name: 'walk',
   description:
-    'Explore a web application in a real browser as one or more personas (a newcomer, somebody on a phone, somebody who breaks forms and others), find its bugs and write a report with the steps to repeat them. Use when the user wants a website or web app tested, checked, tried out or searched for bugs or usability problems, or mentions Appwalk. Not for running tests that already exist or for only reading a page.',
+    'Explore a web application in a real browser as one or more personas (a newcomer, somebody on a phone, somebody who breaks forms and others), find its bugs, and write a report with the steps to repeat them and Playwright tests. Use when the user wants a website or web app tested, checked, tried out or searched for bugs or usability problems, or mentions Appwalk. Not for running tests that already exist or for only reading a page.',
 };
 
 /** Writes the plugin into an empty `directory`. `appwalkPackage` is what npx runs. */
