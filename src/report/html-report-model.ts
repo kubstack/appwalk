@@ -69,6 +69,8 @@ export interface ProblemView {
 
 export interface ReportView {
   report: ExecutionReport;
+  /** The data of the pictures, by their path. */
+  pictures: ReadonlyMap<string, string>;
   runs: RunView[];
   flows: FlowView[];
   /** The confirmed ones first. A faulty page is one problem, on however many flows it is told. */
@@ -100,7 +102,7 @@ function problemsOf(flows: readonly FlowView[]): ProblemView[] {
 }
 
 /** Arranges the report the way its pages show it, so that every page agrees on what is a flow, a problem and a scenario. */
-export function buildReportView(report: ExecutionReport): ReportView {
+export function buildReportView(report: ExecutionReport, pictures: ReadonlyMap<string, string>): ReportView {
   const origin = URL.canParse(report.url) ? new URL(report.url).origin : undefined;
   const personaCounts = new Map<string, number>();
   for (const run of report.runs) {
@@ -142,6 +144,7 @@ export function buildReportView(report: ExecutionReport): ReportView {
   const inState = (state: FlowState): FlowView[] => flows.filter((flow) => flow.state === state);
   return {
     report,
+    pictures,
     runs,
     flows,
     problems: problemsOf(flows),

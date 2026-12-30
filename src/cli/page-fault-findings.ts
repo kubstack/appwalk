@@ -1,13 +1,19 @@
+import type { PagePicture } from '../agent/problem-pictures.js';
 import type { ReportPageFault } from '../report/contract.js';
 import { describePageFault, pageKey } from '../verify/page-fault-sightings.js';
 import type { ExplorationRun } from './orchestrate.js';
 import type { ConfirmedPageFault, FlowFinding } from './run-types.js';
 
+/** A faulty page as a flow tells it, with the picture its persona took of it. */
+export interface ToldPageFault extends Omit<ReportPageFault, 'picture'> {
+  picture?: PagePicture;
+}
+
 /** What the report says about faulty pages in one run. */
 export interface RunPageFaults {
   findings: FlowFinding[];
   /** The faults that are told on the page of a flow, by its position in the run. */
-  byFlow: Map<number, ReportPageFault[]>;
+  byFlow: Map<number, ToldPageFault[]>;
 }
 
 interface Sighted extends ConfirmedPageFault {
@@ -33,7 +39,8 @@ export function pageFaultFindings(runs: readonly ExplorationRun[]): Map<Explorat
       const { summary } = describePageFault(sighting);
       const words = reported === undefined ? summary : `${summary} The persona reported: ${reported}`;
       const { findings, byFlow } = results.get(run)!;
-      byFlow.set(flowIndex, [...(byFlow.get(flowIndex) ?? []), { title, summary: words }]);
+      const picture = run.discovery?.flows[flowIndex]?.pageFaultPictures?.get(key);
+      byFlow.set(flowIndex, [...(byFlow.get(flowIndex) ?? []), { title, summary: words, picture }]);
       if (position === 0) findings.push({ flowIndex, status: 'confirmed', title, summary: words });
     });
   }

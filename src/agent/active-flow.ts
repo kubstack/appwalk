@@ -6,6 +6,7 @@ import { CreatedNumbers } from './created-numbers.js';
 import { lastStepResult } from './loop-helpers.js';
 import type { FlowOutcome, LoopStep } from './loop-types.js';
 import type { Persona } from './personas.js';
+import type { ProblemPictures } from './problem-pictures.js';
 import { flowOrigins, isSuccessfulStateChange } from './state-change.js';
 import {
   FinalPageMarks,
@@ -69,6 +70,7 @@ export class ActiveFlow {
     /** How much of the action budget was spent before this flow. */
     readonly actionsBefore: number,
     private readonly recorder: EvidenceRecorder | undefined,
+    readonly pictures: ProblemPictures,
   ) {
     this.startUrl = start.url;
     this.startSnapshot = start.snapshot;

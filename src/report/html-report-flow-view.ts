@@ -1,5 +1,6 @@
 import type {
   ReportFlow,
+  ReportPicture,
   ReportResponseVariantAudit,
   ReportRuntimeError,
   ReportStep,
@@ -237,21 +238,43 @@ function renderUnverified(steps: ReportStep[]): string {
 }
 
 /** What is wrong, first on the page. The badge above says how sure it is, unless the flow tells of more than one thing. */
-function renderProblems({ flow }: FlowView): string {
+function renderProblems({ flow }: FlowView, { pictures }: ReportView): string {
   const { finding, pageFaults = [] } = flow;
+  const shown = new Set<string>();
+  const figure = (picture: ReportPicture | undefined, title: string): string => {
+    const jpeg = picture && !shown.has(picture.path) ? pictures.get(picture.path) : undefined;
+    if (!picture || jpeg === undefined) return '';
+    shown.add(picture.path);
+    return renderPicture(picture, jpeg, title);
+  };
   const suspected = finding?.status === 'suspected';
-  const said = finding ? [summarizeReason(finding.summary)] : [];
+  const said = finding
+    ? [`<p>${escapeHtml(summarizeReason(finding.summary))}</p>${figure(finding.picture, flow.title)}`]
+    : [];
   const wrong = [
-    ...pageFaults.map(({ title, summary }) => `${title}. ${summarizeReason(summary)}`),
+    ...pageFaults.map(
+      ({ title, summary, picture }) =>
+        `<p>${escapeHtml(`${title}. ${summarizeReason(summary)}`)}</p>${figure(picture, title)}`,
+    ),
     ...(suspected ? [] : said),
   ];
   const odd = suspected ? said : [];
   if (wrong.length + odd.length === 0) return '';
-  const group = (heading: string, texts: string[]): string =>
-    texts.length === 0
+  const group = (heading: string, problems: string[]): string =>
+    problems.length === 0
       ? ''
-      : `${wrong.length > 0 && odd.length > 0 ? `<h4>${heading}</h4>` : ''}${texts.map((text) => `<p>${escapeHtml(text)}</p>`).join('')}`;
+      : `${wrong.length > 0 && odd.length > 0 ? `<h4>${heading}</h4>` : ''}${problems.join('')}`;
   return `<div class="wrong">${group('Confirmed problem', wrong)}${group('To check', odd)}</div>`;
+}
+
+function renderPicture({ step, failedCheck }: ReportPicture, jpeg: string, title: string): string {
+  const when =
+    step === 0
+      ? 'The page the flow started on.'
+      : failedCheck
+        ? `The page at step ${step}, where the check failed.`
+        : `The page after step ${step}.`;
+  return `<figure class="picture"><div><button type="button" aria-expanded="false" aria-label="Show the picture in full size"><img alt="${escapeHtml(`Screenshot: ${title}`)}" src="data:image/jpeg;base64,${jpeg}"></button></div><figcaption>${when} Typed text is covered.</figcaption></figure>`;
 }
 
 /** What the reader has to know about a flow before its steps: what was done, and why it is not settled. */
@@ -307,7 +330,7 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
     <a class="back" href="#${escapeHtml(back)}">‹ ${escapeHtml(backLabel)}</a>
     <header class="title"><span class="badge ${state}">${flowLabel(view)}</span><h2>${escapeHtml(flow.title)}</h2>
       <p class="muted">${isProblem ? 'Found by' : 'Tried by'} <a href="#${escapeHtml(run.anchor)}">${escapeHtml(run.name)}</a>${run.role ? `, ${escapeHtml(run.role)}` : ''}${facts.map((fact) => ` · ${fact}`).join('')}${similar ? ` · similar to <a href="#${escapeHtml(similar.flow.id)}">${escapeHtml(similar.flow.title)}</a>` : ''}</p></header>
-    ${renderProblems(view)}
+    ${renderProblems(view, report)}
     ${renderProof(view, report)}
     <div class="columns">${story ? `<div class="story">${story}</div>` : ''}<div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? renderSteps(flow.steps) : '<p class="muted">No recorded steps.</p>'}</div></div>
     ${renderVariants(view)}

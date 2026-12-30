@@ -134,8 +134,17 @@ export const REPORT_CSS = `
   .title p{ max-width:70ch; }
   .title .small{ margin-top:8px; }
   .title:has(+ .wrong){ padding-bottom:14px; }
-  .wrong{ max-width:62ch; margin-bottom:26px; font-size:20px; line-height:1.45; }
+  .wrong{ margin-bottom:26px; font-size:20px; line-height:1.45; }
+  .wrong p{ max-width:62ch; }
   .wrong p + p{ margin-top:12px; }
+  .picture{ margin:16px 0 30px; }
+  .picture > div{ overflow:auto; }
+  .picture button{ display:block; cursor:zoom-in; }
+  .picture button:focus-visible{ outline-offset:-2px; }
+  .picture img{ display:block; max-width:100%; max-height:560px; border:1px solid var(--line); border-radius:8px; }
+  .picture figcaption{ margin-top:8px; color:var(--muted); font-size:14.5px; }
+  .picture [aria-expanded="true"]{ cursor:zoom-out; }
+  .picture [aria-expanded="true"] img{ max-width:none; max-height:none; }
   .badge{ display:inline-block; padding:3px 11px; border-radius:6px; background:var(--soft); font-size:14.5px; font-weight:600; }
   .badge.bad{ color:var(--bad); background:color-mix(in srgb,var(--bad) 11%,var(--bg)); }
   .badge.check{ color:var(--check-text); background:color-mix(in srgb,var(--check) 16%,var(--bg)); }

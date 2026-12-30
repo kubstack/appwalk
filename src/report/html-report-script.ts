@@ -34,6 +34,8 @@ export const REPORT_SCRIPT = `
       if (link) restore = link.classList.contains('back');
       var filter = event.target.closest('[data-filter]');
       if (filter) applyFilter(filter.dataset.filter);
+      var picture = event.target.closest('.picture button');
+      if (picture) picture.setAttribute('aria-expanded', String(picture.getAttribute('aria-expanded') !== 'true'));
     });
     function applyFilter(state){
       all('.filters button').forEach(function(button){ button.setAttribute('aria-pressed', String(button.dataset.filter === state)); });

@@ -242,3 +242,41 @@ test('a flow in which the persona tested nothing is not confirmed to work, and a
     crashed.log,
   );
 });
+
+/** A failed check that shows the problem, on a page the flow then leaves, and a page wider than the screen. */
+const fareThenPlans = (base: string) => [
+  call('navigate', { url: `${base}/fare` }),
+  call('verifyExpectation', { expectationIndex: 1, assertion: 'containsText', locator: 'main', value: 'Held fare' }),
+  call('navigate', { url: `${base}/plans` }),
+  call('flowComplete', {
+    title: 'Hold a fare',
+    summary: 'Looked for a held fare, then at the plans.',
+    outcome: 'problem',
+    problem: 'No fare is held.',
+    failedChecks: [1],
+    pageFault: 'none',
+  }),
+];
+
+test('with screenshots on, the report shows each problem where it was seen', async () => {
+  // Sam is never shown a picture, but whoever reads the report is.
+  const { json, html, screenshots, log } = await report('sam', fareThenPlans, 3, ['--screenshots']);
+  const [flow] = json.runs[0].flows;
+  assert.deepEqual(
+    flow.finding.picture,
+    { path: 'screenshots/run-1-flow-1-step-2.jpg', step: 2, failedCheck: true },
+    log,
+  );
+  assert.deepEqual(flow.pageFaults[0].picture, { path: 'screenshots/run-1-flow-1-step-3.jpg', step: 3 }, log);
+  assert.deepEqual(screenshots, ['run-1-flow-1-step-2.jpg', 'run-1-flow-1-step-3.jpg']);
+  assert.equal(html.match(/<img [^>]*src="data:image\/jpeg;base64,/g)?.length, 2, 'the report needs no other file');
+  assert.match(html, /The page at step 2, where the check failed\./);
+  assert.match(html, /The page after step 3\./);
+});
+
+test('without screenshots the report has no pictures', async () => {
+  const { json, html, screenshots, log } = await report('sam', fareThenPlans, 3);
+  assert.equal(json.runs[0].flows[0].finding.summary, 'No fare is held.', log);
+  assert.doesNotMatch(html, /<figure/);
+  assert.deepEqual(screenshots, []);
+});

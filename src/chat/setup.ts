@@ -26,7 +26,8 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
   expect:
     'A list of statements to verify, such as "The cart shows the selected item". They need a scope. Default: none.',
   maxSteps: `How many actions each persona has, with no upper limit. More finds more, takes longer and uses more of what the user may use of you. Default: ${maxSteps}.`,
-  screenshots: 'true: also save a picture of the page after each action, for layout and graphics. Default: false.',
+  screenshots:
+    'true: also give you a picture of the page after each action, for layout and graphics, and show each problem as a picture in the report. Default: false.',
   safety:
     'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "ignoreBlocked": [addresses that may stay stopped without a result being left open], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API], "loadOnlyFrom": [other origins its pages may load from]}. Default: change nothing, and let the pages load what they ask for.',
   auth: 'The login for the tested site, see below: {"email": user name or e-mail, "password": password, "loginUrl": address of the page with the login form, when it is not the start page}, {"signIn": true} to sign in step by step together with the user, or {"storageState": file with a stored Playwright session}. Default: visit without signing in.',
@@ -122,7 +123,7 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
     line('To verify', args.expectations.join('; ') || 'nothing in particular', 'expect'),
     line('Actions for each persona', String(args.maxSteps), 'maxSteps'),
     `Actions together: up to ${actions}, each of them a step of this conversation`,
-    line('Screenshots', args.screenshots ? 'on' : 'off', 'screenshots'),
+    line('Screenshots', args.screenshots ? 'on, the report shows the problems as pictures too' : 'off', 'screenshots'),
     line('Changed server responses for each thing that worked', String(args.responseVariantMax ?? 0), 'responses'),
     ...(args.trace ? ['Playwright traces: on'] : []),
     ...(args.uploadsDir ? [`Files to upload: ${args.uploadsDir}`] : []),

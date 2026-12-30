@@ -1330,3 +1330,27 @@ test('report.html lists the problems of all runs first, and tells runs of one pe
   assert.match(problems, /WIDEPAGE[^]*?· reproduced ·[^]*ODDTOTAL[^]*?· not reproduced ·/);
   assert.doesNotMatch(html, /<b>0<\/b>/, 'a result that no flow came to is not counted');
 });
+
+test('a page that shows two problems is pictured once, and a picture that is missing leaves no gap', () => {
+  const picture = { path: 'screenshots/run-1-flow-1-step-1.jpg', step: 1 };
+  const flow: ReportFlow = {
+    id: 'run-1-flow-1',
+    title: 'See the "plans"',
+    summary: 'Opened the plans.',
+    origin: 'discovered',
+    discoveryVerified: true,
+    replayConfirmed: true,
+    runtimeIssues: [],
+    steps: [],
+    finding: { status: 'suspected', summary: 'Odd.', picture: { path: 'screenshots/gone.jpg', step: 1 } },
+    pageFaults: [
+      { title: 'Too wide', summary: 'It scrolls.', picture },
+      { title: 'Broken word', summary: 'It breaks.', picture },
+    ],
+  };
+  const input = reportInput();
+  const report = buildExecutionReport({ ...input, runs: [{ ...input.runs[0]!, flows: [flow] }] });
+  const html = renderHtmlReport(report, new Map([[picture.path, 'AAAA']]));
+  assert.equal(html.match(/<figure/g)?.length, 1);
+  assert.match(html, /Too wide\. It scrolls\.<\/p><figure[\s\S]*alt="Screenshot: Too wide"/);
+});
