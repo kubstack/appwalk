@@ -1,6 +1,8 @@
 import type { Page } from 'playwright';
 import { shownDisplayFaults } from '../browser/display-faults.js';
+import { isPageGone } from '../browser/page-gone.js';
 import { readPageLook, type PageLook } from '../browser/page-look.js';
+import type { Logger } from '../logging/logger.js';
 import type { Redactor } from '../security/redaction.js';
 import { pageContent } from './page-content.js';
 
@@ -14,6 +16,8 @@ const STYLE_TITLES: Record<StyleKind, string> = {
 const MAX_LOOKS = 15;
 const MAX_EXAMPLES = 3;
 const MAX_LINES = 8;
+const NOT_MEASURED =
+  'Appwalk could not measure the look of this page. That says nothing about the page: judge it only by what you see, and give no numbers for it.';
 
 /**
  * What Appwalk measured about the look of the application, for a persona that judges it (`Persona.judgesLook`). The
@@ -30,14 +34,21 @@ export class LookSurvey {
   private screenWidth: number | undefined;
   private told = new Set<string>();
 
-  constructor(private readonly redactor: Redactor) {}
+  constructor(
+    private readonly redactor: Redactor,
+    private readonly logger?: Logger,
+  ) {}
 
   /** Measures the page as it is and returns what the model has not been told yet in its current conversation. */
   async notesOn(page: Page): Promise<string[]> {
-    // A page that is navigating away cannot be measured. The next action finds the one that follows.
-    const measured = await Promise.all([shownDisplayFaults(page), readPageLook(page)]).catch(() => undefined);
-    if (!measured) return [];
-    const [faults, look] = measured;
+    let faults: string[];
+    let look: PageLook;
+    try {
+      [faults, look] = await Promise.all([shownDisplayFaults(page), readPageLook(page)]);
+    } catch (error) {
+      // A page that is navigating away cannot be measured. The next action finds the one that follows.
+      return isPageGone(error) ? [] : this.notMeasured(page, error);
+    }
     this.add(page, look);
     const sections = [
       section('Measured on this screen', faults),
@@ -53,6 +64,17 @@ export class LookSurvey {
   /** The model starts a new conversation, in which it knows nothing of what it was told before. */
   forgetTold(): void {
     this.told = new Set();
+  }
+
+  /** Without this, a page that could not be measured would pass for one on which nothing is wrong. */
+  private notMeasured(page: Page, error: unknown): string[] {
+    const { pathname } = new URL(page.url());
+    const told = `${NOT_MEASURED} ${pathname}`;
+    if (this.told.has(told)) return [];
+    this.told.add(told);
+    const [reason] = (error instanceof Error ? error.message : String(error)).split('\n');
+    this.logger?.warn(`The look of ${pathname} could not be measured: ${reason}`);
+    return [NOT_MEASURED];
   }
 
   private add(page: Page, look: PageLook): void {

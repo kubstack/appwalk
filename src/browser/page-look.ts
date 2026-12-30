@@ -36,7 +36,8 @@ function readStyles(page: Page): Promise<Pick<PageLook, 'fonts' | 'textSizes' | 
         add(fonts, style.fontFamily.split(',')[0]!.replace(/["']/g, ''), ownText(element));
         add(textSizes, style.fontSize, ownText(element));
       }
-      const name = element.innerText?.trim() || (element as HTMLInputElement).value?.trim();
+      // Only an input shows its value as its text. Elsewhere `value` can be anything, such as the number of an <li>.
+      const name = element.innerText?.trim() || (element instanceof HTMLInputElement && element.value.trim());
       if (!name || !isButton(element, style)) continue;
       const height = Math.round(element.getBoundingClientRect().height);
       const border = parseFloat(style.borderTopWidth) > 0 ? `, border ${style.borderTopColor}` : '';

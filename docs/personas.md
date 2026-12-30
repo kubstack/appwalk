@@ -116,6 +116,8 @@ The persona list is intentionally finite and explicit. A target application does
 - **On the page**: rows and columns of like elements that are not evenly spaced or not aligned, and, in Chromium, what moved by itself while the page was loading.
 - **Over all pages of the run**: the fonts, the text sizes and the looks of buttons (height, corners, colors), each with examples. Sizes are compared only between pages seen at the same screen width.
 
+When a page cannot be measured, Appwalk writes a warning with the reason to the log and tells `clara`, so that no measurements are not taken for no faults.
+
 These numbers are not findings yet. `clara` reports what stops, slows down or misleads a person, and puts everything that lacks one look into a single problem. A fault of one element can be checked again: `clara` records it with the [`lacksFault`](commands.md#browser-actions) check, and when the replay measures the same fault, the problem is confirmed. What it can only judge, such as an unclear icon or buttons in several looks, stays a suspected problem for you to look at. It sees more with screenshots on.
 
 ## Scope
