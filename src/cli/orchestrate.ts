@@ -80,20 +80,32 @@ export interface ExplorationBatch {
   redactor: Redactor;
 }
 
+/**
+ * The login name, unless the address of the application shows it. The user gave that address and it is written out
+ * everywhere, while an address with its name blanked opens another page.
+ */
+function hiddenLoginName(email: string | undefined, url: string): string | undefined {
+  return email && (url.includes(email) || url.includes(encodeURIComponent(email))) ? undefined : email;
+}
+
 export function redactorForArgs(args: CliArgs): Redactor {
   // Before the provider is resolved (arguments only) any provider's key may be the one in use.
   const providerKeys = args.provider
     ? [providerApiKey(args.provider)]
     : (Object.keys(PROVIDER_API_KEY_ENV) as ProviderName[]).map((provider) => providerApiKey(provider));
   return new Redactor([
-    args.email,
+    hiddenLoginName(args.email, args.url),
     args.password,
     args.storageStatePath,
     args.safetyConfigPath,
     ...providerKeys,
     // The named accounts too: this redactor is shared (the execution's evidence log, the app logger) by runs
     // that sign in as different accounts, so it must know every one of their secrets.
-    ...Object.values(args.accounts).flatMap((account) => [account.email, account.password, account.storageState]),
+    ...Object.values(args.accounts).flatMap((account) => [
+      hiddenLoginName(account.email, args.url),
+      account.password,
+      account.storageState,
+    ]),
   ]);
 }
 

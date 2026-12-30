@@ -13,6 +13,7 @@ import type { Logger } from '../logging/logger.js';
 import { installDestructiveActionGuard, type BlockedRequest, type SafetyConfig } from '../safety/guard.js';
 import { createOriginPolicy } from '../safety/origin-policy.js';
 import type { Redactor } from '../security/redaction.js';
+import type { Credentials } from '../security/credential-references.js';
 import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import { createUploadInputPolicy, type UploadInputPolicy } from '../security/upload-inputs.js';
 import type { CliArgs } from './args.js';
@@ -174,6 +175,11 @@ export class RunSession {
     } finally {
       await context.close();
     }
+  }
+
+  /** What the account of this run signs in with, for what is written down (`toPersistedEntry`). */
+  get credentials(): Credentials {
+    return { username: this.args.email, password: this.args.password };
   }
 
   blockedRequests(phase: SafetyEvent['phase']): SafetyEvent[] {

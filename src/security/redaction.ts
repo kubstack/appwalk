@@ -1,3 +1,5 @@
+import { escapeRegExp } from '../regexp.js';
+import { REFERENCE_SOURCE } from './credential-references.js';
 import { containsJsonWebToken, replaceJsonWebTokens } from './json-web-token.js';
 import { stripTerminalControls } from './terminal-controls.js';
 
@@ -80,8 +82,11 @@ function secretForms(secret: string): string[] {
   ];
 }
 
-function replaceLiteral(value: string, secret: string): string {
-  return value.split(secret).join(REDACTED_VALUE);
+/** Matches every secret, the longest first, and before them a reference to a credential: a login called `user` must not
+ * be blanked inside `{{credential:username}}`, which no longer holds it. */
+function secretPattern(secrets: readonly string[]): RegExp | undefined {
+  if (secrets.length === 0) return undefined;
+  return new RegExp(`${REFERENCE_SOURCE}|${secrets.map(escapeRegExp).join('|')}`, 'g');
 }
 
 function redactUrlValue(value: string, options: RedactOptions): string {
@@ -121,9 +126,10 @@ function redactUrlValue(value: string, options: RedactOptions): string {
 
 /** `keyValueText` is off for a URL: its query is redacted by name in `redactUrlValue`, and the free-text
  * `key=value` pattern would also swallow every parameter that follows a sensitive one (`token=x&page=2`). */
-function redactString(value: string, secrets: readonly string[], options: RedactOptions, keyValueText = true): string {
-  let result = value;
-  for (const secret of secrets) result = replaceLiteral(result, secret);
+function redactString(value: string, secrets: RegExp | undefined, options: RedactOptions, keyValueText = true): string {
+  let result = secrets
+    ? value.replace(secrets, (match, referenced: string | undefined) => (referenced ? match : REDACTED_VALUE))
+    : value;
 
   result = replaceJsonWebTokens(
     result.replace(BEARER_TOKEN_REPLACE, (_match, prefix: string) => `${prefix}${REDACTED_VALUE}`),
@@ -149,6 +155,7 @@ function isToolInputSensitive(input: Record<string, unknown>): boolean {
 
 export class Redactor {
   private secrets: string[] = [];
+  private pattern: RegExp | undefined;
 
   constructor(secrets: readonly (string | undefined)[] = []) {
     this.learn(secrets);
@@ -163,6 +170,7 @@ export class Redactor {
     this.secrets = [...new Set([...this.secrets, ...forms])]
       .filter((form) => form.length >= MIN_SECRET_LENGTH)
       .sort((left, right) => right.length - left.length);
+    this.pattern = secretPattern(this.secrets);
   }
 
   text(value: string, options: RedactOptions = {}): string {
@@ -170,7 +178,7 @@ export class Redactor {
   }
 
   url(value: string, options: RedactOptions = {}): string {
-    return redactUrlValue(redactString(value, this.secrets, options, false), options);
+    return redactUrlValue(redactString(value, this.pattern, options, false), options);
   }
 
   diagnosticUrl(value: string): string {
@@ -210,7 +218,7 @@ export class Redactor {
     ancestors: Set<unknown> = new Set(),
   ): unknown {
     const resolved = { ...DEFAULT_OPTIONS, ...options };
-    if (typeof value === 'string') return redactString(value, this.secrets, resolved);
+    if (typeof value === 'string') return redactString(value, this.pattern, resolved);
     if (!value || typeof value !== 'object') return value;
     if (ancestors.has(value)) return CIRCULAR_REFERENCE_VALUE;
     const nextAncestors = new Set(ancestors).add(value);

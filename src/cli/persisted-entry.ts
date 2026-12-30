@@ -1,6 +1,19 @@
 import type { EvidenceEntry } from '../evidence/log.js';
-import { referenceCredentials, type Credentials } from '../security/credential-references.js';
+import {
+  referenceCredentials,
+  referenceCredentialsInAddress,
+  type Credentials,
+} from '../security/credential-references.js';
 import type { Redactor } from '../security/redaction.js';
+
+/**
+ * The form in which an address a flow starts on is written down: as it is, or with the login in it as a reference, which
+ * the generated test turns back into the address.
+ */
+export function toPersistedAddress(address: string, redactor: Redactor, credentials: Credentials): string {
+  const redacted = redactor.url(address);
+  return redacted === address ? address : redactor.url(referenceCredentialsInAddress(address, credentials));
+}
 
 /**
  * The form in which a step is written to evidence, the discovery manifest, and the generated suite's input.

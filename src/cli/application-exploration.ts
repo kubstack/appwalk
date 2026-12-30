@@ -26,8 +26,8 @@ export class RunRecord {
 
   /** The form in which a step is written down. */
   readonly persist = (entry: EvidenceEntry): EvidenceEntry => {
-    const { args, redactor } = this.session;
-    return toPersistedEntry(entry, redactor, { username: args.email, password: args.password });
+    const { credentials, redactor } = this.session;
+    return toPersistedEntry(entry, redactor, credentials);
   };
 
   add(step: LoopStep, index: number, flowIndex: number, recorder: EvidenceRecorder): void {

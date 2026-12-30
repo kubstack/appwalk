@@ -12,6 +12,7 @@ const flow = (overrides: Partial<FlowResult> = {}): FlowResult => ({
   outcome: 'as_expected',
   startSnapshot: '',
   startUrl: 'https://example.test/',
+  startAddress: 'https://example.test/',
   ...overrides,
 });
 const problem = (text: string, overrides: Partial<FlowResult> = {}) =>

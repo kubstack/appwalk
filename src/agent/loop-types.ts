@@ -32,8 +32,12 @@ export interface FlowResult {
   problemChecks?: number[];
   /** The fault of the page announced by Appwalk that the problem is, if it is one. Undefined when the agent did not say. */
   problemPageFault?: FaultLabel | 'none';
-  /** URL captured at the flow's starting point, which may differ from the CLI's root URL. */
+  /** URL captured at the flow's starting point, which may differ from the CLI's root URL. Without secrets, as all that is
+   * compared with it. */
   startUrl: string;
+  /** The same address as it is, for opening it again. Held in memory only: written down it goes through
+   * `toPersistedAddress`. */
+  startAddress: string;
   /** The page the flow started on. */
   startSnapshot: string;
 }

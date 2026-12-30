@@ -1,12 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { login } from '../../../src/browser/login.js';
 import { writeGeneratedSuite } from '../../../src/cli/generated-suite.js';
+import { listen } from '../scripted-model.js';
 
 async function loginFixturePage(browser: import('playwright').Browser) {
   const page = await browser.newPage();
@@ -270,3 +272,80 @@ for (const [name, { pages, error }] of Object.entries(NOT_COMPLETED_SITES)) {
     await signInBothWays(pages, (signIn) => assert.rejects(signIn(), error));
   });
 }
+
+/** An application that answers the form itself, with `answer`, and says `no` to the first `refusals` logins. */
+async function withFormAnsweringApplication(
+  refusals: number,
+  status: number,
+  judge: (signIn: (way: 'runtime' | 'generated') => Promise<string>) => Promise<void>,
+  no = '<p>Too many failed login attempts.</p>',
+): Promise<void> {
+  const form =
+    '<form method="post"><input aria-label="Username" name="u"><input type="password" name="p"><button>Log in</button></form>';
+  let logins = 0;
+  const app = createServer((req, res) => {
+    req.resume();
+    res.setHeader('content-type', 'text/html');
+    if (req.method === 'POST') {
+      if (++logins <= refusals) return void res.writeHead(status).end(no);
+      return void res.writeHead(200, { 'set-cookie': 'member=yes' }).end('<h1>Account</h1>');
+    }
+    res.end(req.headers.cookie?.includes('member=yes') ? '<h1>Account</h1>' : form);
+  });
+  const url = `http://127.0.0.1:${await listen(app)}/`;
+  const directory = mkdtempSync(join(tmpdir(), 'appwalk-login-refused-'));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    writeGeneratedSuite(directory, [{ name: 'Login', entries: [] }], {
+      url,
+      accounts: { default: { username: 'standard_user', password: 'secret' } },
+    });
+    const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?refused=${Date.now()}`)) as {
+      loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
+    };
+    await judge(async (way) => {
+      const page = await browser.newPage();
+      if (way === 'runtime') await login(page, url, 'standard_user', 'secret', undefined, 50);
+      else {
+        await page.goto(url);
+        await generatedAuth.loginWithConfiguredCredentials(page, 'default');
+      }
+      return page.locator('h1').innerText();
+    });
+  } finally {
+    await browser.close();
+    app.closeAllConnections();
+    app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test('a login the application answers with a page of its own is a completed one', async () => {
+  await withFormAnsweringApplication(0, 200, async (signIn) => {
+    assert.equal(await signIn('runtime'), 'Account');
+    assert.equal(await signIn('generated'), 'Account');
+  });
+});
+
+for (const status of [200, 429]) {
+  test(`a refusal without a password field (HTTP ${status}) is not taken for a completed login`, async () => {
+    await withFormAnsweringApplication(Infinity, status, async (signIn) => {
+      await assert.rejects(signIn('runtime'), /answered the login with a refusal/);
+      await assert.rejects(signIn('generated'), /answered the login with a refusal/);
+    });
+  });
+}
+
+test('a run whose login was refused tries once more', async () => {
+  await withFormAnsweringApplication(1, 200, async (signIn) => {
+    assert.equal(await signIn('runtime'), 'Account');
+  });
+});
+
+test('a code the application asks for with the same answer is a code, not a refusal', async () => {
+  const judge = async (signIn: (way: 'runtime' | 'generated') => Promise<string>) => {
+    await assert.rejects(signIn('runtime'), /asks for a code after the password/);
+    await assert.rejects(signIn('generated'), /asks for a code after the password/);
+  };
+  await withFormAnsweringApplication(Infinity, 200, judge, '<input autocomplete="one-time-code">');
+});

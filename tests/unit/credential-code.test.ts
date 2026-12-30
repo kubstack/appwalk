@@ -42,7 +42,7 @@ test('an escaped quote inside the string does not end it early', () => {
 test('the percent-encoded form a URL redactor leaves is recognised too', () => {
   assert.equal(
     resolve("goto('/users/%7B%7Bcredential:username%7D%7D/home')"),
-    "goto('/users/' + credentials('default').username + '/home')",
+    "goto('/users/' + encodeURIComponent(credentials('default').username) + '/home')",
   );
 });
 

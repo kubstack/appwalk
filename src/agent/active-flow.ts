@@ -62,6 +62,8 @@ export class ActiveFlow {
   constructor(
     readonly index: number,
     start: StepResult,
+    /** The address of that page as it is, secrets included. */
+    readonly startAddress: string,
     /** Where this flow's steps begin in the history. */
     readonly startIndex: number,
     /** How much of the action budget was spent before this flow. */

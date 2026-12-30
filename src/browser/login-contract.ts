@@ -31,6 +31,7 @@ export const LOGIN_CONTRACT = {
     noSubmit: `Login submit control not found. ${STORED_SESSION} if the site uses a custom login flow.`,
     codeNeeded: `The site asks for a code after the password. ${STORED_SESSION} for 2FA.`,
     notCompleted: `Login did not complete. Check credentials, or ${STORED_SESSION_REST} for 2FA, SSO, or CAPTCHA.`,
+    refused: `The site did not sign in: it answered the login with a refusal, for example after too many logins in a short time. Wait before the next run, or ${STORED_SESSION_REST}, which needs no login.`,
     notVerified: `Login outcome could not be verified. ${STORED_SESSION} if the app keeps the login route after authentication.`,
   },
 } as const;
