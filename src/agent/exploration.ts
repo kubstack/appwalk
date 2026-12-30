@@ -114,7 +114,7 @@ export class Exploration {
 
     while (true) {
       let ending: FlowEnding | undefined;
-      let droppedAction: ToolCall | undefined;
+      let firstOfNext: ToolCall | undefined;
       if (turn.type === 'tool_call' && turn.toolCall.name === FLOW_COMPLETE.name) {
         const { toolCall } = turn;
         const input = this.completionInput(flow, toolCall);
@@ -133,17 +133,18 @@ export class Exploration {
         flow.ending &&
         (!belongsToCheck(turn) || flow.checkStepsBeyondBudget >= MAX_CHECK_STEPS_BEYOND_BUDGET)
       ) {
-        // Moving on instead of adding the missing check completes the flow the way the agent already said, so nothing
-        // done from here on ends up among its steps.
+        // Moving on instead of adding the missing check completes the flow the way the agent already said. What it
+        // does from here on belongs to the next flow, this action included: an agent that sends several actions at
+        // once has planned the others after it.
         ending = flow.ending;
-        if (turn.type === 'tool_call') droppedAction = turn.toolCall;
+        if (turn.type === 'tool_call') firstOfNext = turn.toolCall;
       }
       if (ending) {
         await this.completeFlow(flow, ending);
         if (this.stepsRemaining <= 0) return this.result('completed');
         if (this.ending) return this.result('agent_stopped');
         // Leftover budget after a flow ending must not just go unused.
-        ({ turn, flow } = await this.startNextFlow(systemPrompt, initialUrl, flow, droppedAction));
+        ({ turn, flow } = await this.startNextFlow(systemPrompt, initialUrl, flow, firstOfNext));
         continue;
       }
       // A final provider turn may still classify the last observed browser state as a
@@ -282,24 +283,27 @@ export class Exploration {
   /**
    * A new provider context and a new browser context keep the next flow independent from the completed one: every flow
    * starts from the same baseline, not from what the previous one left behind. Without a starter (a caller that does
-   * not own the browser lifecycle) the same page is reused as before.
+   * not own the browser lifecycle) the same page is reused as before. An
+   * action the agent has already sent is carried out before it is asked for the next one.
    */
   private async startNextFlow(
     systemPrompt: string,
     initialUrl: string,
     previous: ActiveFlow,
-    droppedAction: ToolCall | undefined,
+    firstAction: ToolCall | undefined,
   ): Promise<{ turn: ProviderTurn; flow: ActiveFlow }> {
     const { logger, startFlowPage } = this.options;
     if (startFlowPage) this.page = await startFlowPage(this.page, initialUrl);
     else await openStartPage(this.page, initialUrl);
     const start = await toStepResult(this.page, this.redactor);
-    const screenshot = await this.screenshot();
     const flow = await this.beginFlow(previous.index + 1, start);
-    this.lastContextResetAt = this.actionCount;
-    const input = nextFlowInput(this.flows, start, this.stepsRemaining, droppedAction);
-    const turn = await this.startContext(systemPrompt, input, screenshot);
     logger?.phase(`Exploring flow ${flow.index + 1}`);
+    const first = firstAction && (await this.act(flow, firstAction));
+    const current = first ? (first.step.result ?? (await toStepResult(this.page, this.redactor))) : start;
+    const screenshot = await this.screenshot();
+    this.lastContextResetAt = this.actionCount;
+    const input = nextFlowInput(this.flows, current, this.stepsRemaining, first);
+    const turn = await this.startContext(systemPrompt, input, screenshot);
     logger?.debug('agent.turn_started', 'New agent context started for the next flow', {
       flowIndex: flow.index,
       remainingSteps: this.stepsRemaining,

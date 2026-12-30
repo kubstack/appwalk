@@ -1,6 +1,6 @@
 import { isValidBurstCount, MODEL_SNAPSHOT_MAX_CHARS } from '../limits.js';
 import { isPointerInterceptionError } from '../browser/actions.js';
-import type { ProviderTurn, ToolCall } from '../providers/provider.js';
+import type { ProviderTurn } from '../providers/provider.js';
 import type { ExpectationObservation } from '../types.js';
 import type { FlowOutcome, FlowResult, LoopStep } from './loop-types.js';
 import type { Redactor } from '../security/redaction.js';
@@ -27,9 +27,14 @@ export const MAX_INVALID_FLOW_COMPLETES = 3;
 export const NOTHING_DONE =
   'Not recorded: nothing was done in this flow yet. A flow you completed before is recorded already and is not to be sent again. To report something about the page as it is now, check it with verifyExpectation first; otherwise go on with a different flow.';
 
+/** What an agent that was sent back is told about going on without answering. */
+const MOVING_ON =
+  'Any other action completes this flow the way you described it and is the first action of a new flow, on the starting page.';
+
 /** The answer to a `flowComplete` that no check of the flow supports. */
 export const MISSING_CHECK =
-  'Not completed yet, and the next action decides: anything but a check is not carried out, completes this flow the way you described it, and starts a new one. This flow has no check that shows its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone; for a problem, a check that fails shows it too), then call flowComplete again. If there is nothing to check, call flowComplete again as it was.';
+  'Not completed yet. This flow has no check that shows its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone; for a problem, a check that fails shows it too), then call flowComplete again. If there is nothing to check, call flowComplete again as it was. ' +
+  MOVING_ON;
 
 /** Steps a flow may still take for the check it was sent back for when the action budget is spent: without a check the
  * whole flow could not be confirmed. */
@@ -164,7 +169,7 @@ export function openQuestionsAbout(
       : []),
   ];
   if (questions.length === 0) return undefined;
-  return `Not completed yet: call flowComplete again as it was, with the answer added. Any other action completes this flow the way you described it.\n\n${questions.join('\n\n')}`;
+  return `Not completed yet: call flowComplete again as it was, with the answer added. ${MOVING_ON}\n\n${questions.join('\n\n')}`;
 }
 
 /** Asks about a flow that is said to be fine although the last thing checked in it was not. An earlier check that failed
@@ -173,7 +178,7 @@ export function contradictionIn(outcome: FlowOutcome, steps: readonly LoopStep[]
   const checks = checksOf(steps);
   const last = checks.at(-1);
   if (outcome !== 'as_expected' || last?.result?.expectation?.status !== 'violated') return undefined;
-  return `Not completed yet: you say that the application behaved as expected, but the last check of this flow failed:\n${checks.length}. ${describeCheck(last)}\n\nCompare what the page showed with what should be there. If the application got it wrong, call flowComplete again with outcome \`problem\`, say what is wrong, and name the check in \`failedChecks\`. If you looked in the wrong place or expected a wrong value, check what the page does show and call flowComplete again. Any other action completes this flow the way you described it.`;
+  return `Not completed yet: you say that the application behaved as expected, but the last check of this flow failed:\n${checks.length}. ${describeCheck(last)}\n\nCompare what the page showed with what should be there. If the application got it wrong, call flowComplete again with outcome \`problem\`, say what is wrong, and name the check in \`failedChecks\`. If you looked in the wrong place or expected a wrong value, check what the page does show and call flowComplete again. ${MOVING_ON}`;
 }
 
 function describeCheck({ result }: LoopStep): string {
@@ -286,12 +291,9 @@ export function nextFlowInput(
   flows: FlowResult[],
   currentSnapshot: StepResult,
   remainingSteps: number,
-  /** An action that ended the previous flow instead of being carried out. */
-  droppedAction?: ToolCall,
+  /** The action that already began the new flow, with what is to be said about it. */
+  firstAction?: { step: LoopStep; notes: readonly string[] },
 ): string {
-  const dropped = droppedAction
-    ? `Your last action (${droppedAction.name}) was not carried out, as it did not belong to the flow you had already completed. `
-    : '';
   const completedFlows = flows
     .slice(-5)
     .map(
@@ -299,7 +301,10 @@ export function nextFlowInput(
         `${index + 1}. ${clipForCheckpoint(flow.title ?? flow.finalText, CHECKPOINT_FLOW_SUMMARY_MAX_CHARS)}`,
     )
     .join('\n');
-  return `${dropped}A previous flow is complete. Start a genuinely different flow from the current starting page. Do not repeat a completed flow or its exact inputs. The browser is as it was when the exploration began, signed in again if a login was given; what earlier flows saved in the application is still there. Choose exactly one next tool call.
+  const start = firstAction
+    ? `Your last action was carried out as the first one of a new flow, on the starting page, because the flow before is complete.\n${describeFirstAction(firstAction)}\n\nGo on from the current page with a genuinely different flow.`
+    : 'A previous flow is complete. Start a genuinely different flow from the current starting page.';
+  return `${start} Do not repeat a completed flow or its exact inputs. Each flow begins with the browser as it was when the exploration began, signed in again if a login was given; what earlier flows saved in the application is still there. Choose exactly one next tool call.
 
 Completed flows:
 ${completedFlows || '(none)'}
@@ -308,4 +313,12 @@ Current page:
 ${pageObservation(currentSnapshot)}
 
 ${remainingBudgetLine(remainingSteps)}`;
+}
+
+function describeFirstAction({ step, notes }: { step: LoopStep; notes: readonly string[] }): string {
+  const { toolCall, error } = step;
+  const action = actionDescription(toolCall!.name, toolCall!.input);
+  return [`${action}: ${error ? `failed\n${pageContent(clipForCheckpoint(error, 500))}` : 'done'}`, ...notes].join(
+    '\n',
+  );
 }

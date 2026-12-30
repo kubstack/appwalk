@@ -1212,11 +1212,18 @@ test('a flow completed without a check of its outcome is sent back once, and ver
       movedOn.actions,
       [
         ['click', 'flowComplete'],
-        ['click', 'flowComplete'],
+        ['click', 'click', 'flowComplete'],
       ],
-      'what follows is not added to the flow',
+      'what follows belongs to the next flow, from the first action on',
     );
-    assert.match(movedOn.started[1]!, /Your last action \(click\) was not carried out/);
+    assert.match(movedOn.started[1]!, /carried out as the first one of a new flow[^]*#remove: done\n/);
+
+    const failed = await run([remove, complete, turn('click', { locator: '#gone' })], 9);
+    assert.match(failed.started[1]!, /#gone: failed\n<page_content>\n[^]*Current page:\n<page_content>\nURL: /);
+
+    const lastAction = await run([remove, complete, remove, complete], 2);
+    assert.equal(lastAction.flows.length, 2, 'a flow begun with the last action can still be completed');
+    assert.match(lastAction.started[1]!, /That was the last action: call `flowComplete` now/);
 
     const cutShort = await run([remove, complete, check, { type: 'text', text: '' }], 9);
     assert.deepEqual(cutShort.actions, [['click', 'verifyExpectation', 'flowComplete']]);
