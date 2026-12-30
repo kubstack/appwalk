@@ -43,7 +43,7 @@ The plugin itself is only instructions. They have the assistant run one program,
 - **To the tested app, and to the sites its pages load from:** what any browser sends when somebody uses the app.
 - **Where the assistant runs code:** the setup of the walk, with a login if you gave one, is kept in `~/.appwalk` and removed by the first new walk after a day without use. The report and the tests are in the folder `appwalk-output`.
 
-More in [Where your data goes](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#where-your-data-goes).
+More in the [privacy page](https://appwalk.dev/privacy) and in [Where your data goes](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#where-your-data-goes).
 
 ## Help
 

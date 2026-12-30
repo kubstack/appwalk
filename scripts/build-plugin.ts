@@ -26,7 +26,7 @@ const MANIFEST = {
   icon: './.claude-plugin/icon.png',
   documentationUrl: `${DOCS}/chat.md`,
   supportUrl: packageJson.bugs.url,
-  privacyPolicyUrl: `${DOCS}/reports.md#where-your-data-goes`,
+  privacyPolicyUrl: 'https://appwalk.dev/privacy',
 };
 
 const SKILL = {

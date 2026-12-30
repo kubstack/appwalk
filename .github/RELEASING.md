@@ -15,7 +15,7 @@ Appwalk uses [release-please](https://github.com/googleapis/release-please) for 
 
 ## The plugin directories
 
-The plugin is submitted once to each directory, from an account that owns it. After that:
+The plugin is submitted once to each directory, from an account that owns it. Its manifest links to https://appwalk.dev/privacy, which has to be live by then. After that:
 
 - **Claude** follows the branch `plugin` and checks every new version by itself. The submission is on [claude.ai/directory/manage](https://claude.ai/directory/manage), with the repository `kubstack/appwalk`, no path, and the branch `plugin`. Until a new version passes, users keep the one before, which goes on working, because it runs its own version of the package.
 - **ChatGPT** takes a ZIP of the same plugin for every version, uploaded by hand on [platform.openai.com/plugins](https://platform.openai.com/plugins): [download the branch](https://github.com/kubstack/appwalk/archive/refs/heads/plugin.zip) and upload it as it is.
