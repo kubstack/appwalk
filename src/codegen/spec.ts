@@ -26,6 +26,7 @@ import { assertRelativeUploadPath, type UploadInputPolicy } from '../security/up
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_CREATED_NUMBER_HELPER } from './templates/created-number-template.js';
 import { GENERATED_DIALOGS_HELPER } from './templates/dialogs-template.js';
+import { GENERATED_DOWNLOADS_HELPER } from './templates/downloads-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
@@ -39,7 +40,7 @@ import {
   UNIQUE_VARIABLE,
   useTestVariables,
 } from './test-variables.js';
-import { EXPECTATION_MATCHERS, isMeasured } from '../expectation-matchers.js';
+import { EXPECTATION_MATCHERS, isFileCheck, isMeasured } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { DISPLAY_FAULTS_NAME, DISPLAY_FAULTS_SOURCE } from '../browser/display-faults.js';
 import { checksOfProblem } from '../agent/flow-checks.js';
@@ -208,6 +209,7 @@ interface TestSetup {
   fixtureScenario?: string;
   trackPopups: boolean;
   watchesDialogs: boolean;
+  readsDownloads: boolean;
   emulation: readonly string[];
 }
 
@@ -215,7 +217,7 @@ function actionToStatement(
   name: string,
   input: Record<string, unknown>,
   result: EvidenceEntry['result'],
-  { fixtureScenario, trackPopups, watchesDialogs, emulation }: TestSetup,
+  { fixtureScenario, trackPopups, watchesDialogs, readsDownloads, emulation }: TestSetup,
 ): string | null {
   const locatorExpr = () => toLocatorExpression(input.locator as string);
   const sourceLocatorExpr = () => toLocatorExpression(input.source as string);
@@ -319,7 +321,7 @@ function actionToStatement(
       // A real, non-empty saved file, not just the event having fired — the same distinction the
       // live download() action checks (suggestedFilename() alone can't tell a real file from a
       // broken/empty one).
-      return `{ const [download] = await Promise.all([page.waitForEvent('download'), ${locatorExpr()}.click()]); expect(await download.failure()).toBeNull(); const downloadPath = await download.path(); expect(downloadPath).toBeTruthy(); if (downloadPath) { const downloadStats = await stat(downloadPath); expect(downloadStats.size).toBeGreaterThan(0); } }`;
+      return `{ const [download] = await Promise.all([page.waitForEvent('download'), ${locatorExpr()}.click()]); expect(await download.failure()).toBeNull(); const downloadPath = await download.path(); expect(downloadPath).toBeTruthy(); if (downloadPath) { const downloadStats = await stat(downloadPath); expect(downloadStats.size).toBeGreaterThan(0);${readsDownloads ? ' await downloads.add(download.suggestedFilename(), downloadPath);' : ''} } }`;
     case 'handleDialog':
       return `dialogs.prepare({ accept: ${input.behavior === 'accept'}${typeof input.text === 'string' ? `, text: '${escapeJsString(input.text)}'` : ''} });`;
     case 'burst': {
@@ -473,7 +475,8 @@ function expectationToStatement(observation: ExpectationObservation, keyFrames: 
   const matcher = EXPECTATION_MATCHERS[observation.assertion];
   const { value, expectedCount } = observation;
   let subject: string;
-  if (matcher.subject === 'page') subject = 'expect(page)';
+  if (matcher.subject === 'file') subject = 'expect(downloads.newest())';
+  else if (matcher.subject === 'page') subject = 'expect(page)';
   else if (matcher.subject === 'width') subject = `expect.poll(() => page.evaluate(${PAGE_FITS_WIDTH_NAME}))`;
   else if (matcher.subject === 'focus') subject = focusSubject(keyFrames);
   else if (matcher.subject === 'dialog') subject = 'expect.poll(() => dialogs.said())';
@@ -507,7 +510,11 @@ function expectationToStatement(observation: ExpectationObservation, keyFrames: 
       argument = `new RegExp('${escapeJsString(escapeRegExp(value))}')`;
       break;
   }
-  return `await ${subject}${matcher.negated ? '.not' : ''}.${matcher.matcher}(${argument});`;
+  const statement = `${subject}${matcher.negated ? '.not' : ''}.${matcher.matcher}(${argument});`;
+  if (matcher.subject !== 'file') return `await ${statement}`;
+  // That the newest file leaves the text out says something only while an earlier one has it, in the test as in the run.
+  const showsInEarlier = matcher.negated && observation.status === 'met';
+  return showsInEarlier ? `expect(downloads.earlierOfSameType()).toContain(${argument}); ${statement}` : statement;
 }
 
 function numberlessStatement(observation: ExpectationObservation): string | null {
@@ -546,6 +553,8 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
     'lacksFault',
     'keepsFocus',
     'dialogSaid',
+    'fileContains',
+    'fileLacks',
     'unknown',
   ]);
   if (typeof observation.assertion !== 'string' || !assertions.has(observation.assertion)) {
@@ -622,6 +631,14 @@ function usesDialogs(entries: readonly EvidenceEntry[]): boolean {
   return entries.some(
     ({ toolCall, error, result }) =>
       !error && (toolCall?.name === 'handleDialog' || result?.expectation?.assertion === 'dialogSaid'),
+  );
+}
+
+/** Whether a flow checks what is in a file it downloaded. */
+function readsDownloads(entries: readonly EvidenceEntry[]): boolean {
+  return entries.some(
+    ({ error, result }) =>
+      !error && result?.expectation?.status !== 'unknown' && isFileCheck(result?.expectation?.assertion),
   );
 }
 
@@ -870,6 +887,8 @@ function flowToTest(
     : [];
   const watchesDialogs = usesDialogs(toolCalls);
   const dialogSetup = watchesDialogs ? ['const dialogs = new Dialogs(page.context());'] : [];
+  const checksFiles = readsDownloads(toolCalls);
+  const downloadSetup = checksFiles ? ['const downloads = new Downloads();'] : [];
   const problemChecks = problemChecksIn(entries, flow);
   // Preserve the original timeline: an expectation may describe an intermediate state (e.g. an
   // item is present in the cart) and must run before later actions navigate away from that state.
@@ -881,7 +900,13 @@ function flowToTest(
     fixtureScenario === undefined &&
     onlyOpenedPages(toolCalls.slice(0, at), flow.startUrl ?? options.url);
   const emulation = emulationOf(flow);
-  const setup: TestSetup = { fixtureScenario, trackPopups: needsTabRegistry, watchesDialogs, emulation };
+  const setup: TestSetup = {
+    fixtureScenario,
+    trackPopups: needsTabRegistry,
+    watchesDialogs,
+    readsDownloads: checksFiles,
+    emulation,
+  };
   const bodyLines = toolCalls
     .flatMap((entry, index) => [
       actionToStatement(
@@ -973,6 +998,7 @@ function flowToTest(
       ...uniqueSetup,
       ...tabRegistrySetup,
       ...dialogSetup,
+      ...downloadSetup,
       ...(fixtureScenario
         ? [`await installFixtures(page.context(), loadScenario('${escapeJsString(fixtureScenario)}'));`]
         : []),
@@ -997,6 +1023,7 @@ ${indentedBody}
     ...uniqueSetup,
     ...tabRegistrySetup,
     ...dialogSetup,
+    ...downloadSetup,
     ...(fixtureScenario
       ? [
           `const responseFixtures = loadScenario('${escapeJsString(fixtureScenario)}');`,
@@ -1185,6 +1212,8 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   if (authImports.length > 0) parts.push(`import { ${authImports.join(', ')} } from './auth.js';`);
   if (hasFixtures) parts.push("import { installFixtures, loadScenario } from './fixtures.js';");
   const hasDialogs = flows.some((flow) => usesDialogs(flow.entries));
+  const hasFileChecks = flows.some((flow) => readsDownloads(flow.entries));
+  if (hasFileChecks) parts.push("import { Downloads } from './downloads.js';");
   if (hasDialogs) parts.push("import { Dialogs } from './dialogs.js';");
   const readsCreatedNumbers = flows.some(({ createdNumbers = [] }) => createdNumbers.length > 0);
   if (readsCreatedNumbers) parts.push("import { createdNumber } from './created-number.js';");
@@ -1266,6 +1295,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     spec: parts.join('\n\n') + '\n',
     artifacts: [
       { relativePath: 'consent.ts', content: GENERATED_CONSENT_HELPER },
+      ...(hasFileChecks ? [{ relativePath: 'downloads.ts', content: GENERATED_DOWNLOADS_HELPER }] : []),
       ...(hasDialogs ? [{ relativePath: 'dialogs.ts', content: GENERATED_DIALOGS_HELPER }] : []),
       ...(readsCreatedNumbers ? [{ relativePath: 'created-number.ts', content: GENERATED_CREATED_NUMBER_HELPER }] : []),
       ...(needsCredentialFiles

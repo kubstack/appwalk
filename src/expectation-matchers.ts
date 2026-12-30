@@ -7,8 +7,9 @@ export type MatcherArgument = 'true' | 'none' | 'value' | 'count' | 'urlSubstrin
 export interface ExpectationMatcher {
   /** The Playwright assertion target: the check's locator, or the page (for its URL), or what Playwright has no
    * assertion for and is measured: whether the page fits the width of the screen, whether an element has the keyboard focus,
-   * the display faults of the locator's element, or what the dialogs of the browser said. */
-  subject: 'locator' | 'page' | 'width' | 'focus' | 'display' | 'dialog';
+   * the display faults of the locator's element, what the dialogs of the browser said, or the text of the files the flow
+   * downloaded. */
+  subject: 'locator' | 'page' | 'width' | 'focus' | 'display' | 'dialog' | 'file';
   /** Whether the matcher runs under `.not`. */
   negated: boolean;
   matcher:
@@ -50,8 +51,16 @@ export const EXPECTATION_MATCHERS: Record<Exclude<ExpectationAssertion, 'unknown
   fitsWidth: { subject: 'width', negated: false, matcher: 'toBe', argument: 'true', oneElement: false },
   keepsFocus: { subject: 'focus', negated: false, matcher: 'toBe', argument: 'true', oneElement: false },
   dialogSaid: { subject: 'dialog', negated: false, matcher: 'toContain', argument: 'value', oneElement: false },
+  // Not found alone decides nothing, as a file can write a text another way: see `checkDownloadedFile`.
+  fileContains: { subject: 'file', negated: false, matcher: 'toContain', argument: 'value', oneElement: false },
+  fileLacks: { subject: 'file', negated: true, matcher: 'toContain', argument: 'value', oneElement: false },
   lacksFault: { subject: 'display', negated: true, matcher: 'toContain', argument: 'value', oneElement: true },
 };
+
+/** Whether a check looks into a downloaded file and not at the page. */
+export function isFileCheck(assertion: ExpectationAssertion | undefined): boolean {
+  return assertion === 'fileContains' || assertion === 'fileLacks';
+}
 
 /** Whether a check is decided by a measurement and a fixed limit, so that its result does not depend on what the agent
  * chose to look for. */

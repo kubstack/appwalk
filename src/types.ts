@@ -21,6 +21,10 @@ export type ExpectationAssertion =
   | 'keepsFocus'
   /** A dialog of the browser said it at some point in the flow. */
   | 'dialogSaid'
+  /** The newest downloaded file of the flow holds the text. */
+  | 'fileContains'
+  /** The newest downloaded file does not hold the text, although an earlier one of the flow did. */
+  | 'fileLacks'
   | 'unknown';
 
 export interface ExpectationObservation {

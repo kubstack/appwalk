@@ -1,15 +1,18 @@
 import type { BrowserContext, ElementHandle, Frame, Locator, Page } from 'playwright';
 import { expect } from 'playwright/test';
 import { framesOfLocator, inFrames } from '../locator-syntax.js';
+import type { DownloadedFile } from '../browser/downloaded-file.js';
 import { textsOf } from '../browser/element-text.js';
 import { answerOf, goesDeeper, withFramesIn } from '../browser/embedded-frames.js';
 import { resolveLocator } from '../browser/locator.js';
 
-/** What a flow has seen: the locators that matched an element, and the pages it went through. */
+/** What a flow has seen: the locators that matched an element, the pages it went through, and the files it downloaded. */
 interface FlowSightings {
   locators: Set<string>;
   /** The pages, each as it was just before or after an action, the oldest first. */
   pages: KeptPage[];
+  /** The oldest first. In memory only: a file can hold anything, and evidence keeps no more than the step showed. */
+  files: DownloadedFile[];
   /** How many actions of the flow got through. */
   actions: number;
 }
@@ -40,13 +43,22 @@ const sightingsByContext = new WeakMap<BrowserContext, FlowSightings>();
 
 function sightingsOf(page: Page): FlowSightings {
   const context = page.context();
-  const sightings = sightingsByContext.get(context) ?? { locators: new Set(), pages: [], actions: 0 };
+  const sightings = sightingsByContext.get(context) ?? { locators: new Set(), pages: [], files: [], actions: 0 };
   sightingsByContext.set(context, sightings);
   return sightings;
 }
 
 export function markLocatorSeen(page: Page, locator: string): void {
   sightingsOf(page).locators.add(locator);
+}
+
+export function rememberFile(page: Page, file: DownloadedFile): void {
+  sightingsOf(page).files.push(file);
+}
+
+/** The files the flow downloaded so far, the oldest first. */
+export function downloadedFiles(page: Page): readonly DownloadedFile[] {
+  return sightingsOf(page).files;
 }
 
 /** Counts an action that got through and keeps the page it left, which may be another one than it started on. */

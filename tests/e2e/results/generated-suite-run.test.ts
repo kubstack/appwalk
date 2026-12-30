@@ -220,6 +220,51 @@ test('a generated download test passes in the real runner, with the click and th
   assert.match(run.spec, /Promise\.all\(\[page\.waitForEvent\('download'\)/);
 });
 
+test('a generated test checks what is in a downloaded file as the run did', async () => {
+  const check = (assertion: 'fileContains' | 'fileLacks', value: string, status: 'met' | 'violated' = 'met') => {
+    const input = { expectationIndex: 1, assertion, value };
+    return {
+      ...entry('verifyExpectation', input),
+      result: { url: 'http://app.test/', snapshot: '', expectation: { ...input, status, detail: '' } },
+    } as EvidenceEntry;
+  };
+  const download = (id: string) => entry('download', { locator: `#${id}` });
+  const files: Record<string, string | Buffer> = {
+    private: Buffer.from('\ufeffAna\nIara', 'utf16le'),
+    public: 'Ana',
+    error: '<h1>Internal error</h1>',
+  };
+  const run = await runGeneratedSuite(
+    [
+      { name: 'Has it', entries: [download('private'), check('fileContains', 'Iara')] },
+      { name: 'Leaves it out', entries: [download('private'), download('public'), check('fileLacks', 'Iara')] },
+      { name: 'Got an error page', entries: [download('error'), check('fileContains', 'Iara')] },
+      { name: 'Proves nothing', entries: [download('error'), download('public'), check('fileLacks', 'Iara')] },
+      {
+        name: 'Shows the problem',
+        reportsProblem: true,
+        entries: [download('private'), check('fileLacks', 'Iara', 'violated')],
+      },
+    ],
+    '',
+    (request, response) => {
+      const file = files[request.url!.slice(1)];
+      response.writeHead(200, file ? { 'content-disposition': 'attachment; filename=a.csv' } : {});
+      response.end(
+        file ??
+          Object.keys(files)
+            .map((id) => `<a id="${id}" href="/${id}">${id}</a>`)
+            .join(' '),
+      );
+    },
+  );
+
+  assert.match(run.output, /3 failed/, run.output);
+  assert.match(run.output, /2 passed/, run.output);
+  for (const failed of ['Got an error page', 'Proves nothing', 'Shows the problem'])
+    assert.match(run.output, new RegExp(`\\d\\) .*${failed}`), run.output);
+});
+
 test('a generated test that refers to the login account types and checks the real value from the credentials file', async () => {
   const flowAt = (appUrl: string) => ({
     name: 'Note with account name',

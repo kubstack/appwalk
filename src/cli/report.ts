@@ -18,8 +18,12 @@ import { pageFaultFindings, type RunPageFaults } from './page-fault-findings.js'
 import { ReportPictures } from './report-pictures.js';
 import { runOutcome, type ExplorationBatch, type ExplorationRun } from './orchestrate.js';
 
-/** What a check of the browser's dialogs is about, as it names no element. */
-const DIALOG_TARGET = 'browser dialog';
+/** What a check is about when it names no element and does not look at the page. */
+const CHECK_TARGETS: Record<string, string> = {
+  dialogSaid: 'browser dialog',
+  fileContains: 'downloaded file',
+  fileLacks: 'downloaded file',
+};
 
 function reportStepValue(entry: EvidenceEntry, redactor: ExplorationBatch['redactor']): string | undefined {
   const input = redactor.redact(entry.toolCall?.input ?? {}) as Record<string, unknown>;
@@ -45,9 +49,7 @@ function reportSteps(
             ? `${input.source} -> ${input.target}`
             : typeof input.url === 'string'
               ? input.url
-              : input.assertion === 'dialogSaid'
-                ? DIALOG_TARGET
-                : undefined;
+              : CHECK_TARGETS[String(input.assertion)];
       return {
         number: index + 1,
         action: actionLabel(entry.toolCall!.name),
