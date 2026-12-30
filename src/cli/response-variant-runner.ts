@@ -27,6 +27,7 @@ import {
   createBrowserLifecycle,
   type FlowBaselineState,
 } from './browser-lifecycle.js';
+import { openReplayStart, replayStorage } from './replay-execution.js';
 import {
   derivedEvidenceEntries,
   problemChecksInScenario,
@@ -55,6 +56,7 @@ export interface ResponseVariantRunnerInput {
   uploadInputs: UploadInputPolicy;
   /** Browser storage right after the run's setup; every flow after the first starts from it. */
   baselineStorageState: FlowBaselineState;
+  signInAgain?: boolean;
   getBlockedRequests: () => readonly BlockedRequest[];
   navigateOrLogin: (
     page: Page,
@@ -62,6 +64,7 @@ export interface ResponseVariantRunnerInput {
     hasPreloadedState?: boolean,
     startUrl?: string,
     logger?: Logger,
+    startedAt?: string,
   ) => Promise<void>;
   setActiveRecorder: (recorder: EvidenceRecorder) => void;
   trackedContexts: Set<BrowserContext>;
@@ -101,9 +104,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
     flowLogger,
     guardOptions,
     uploadInputs,
-    baselineStorageState,
     getBlockedRequests,
-    navigateOrLogin,
     setActiveRecorder,
     trackedContexts,
     browsers,
@@ -185,7 +186,6 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
         continue;
       }
       const scenarioId = `derived-${runId}-${flowIndex + 1}-${variantIndex + 1}`;
-      const variantStorageState = flowIndex > 0 ? baselineStorageState : args.storageStatePath;
       const variantTabRegistryHandle: TabRegistryHandle = { tabs: new Map() };
       // `preparePage` below reads this via closure and can run (guarded by runtimeServicesReady)
       // before the sole assignment further down; making it `const` there would throw a
@@ -235,11 +235,11 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
           attachWebSocketCapture(page, variantRecorder);
         },
       });
-      const variantContext = await browserLifecycle.createContext(replayBrowser, variantStorageState);
+      const variantContext = await browserLifecycle.createContext(replayBrowser, replayStorage(input));
       trackedContexts.add(variantContext);
       const variantPage = await browserLifecycle.createPage(variantContext);
       await browserLifecycle.preparePage(variantPage);
-      await navigateOrLogin(variantPage, args, flowIndex > 0, flowIndex > 0 ? flow.startAddress : args.url, flowLogger);
+      await openReplayStart(variantPage, input);
       variantRecorder = new EvidenceRecorder(variantContext, flowLogger, {
         redactor,
       });

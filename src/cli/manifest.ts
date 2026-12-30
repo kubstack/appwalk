@@ -133,6 +133,7 @@ export function flowsFromManifest(
   manifest: DiscoveryManifest,
   entries: EvidenceEntry[],
   selected: DiscoveryManifestFlow[],
+  accounts: Accounts = {},
 ): FlowEntries[] {
   const runs = new Map(manifest.runs.map((run) => [run.id, run]));
   return selected.map((flow) => {
@@ -147,7 +148,7 @@ export function flowsFromManifest(
       name: `${run.name}: ${flow.name}`,
       title: flow.title,
       entries: flowEntries,
-      startUrl: codegenStartUrl(flow.runFlowIndex, flow.startUrl),
+      startUrl: codegenStartUrl(flow.runFlowIndex, flow.startUrl, accounts[run.account]?.loginUrl),
       ownNames: flow.ownNames,
       responseFixtures: flow.responseFixtures,
       origin: flow.origin,
@@ -213,7 +214,7 @@ export function generateFromManifest(args: CliArgs): void {
     accounts,
   );
 
-  const flows = flowsFromManifest(manifest, entries, selected);
+  const flows = flowsFromManifest(manifest, entries, selected, accounts);
   const emptyFlows = flows.filter((flow) => flow.entries.length === 0).map((flow) => flow.name);
   if (emptyFlows.length > 0) {
     throw new Error('Discovery evidence is missing for selected flow(s): ' + emptyFlows.join(', '));

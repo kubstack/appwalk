@@ -35,9 +35,10 @@ export function fixtureBaseId(runId: string, runFlowIndex: number): string {
  * setup already lands. The first flow of a run starts on the run's entry page (the setup's navigation or login);
  * every later flow starts from the page the first one began on, which the test has to open itself. The rule is the
  * flow's position within its run, never within the whole execution, so `run` and `generate` cannot disagree on it.
+ * A login on a page of its own (`loginUrl`) lands somewhere else than on the entry page, so there every flow has one.
  */
-export function codegenStartUrl(runFlowIndex: number, startUrl: string): string | undefined {
-  return runFlowIndex === 0 ? undefined : startUrl;
+export function codegenStartUrl(runFlowIndex: number, startUrl: string, loginUrl?: string): string | undefined {
+  return runFlowIndex === 0 && !loginUrl ? undefined : startUrl;
 }
 
 export interface ConfirmedFlow extends FlowEntries {

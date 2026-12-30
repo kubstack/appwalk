@@ -81,7 +81,11 @@ A connection that breaks, or gets no answer, while Appwalk opens the start page 
 
 ## Signing in
 
-Rosa, Iris and Gail explore as a signed-in user, Owen and Logan always start signed out, and any other persona can do either. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**. Where the assistant runs on your own computer, put the password into an environment variable instead and tell it the name; it then writes `${NAME}` in the settings.
+Rosa, Iris and Gail explore as a signed-in user, Owen and Logan always start signed out, and any other persona can do either. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**.
+
+To keep the password out of the conversation, put it into an environment variable and tell the assistant only its name; it then writes `${NAME}` in the settings. That needs a place to set the variable: your own computer, or the settings of the environment in [Claude Code on the web](https://code.claude.com/docs/en/cloud-environments#set-environment-variables) and [Codex in the cloud](https://learn.chatgpt.com/docs/environments/cloud-environment), before you start the session. In Codex use a variable, not a "secret", which is gone before the assistant starts working. The assistant, and everyone who uses the same environment, can still read it.
+
+An assistant may refuse to sign in for you, even to a test account: Claude in a chat on claude.ai has done so. That is its own rule and Appwalk does not change it. The guide asks the assistant to say so before the walk. You can then test without a login there, or use another assistant or the [command line](getting-started.md), where Appwalk signs in by itself.
 
 There are three ways in, and the assistant picks the one that fits:
 
@@ -89,7 +93,7 @@ There are three ways in, and the assistant picks the one that fits:
 - **Step by step** (`auth: {"signIn": true}`): before the first persona the assistant signs in in Appwalk's browser with what you give it, such as a password alone, a phrase, a code or a link from an e-mail. Appwalk then opens the page in two new browsers, one with the session and one without it, and goes on only if they differ in what the assistant named. The session is stored once and used by every persona, the replay and the tests. The safety rules start with the first persona, because they would stop the login itself.
 - **A stored Playwright session** (`auth.storageState`), for sign-in with Google and the like or a confirmation on a phone, where the assistant runs on your own computer: see [how to capture one](getting-started.md#3-run-a-first-exploration).
 
-Signing in step by step has limits. An assistant on the web can lose its browser when it ends its answer, as in ChatGPT, so it needs everything before the start: a code that the site sends only during the sign-in works only where the assistant runs on your own computer. A session can expire during a long walk, and a flow that signs out ends it for those after it. An application that keeps the login only in the open page (`sessionStorage`) cannot be tested signed in this way.
+Signing in step by step has limits. An assistant on the web can lose its browser when it ends its answer, as in ChatGPT, so it needs everything before the start: a code that the site sends only during the sign-in works only where the assistant runs on your own computer. A session can expire during a long walk, and a flow that signs out ends it for those after it. An application that keeps the login only in the open page (`sessionStorage`, or a variable of a script) cannot be tested signed in this way. With a user name and a password it can: Appwalk notices and [signs in for every flow](configuration.md#when-the-login-lasts-only-as-long-as-the-page).
 
 The password does not appear in the report or in what Appwalk prints. It is in `~/.appwalk/walks/<walk>/setup.json`, readable only by you, until the walk is removed (see [Commands](#commands)), and in the file `.secrets.json` beside the generated tests. The session of a sign-in step by step is kept in the same folder, and in `.storage-state.<account>.json` beside the tests.
 

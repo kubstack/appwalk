@@ -15,6 +15,7 @@ import type { Persona } from '../agent/personas.js';
 import { configurePageTimeouts, type BrowserLifecycle } from '../browser/actions.js';
 import { watchBrowserMessages } from '../browser/browser-message.js';
 import { watchDialogs } from '../browser/dialog.js';
+import { openStartPage } from '../browser/open-page.js';
 import { logError, type Logger } from '../logging/logger.js';
 import { limitLoading, type SafetyRequestOptions } from '../safety/guard.js';
 
@@ -106,35 +107,42 @@ export interface FlowStarterOptions {
   baseline: FlowBaselineState;
   /** A new baseline when the flow that just ended made the last one useless, or nothing to keep it. */
   renewBaseline?: (browser: Browser) => Promise<FlowBaselineState | undefined>;
+  /** Decides how the page is opened, where the baseline may not be enough. */
+  openFlowStart?: (browser: Browser, address: string, fromBaseline: () => Promise<Page>) => Promise<Page>;
   logger: Logger;
 }
 
 /**
  * Returns the function that opens the page each flow after the first starts on. It is a fresh context seeded
  * only from the baseline, so a flow never inherits what an earlier one left behind: storage, extra tabs,
- * armed network handlers, a changed viewport or offline mode. The page is prepared but not yet navigated,
- * and the previous context (with all its tabs) is closed once the new one is ready, so a trace segment
- * is saved before its context goes away.
+ * armed network handlers, a changed viewport or offline mode. The previous context (with all its tabs) is closed
+ * once the new one is ready, so a trace segment is saved before its context goes away.
  */
-export function createFlowStarter(options: FlowStarterOptions): (previousPage: Page) => Promise<Page> {
+export function createFlowStarter(options: FlowStarterOptions): (previousPage: Page, address: string) => Promise<Page> {
   const { lifecycle, renewBaseline, logger } = options;
+  const { openFlowStart = (_browser, _address, fromBaseline) => fromBaseline() } = options;
   let { baseline } = options;
-  return async (previousPage) => {
-    const previousContext = previousPage.context();
-    const browser = previousContext.browser();
-    if (!browser) throw new Error('Cannot start the next flow: the previous page has no browser.');
-    baseline = (await renewBaseline?.(browser)) ?? baseline;
+  const openFromBaseline = async (browser: Browser, address: string): Promise<Page> => {
     const context = await lifecycle.createContext(browser, baseline);
     try {
       await lifecycle.prepareContext(context);
       const page = await lifecycle.createPage(context);
       await lifecycle.preparePage(page);
-      await closeContextWithTimeout(previousContext, logger, 'starting the next flow');
+      await openStartPage(page, address);
       return page;
     } catch (error) {
       await context.close().catch(() => undefined);
       throw error;
     }
+  };
+  return async (previousPage, address) => {
+    const previousContext = previousPage.context();
+    const browser = previousContext.browser();
+    if (!browser) throw new Error('Cannot start the next flow: the previous page has no browser.');
+    baseline = (await renewBaseline?.(browser)) ?? baseline;
+    const page = await openFlowStart(browser, address, () => openFromBaseline(browser, address));
+    await closeContextWithTimeout(previousContext, logger, 'starting the next flow');
+    return page;
   };
 }
 

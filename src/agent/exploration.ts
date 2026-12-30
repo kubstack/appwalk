@@ -292,8 +292,8 @@ export class Exploration {
     droppedAction: ToolCall | undefined,
   ): Promise<{ turn: ProviderTurn; flow: ActiveFlow }> {
     const { logger, startFlowPage } = this.options;
-    if (startFlowPage) this.page = await startFlowPage(this.page);
-    await openStartPage(this.page, initialUrl);
+    if (startFlowPage) this.page = await startFlowPage(this.page, initialUrl);
+    else await openStartPage(this.page, initialUrl);
     const start = await toStepResult(this.page, this.redactor);
     const screenshot = await this.screenshot();
     const flow = await this.beginFlow(previous.index + 1, start);

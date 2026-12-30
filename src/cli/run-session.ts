@@ -7,6 +7,7 @@ import { resolveAuthMethod } from '../auth-method.js';
 import type { BrowserLifecycle } from '../browser/actions.js';
 import { dismissKnownConsentBanner } from '../browser/consent.js';
 import { login } from '../browser/login.js';
+import { lostLogin, viewOf, type PageView } from '../browser/lost-login.js';
 import { openStartPage } from '../browser/open-page.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { Logger } from '../logging/logger.js';
@@ -29,32 +30,49 @@ import { appLogger } from './logger-state.js';
 import { blockedRequestsThatCount, leftOutSites } from './run-summaries.js';
 import type { SafetyEvent } from './run-types.js';
 
+async function openAsVisitor(page: Page, url: string): Promise<void> {
+  await openStartPage(page, url);
+  await dismissKnownConsentBanner(page);
+}
+
+/**
+ * Opens the page a run or a flow starts on, signed in as the run is. `startedAt` is where the flow started that is
+ * now repeated: a login that leads there has arrived, and one that only the open page keeps would not survive opening
+ * another one.
+ */
 export async function navigateOrLogin(
   page: Page,
   args: CliArgs,
   hasPreloadedState = false,
   startUrl = args.url,
   logger = appLogger,
-) {
+  startedAt?: string,
+): Promise<void> {
   const method = hasPreloadedState
     ? 'storageState'
     : resolveAuthMethod({ storageState: args.storageStatePath, email: args.email, password: args.password });
   if (method === 'storageState') {
     logger.debug('browser.navigation_started', 'Navigating with preloaded storage state', { startUrl });
-    await openStartPage(page, startUrl);
-    await dismissKnownConsentBanner(page);
+    await openAsVisitor(page, startUrl);
   } else if (method === 'credentials' && args.email && args.password) {
     logger.debug('browser.navigation_started', 'Navigating with credential login', { startUrl });
-    await login(page, args.loginUrl ?? startUrl, args.email, args.password, logger);
-    if (args.loginUrl) {
-      // The login page only signs in. The run starts at its own address.
-      await openStartPage(page, startUrl);
-      await dismissKnownConsentBanner(page);
-    }
+    const { email, password, loginUrl } = args;
+    const signIn = () => login(page, loginUrl ?? startUrl, email, password, logger);
+    await signIn();
+    if (!loginUrl || [new URL(startUrl).href, startedAt].includes(page.url())) return;
+    // The login page only signs in. The run starts at its own address, unless the login ends with leaving the page.
+    const landing = { url: page.url(), view: await viewOf(page) };
+    await openAsVisitor(page, startUrl);
+    if (!(await viewOf(page)).asksToSignIn) return;
+    // The start page may offer the login to everyone. The page that the login led to tells.
+    await openStartPage(page, landing.url);
+    if ((await viewOf(page)).asksToSignIn && !landing.view.asksToSignIn) {
+      logger.info('The application keeps the login only in the open page, so the run starts where the login leads.');
+      await signIn();
+    } else await openAsVisitor(page, startUrl);
   } else {
     logger.debug('browser.navigation_started', 'Navigating as an anonymous session', { startUrl });
-    await openStartPage(page, startUrl);
-    await dismissKnownConsentBanner(page);
+    await openAsVisitor(page, startUrl);
   }
 }
 
@@ -98,6 +116,11 @@ export class RunSession {
   phase: SafetyEvent['phase'] = 'exploration';
   activeRecorder: EvidenceRecorder | undefined;
   trace: TraceSession | undefined;
+  /** Set once a flow found that the stored browser state does not keep the login. Every flow and replay after that
+   * signs in by itself. */
+  signsInEveryFlow = false;
+  /** The page the first flow starts on, as long as nothing has told yet whether the login outlives it. */
+  private firstStart: PageView | undefined;
   /** Off during the run's setup, which is neither guarded nor recorded. */
   private servicesReady = false;
 
@@ -148,6 +171,7 @@ export class RunSession {
     attachPopupDetection(page, logger, this.tabRegistryHandle);
     await logger.task('Navigating to application URL', () => navigateOrLogin(page, args, false, args.url, logger));
     const baselineStorageState = await context.storageState({ indexedDB: true });
+    if (this.signsInWithPassword) this.firstStart = await viewOf(page);
     // The session is a secret from here on, whether a login created it or a storage state supplied it.
     redactor.learn(storageStateSecrets(baselineStorageState));
     // Start recording after setup so login and token-refresh traffic never become application
@@ -163,11 +187,66 @@ export class RunSession {
     return { page, recorder, baselineStorageState };
   }
 
+  /** Opens the page of a flow after the first: with the stored state of the browser, or signed in anew when that state
+   * does not keep the login. */
+  async openFlowStart(browser: Browser, address: string, fromBaseline: () => Promise<Page>): Promise<Page> {
+    if (this.signsInEveryFlow) return (await this.openSignedIn(browser, address)) ?? fromBaseline();
+    const page = await fromBaseline();
+    const { firstStart } = this;
+    this.firstStart = undefined;
+    if (!firstStart || !(await lostLogin(firstStart, await viewOf(page), () => this.visitorView(browser, address)))) {
+      return page;
+    }
+    this.logger.info('The application keeps the login only in the open page. Signing in again for every flow.');
+    this.signsInEveryFlow = true;
+    const signedIn = await this.openSignedIn(browser, address);
+    if (!signedIn) return page;
+    await page.context().close();
+    // What the signed-out page did belongs to no flow.
+    await this.activeRecorder?.waitForPendingBodies();
+    this.activeRecorder?.drain();
+    return signedIn;
+  }
+
+  /** Signs in in a browser context of its own, unguarded and unrecorded like the first time. */
+  private async openSignedIn(browser: Browser, address: string): Promise<Page | undefined> {
+    const { args, lifecycle, logger, redactor } = this;
+    const context = await lifecycle.createContext(browser);
+    const page = await lifecycle.createPage(context);
+    try {
+      await navigateOrLogin(page, args, false, args.url, logger, address);
+      if (page.url() !== address) await openStartPage(page, address);
+    } catch (error) {
+      await context.close();
+      logger.warn(`Could not sign in for the next flow: ${(error as Error).message}`);
+      return undefined;
+    }
+    redactor.learn(storageStateSecrets(await context.storageState({ indexedDB: true })));
+    await lifecycle.prepareContext(context);
+    await lifecycle.preparePage(page);
+    return page;
+  }
+
+  private async visitorView(browser: Browser, address: string): Promise<PageView> {
+    const context = await this.lifecycle.createContext(browser);
+    try {
+      const page = await this.lifecycle.createPage(context);
+      await openAsVisitor(page, address);
+      return await viewOf(page);
+    } finally {
+      await context.close();
+    }
+  }
+
+  private get signsInWithPassword(): boolean {
+    const { storageStatePath: storageState, email, password } = this.args;
+    return resolveAuthMethod({ storageState, email, password }) === 'credentials';
+  }
+
   /** The browser's storage after a new sign-in, for the flows after one that signed out; nothing without a login form. */
   async signInAgain(browser: Browser): Promise<FlowBaselineState | undefined> {
     const { args, logger, redactor, lifecycle } = this;
-    const { storageStatePath: storageState, email, password } = args;
-    if (resolveAuthMethod({ storageState, email, password }) !== 'credentials') return undefined;
+    if (!this.signsInWithPassword || this.signsInEveryFlow) return undefined;
     const context = await lifecycle.createContext(browser);
     try {
       await navigateOrLogin(await lifecycle.createPage(context), args, false, args.url, logger);

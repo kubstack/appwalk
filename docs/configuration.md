@@ -173,6 +173,14 @@ Appwalk then signs in at `loginUrl` and opens `url`, where every persona starts.
 
 Set `loginUrl` also when the start page has a form that asks only for an e-mail address, such as for a newsletter: without it, Appwalk can take that form for the first step of the login and send it.
 
+### When the login lasts only as long as the page
+
+Some applications keep the login only in the open page, in `sessionStorage` or in a variable of a script, so whoever opens the page again is signed out. Appwalk notices that when the second flow of a persona starts signed out, and from then on signs in for every flow and every replay. The generated tests sign in each time anyway. It means more logins: with two flows four instead of two for a persona, which a site that limits logins may refuse.
+
+Where even opening another page ends the login, `url` cannot be reached signed in. The personas then start on the page the login leads to. Appwalk recognizes this by a password field, or a link or button named "log in" or "sign in". On a site where it is called something else, leave out `loginUrl` and give the address of the login page as `url`.
+
+This needs an e-mail and a password. A stored session, or a sign-in step by step in a chat, cannot be repeated.
+
 - `loginUrl` is a full address, and it can be on another domain. Like `url`, it is written to logs and generated tests, so it must not contain a password.
 - It belongs to one account. Customers and administrators can each have their own:
 
