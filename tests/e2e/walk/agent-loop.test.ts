@@ -1292,3 +1292,59 @@ test('a flow completed without a check of its outcome is sent back once, and ver
     await browser.close();
   }
 });
+
+test('the ending of a flow sent once more is not recorded as another flow with the same problem', async () => {
+  await withShop(async (page) => {
+    const answers: string[] = [];
+    const ending = (id: string): ProviderTurn => ({
+      type: 'tool_call',
+      toolCall: {
+        id,
+        name: 'flowComplete',
+        input: { summary: 'Placed an order.', outcome: 'problem', problem: 'The order has no number.' },
+      },
+    });
+    const provider = new ScriptedProvider([
+      clickTurn('1'),
+      ending('2'),
+      ending('3'),
+      clickTurn('4'),
+      completeTurn('5'),
+    ]);
+    const { continue: next } = provider;
+    provider.continue = (result) => {
+      answers.push(result.result);
+      return next.call(provider, result);
+    };
+    const { flows } = await runAgentLoop(page, provider, { maxSteps: 2 });
+
+    assert.deepEqual(
+      flows.map(({ outcome }) => outcome),
+      ['problem', 'as_expected'],
+    );
+    assert.equal(answers.filter((answer) => answer.includes('nothing was done in this flow yet')).length, 1);
+  });
+});
+
+test('a check under the number of an expectation that does not exist is refused, and names those that do', async () => {
+  await withShop(async (page) => {
+    const check = (id: string, expectationIndex: number): ProviderTurn => ({
+      type: 'tool_call',
+      toolCall: {
+        id,
+        name: 'verifyExpectation',
+        input: { expectationIndex, assertion: 'visible', locator: 'body' },
+      },
+    });
+    const turns = [check('1', 99), check('2', 2), completeTurn('3')];
+    const expectations = ['The total is right', 'The order has a number'];
+    const { history } = await runAgentLoop(page, new ScriptedProvider(turns), { maxSteps: 2, expectations });
+    assert.match(history[0]!.error!, /no expectation 99\.[^]*1\. The total is right\n2\. The order has a number/);
+    assert.equal(history[0]!.result, undefined);
+    assert.equal(history[1]!.result?.expectation?.status, 'met');
+
+    // Without a list of the user the number stands for nothing.
+    const free = await runAgentLoop(page, new ScriptedProvider([check('1', 99), completeTurn('2')]), { maxSteps: 1 });
+    assert.equal(free.history[0]!.result?.expectation?.status, 'met');
+  });
+});

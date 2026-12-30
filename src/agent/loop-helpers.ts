@@ -18,10 +18,14 @@ export function actionBudgetCost(toolCall: { name: string; input: Record<string,
 export const DEFAULT_CONTEXT_CHECKPOINT_ACTIONS = 8;
 export const CHECKPOINT_ACTIONS = 10;
 export const CHECKPOINT_FLOW_SUMMARY_MAX_CHARS = 500;
-export const MAX_EMPTY_FLOW_ENDINGS = 3;
-/** Consecutive invalid `flowComplete` calls tolerated before the run ends. They cost no action budget, so this is
- * the only bound on a model that keeps sending one. */
+/** Consecutive invalid `flowComplete` calls tolerated before the run ends, those of a flow without a step included.
+ * They cost no action budget, so this is the only bound on a model that keeps sending one. */
 export const MAX_INVALID_FLOW_COMPLETES = 3;
+
+/** The answer to a `flowComplete` of a flow in which nothing was done, such as the ending of the flow before it sent
+ * once more: recorded, it would tell the same problem twice. */
+export const NOTHING_DONE =
+  'Not recorded: nothing was done in this flow yet. A flow you completed before is recorded already and is not to be sent again. To report something about the page as it is now, check it with verifyExpectation first; otherwise go on with a different flow.';
 
 /** The answer to a `flowComplete` that no check of the flow supports. */
 export const MISSING_CHECK =
@@ -30,6 +34,20 @@ export const MISSING_CHECK =
 /** Steps a flow may still take for the check it was sent back for when the action budget is spent: without a check the
  * whole flow could not be confirmed. */
 export const MAX_CHECK_STEPS_BEYOND_BUDGET = 5;
+
+const numberedList = (texts: readonly string[]): string =>
+  texts.map((text, index) => `${index + 1}. ${text}`).join('\n');
+
+/** Why a check cannot be made under the number it was given, if so: what it counts for hangs on the user's expectation
+ * behind that number. Without expectations of the user the number stands for nothing. */
+export function unknownExpectation(
+  input: Record<string, unknown>,
+  expectations: readonly string[] = [],
+): string | undefined {
+  const number = input.expectationIndex as number;
+  if (expectations.length === 0 || expectations[number - 1] !== undefined) return undefined;
+  return `verifyExpectation: there is no expectation ${number}. Use the number of one of these, the closest one when what you check belongs to none of them:\n${numberedList(expectations)}`;
+}
 
 /** Reminds of the user's expectations that no flow has checked, or says nothing when there are none. */
 export function uncheckedExpectationsNote(expectations: string[], observations: ExpectationObservation[]): string {
@@ -136,7 +154,7 @@ export function openQuestionsAbout(
       : []),
     ...(brokenExpectations === undefined && expectations.length > 0
       ? [
-          `Which of the user's expectations does the problem break? Name them in \`brokenExpectations\`, or [] if they all hold in spite of it:\n${expectations.map((text, index) => `${index + 1}. ${text}`).join('\n')}`,
+          `Which of the user's expectations does the problem break? Name them in \`brokenExpectations\`, or [] if they all hold in spite of it:\n${numberedList(expectations)}`,
         ]
       : []),
     ...(problemPageFault === undefined && announced.length > 0

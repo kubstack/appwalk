@@ -283,3 +283,29 @@ test('without screenshots the report has no pictures', async () => {
   assert.doesNotMatch(html, /<figure/);
   assert.deepEqual(screenshots, []);
 });
+
+test('a problem is confirmed and told once, though its check first had a wrong number and its flow was sent twice', async () => {
+  const check = (expectationIndex: number) =>
+    call('verifyExpectation', { expectationIndex, assertion: 'visible', locator: 'role=navigation' });
+  const ending = call('flowComplete', {
+    title: 'Look for the menu',
+    summary: 'Opened the fare.',
+    outcome: 'problem',
+    problem: 'The fare has no menu.',
+    failedChecks: [1],
+    brokenExpectations: [],
+  });
+  const { json, log } = await report(
+    'noah',
+    (base) => [call('navigate', { url: `${base}/fare` }), check(99), check(1), ending, ending],
+    5,
+    ['--scope', 'Check the fare', '--expect', 'The page has a heading'],
+  );
+  assert.deepEqual(
+    json.findings.map(({ status, summary }: { status: string; summary: string }) => [status, summary]),
+    [['confirmed', 'The fare has no menu.']],
+    log,
+  );
+  assert.equal(json.summary.flowsFound, 1, log);
+  assert.notEqual(json.runs[0].expectationResults[0].status, 'violated', 'the problem breaks none of them');
+});
