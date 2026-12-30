@@ -98,7 +98,7 @@ export class Exploration {
       uploadInputs: options.uploadInputs,
     };
     this.offeredTools = TOOL_DEFINITIONS.filter((tool) => !options.persona?.forbiddenTools?.includes(tool.name));
-    this.look = options.persona?.judgesLook ? new LookSurvey(this.redactor) : undefined;
+    this.look = options.persona?.judgesLook ? new LookSurvey(this.redactor, options.logger) : undefined;
     this.tabs = options.tabRegistryHandle ?? { tabs: new Map() };
   }
 
