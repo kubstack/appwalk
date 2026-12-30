@@ -1,3 +1,4 @@
+import { isFileCheck } from '../expectation-matchers.js';
 import { showsBrowserMessage } from '../browser/browser-message.js';
 import { pageFaultsOf } from '../browser/page-faults.js';
 import { withOnlyFrames } from '../browser/frame-sections.js';
@@ -102,6 +103,7 @@ const AFFIRMATIVE_ASSERTIONS = new Set<ExpectationAssertion>([
   'lacksFault',
   'keepsFocus',
   'dialogSaid',
+  'fileContains',
 ]);
 
 function expectationLooksLikeSuccessSignal(expectation: ExpectationObservation): boolean {
@@ -322,6 +324,8 @@ function showsSomethingNew(expectation: ExpectationObservation, ctx: Verificatio
   if (expectation.status !== 'met') return false;
   const { assertion, locator, value, expectedCount, matchedText } = expectation;
   if (assertion === 'urlContains' || assertion === 'urlEquals') return !ctx.flowStartUrl.includes(value ?? '');
+  // The flow made the file, and the tool reports a text as left out only when another file of the flow has it.
+  if (isFileCheck(assertion)) return true;
   // The tool reports an element as gone only when the flow saw it before.
   if (assertion === 'hidden' || (assertion === 'count' && expectedCount === 0)) return true;
   const read = value ? [value] : (matchedText ?? []).flatMap((text) => text.split('\n'));

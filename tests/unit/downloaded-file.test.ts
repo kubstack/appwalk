@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { successLines } from '../../src/agent/success.js';
-import { describeFileContent } from '../../src/browser/downloaded-file.js';
+import { describeFileContent, readFileContent } from '../../src/browser/downloaded-file.js';
 import { UploadInputPolicy } from '../../src/security/upload-inputs.js';
 
 async function describe(content: string | Buffer): Promise<string> {
   const directory = mkdtempSync(join(tmpdir(), 'appwalk-downloaded-'));
   try {
     writeFileSync(join(directory, 'file'), content);
-    return await describeFileContent(join(directory, 'file'));
+    return describeFileContent(await readFileContent(join(directory, 'file')));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -40,8 +40,10 @@ test('text in another encoding is shown and said to be in it', async () => {
 });
 
 test('a binary file is named by what it is, whatever its name says', async () => {
-  const kindOfSample = (name: string) =>
-    describeFileContent(new UploadInputPolicy('missing').resolve([`appwalk-samples/${name}`])[0]!.absolutePath);
+  const kindOfSample = async (name: string) =>
+    describeFileContent(
+      await readFileContent(new UploadInputPolicy('missing').resolve([`appwalk-samples/${name}`])[0]!.absolutePath),
+    );
   assert.match(await kindOfSample('valid.pdf'), /a PDF document/);
   assert.match(await kindOfSample('large-20-mb.png'), /a PNG picture/);
   assert.match(await kindOfSample('text-named-as-picture.png'), /The file is text/);

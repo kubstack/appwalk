@@ -16,7 +16,16 @@ import type { BrowserDialog, ExpectationAssertion, ExpectationObservation, StepR
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { assertOriginAllowed } from '../safety/origin-policy.js';
-import { firstShown, markLocatorSeen, rememberAction, rememberPage, wasLocatorSeen } from './locator-presence.js';
+import { checkDownloadedFile } from './file-check.js';
+import {
+  downloadedFiles,
+  firstShown,
+  markLocatorSeen,
+  rememberAction,
+  rememberFile,
+  rememberPage,
+  wasLocatorSeen,
+} from './locator-presence.js';
 import { defaultRedactor } from '../security/redaction.js';
 import { framePathText, framesOfLocator } from '../locator-syntax.js';
 import { EXPECTATION_MATCHERS, type ExpectationMatcher } from '../expectation-matchers.js';
@@ -56,7 +65,7 @@ export interface ExpectationCheck {
   expectedCount?: number;
 }
 
-type CheckOutcome = Pick<ExpectationObservation, 'status' | 'detail' | 'matchedText' | 'shownAfter'>;
+export type CheckOutcome = Pick<ExpectationObservation, 'status' | 'detail' | 'matchedText' | 'shownAfter'>;
 
 /** Why a check cannot be evaluated as given, or undefined when it has what its assertion needs. */
 function incompleteCheck(check: ExpectationCheck, matcher: ExpectationMatcher): string | undefined {
@@ -87,6 +96,9 @@ function incompleteCheck(check: ExpectationCheck, matcher: ExpectationMatcher): 
     }
     if (value === '' && assertion === 'dialogSaid') {
       return 'The dialogSaid check was given an empty value, so it does not say what to look for.';
+    }
+    if (value === '' && matcher.subject === 'file') {
+      return `The ${assertion} check was given an empty value, which every file contains, so it proves nothing.`;
     }
     if (value === '' && assertion === 'urlContains') {
       return 'The urlContains check was given an empty value, which every URL contains, so it proves nothing.';
@@ -190,6 +202,7 @@ function measurementOf(
       return () => Promise.resolve(watchDialogs(page.context()).said());
     case 'display':
       return (timeoutMs) => displayFaultsOf(locator!, timeoutMs);
+    case 'file':
     case 'page':
     case 'locator':
       return undefined;
@@ -287,6 +300,8 @@ async function evaluateCheck(
   const matcher = EXPECTATION_MATCHERS[assertion];
   const incomplete = incompleteCheck(check, matcher);
   if (incomplete) return { status: 'unknown', detail: incomplete };
+
+  if (matcher.subject === 'file') return checkDownloadedFile(downloadedFiles(page), check.value!, matcher);
 
   const noFocusToKeep = matcher.subject === 'focus' ? await whyNoFocusToKeep(page) : undefined;
   if (noFocusToKeep) return { status: 'unknown', detail: noFocusToKeep };
@@ -618,7 +633,10 @@ async function dispatchToolCall(
       if (!uploadInputs) throw new Error('uploadFile: no upload input directory is configured for this run.');
       return actions.uploadFile(page, input.locator as string, input.filePaths as string[], uploadInputs);
     case 'download':
-      return actions.download(page, input.locator as string);
+      return actions.download(page, input.locator as string).then(({ file, ...result }) => {
+        rememberFile(page, file);
+        return result;
+      });
     case 'handleDialog':
       watchDialogs(page.context()).prepare({
         accept: input.behavior === 'accept',

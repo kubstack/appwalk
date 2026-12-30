@@ -20,6 +20,8 @@ const ASSERTION_TEXT: Record<ExpectationAssertion, string> = {
   lacksFault: 'is shown without the fault',
   keepsFocus: 'the page kept the keyboard focus',
   dialogSaid: 'said',
+  fileContains: 'contains',
+  fileLacks: 'does not contain',
   unknown: 'could not be checked',
 };
 

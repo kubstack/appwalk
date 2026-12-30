@@ -110,5 +110,7 @@ A "Browser message:" line is what the browser itself shows the user at a field w
 
 A "Browser dialog:" line is a window the browser itself opened over the page (alert, confirm, prompt, or the question about unsaved changes) and how it was answered. The user sees it, so what it said is an answer to your action although the page stays as it was: an application that explains a refusal that way did explain it. To answer another way, call \`handleDialog\` and repeat the action. To record what a dialog said, or that one is missing, check it with \`dialogSaid\`.
 
+A "Download -" line says what is in a file you downloaded. An expectation about a text file is checked in the file itself, with \`fileContains\` or \`fileLacks\`: what the page says about an export does not show what the file holds.
+
 Never end your turn with plain text while budget remains; only stop early if the app itself is completely broken or unreachable.`;
 }

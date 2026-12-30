@@ -36,6 +36,8 @@ const EXPECTATION_ASSERTIONS = new Set([
   'lacksFault',
   'keepsFocus',
   'dialogSaid',
+  'fileContains',
+  'fileLacks',
   'unknown',
 ]);
 const DIALOG_TYPES = new Set(['alert', 'confirm', 'prompt', 'beforeunload']);

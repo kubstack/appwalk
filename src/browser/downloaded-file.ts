@@ -15,23 +15,36 @@ const SIGNATURES: Array<[bytes: string, kind: string]> = [
   ['\x1f\x8b', 'a gzip archive'],
 ];
 
+/** What is in a file: the text of a text file, or what kind of file it is otherwise. */
+export type FileContent = { text: string; encoding: string; whole: boolean } | { text?: undefined; kind: string };
+
+/** A file a flow downloaded. Its content is missing when the saved file could not be read. */
+export interface DownloadedFile {
+  name: string;
+  content?: FileContent;
+}
+
+export async function readFileContent(path: string): Promise<FileContent> {
+  const { bytes, whole } = await readStart(path);
+  const start = bytes.subarray(0, 8).toString('latin1');
+  const kind = SIGNATURES.find(([signature]) => start.startsWith(signature))?.[1];
+  if (kind) return { kind };
+  const decoded = decode(bytes, whole);
+  return decoded ? { ...decoded, whole } : { kind: 'binary, of an unknown kind' };
+}
+
 /**
  * What is in a downloaded file, for the model to compare with the page: the kind of a binary file, or the text of
  * another one with its beginning and its end. Every line of the text starts with `> `, so that it is not taken for the
  * page.
  */
-export async function describeFileContent(path: string): Promise<string> {
-  const { bytes, whole } = await readStart(path);
-  const start = bytes.subarray(0, 8).toString('latin1');
-  const kind = SIGNATURES.find(([signature]) => start.startsWith(signature))?.[1];
-  if (kind) return `The file is ${kind}. Its content cannot be shown.`;
-  const text = decode(bytes, whole);
-  if (text === undefined) return 'The file is binary, of an unknown kind. Its content cannot be shown.';
-
-  const lines = text.value.split(/\r\n|\r|\n/);
+export function describeFileContent(content: FileContent): string {
+  if (content.text === undefined) return `The file is ${content.kind}. Its content cannot be shown.`;
+  const { text, encoding, whole } = content;
+  const lines = text.split(/\r\n|\r|\n/);
   if (lines.at(-1) === '') lines.pop();
   const size = whole ? `${lines.length} line${lines.length === 1 ? '' : 's'}` : 'only its beginning was read';
-  return `The file is text (${text.encoding}, ${size}):\n${excerpt(lines.map((line) => `> ${line}`).join('\n'))}`;
+  return `The file is text (${encoding}, ${size}):\n${excerpt(lines.map((line) => `> ${line}`).join('\n'))}`;
 }
 
 async function readStart(path: string): Promise<{ bytes: Buffer; whole: boolean }> {
@@ -47,18 +60,18 @@ async function readStart(path: string): Promise<{ bytes: Buffer; whole: boolean 
 }
 
 /** The text of a file, or nothing when it is not text. UTF-16 is recognised by its byte order mark. */
-function decode(bytes: Buffer, whole: boolean): { value: string; encoding: string } | undefined {
+function decode(bytes: Buffer, whole: boolean): { text: string; encoding: string } | undefined {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) {
-    return { value: new TextDecoder('utf-16le').decode(bytes), encoding: 'UTF-16' };
+    return { text: new TextDecoder('utf-16le').decode(bytes), encoding: 'UTF-16' };
   }
   if (bytes.includes(0)) return undefined;
   try {
     // A character cut in half at the end of the part that was read is left out, not an error.
-    const value = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: !whole });
-    return { value, encoding: 'UTF-8' };
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: !whole });
+    return { text, encoding: 'UTF-8' };
   } catch {
-    const value = new TextDecoder('windows-1252').decode(bytes);
-    return { value, encoding: 'not UTF-8, so letters with accents may be shown wrong' };
+    const text = new TextDecoder('windows-1252').decode(bytes);
+    return { text, encoding: 'not UTF-8, so letters with accents may be shown wrong' };
   }
 }
 
@@ -66,5 +79,5 @@ function excerpt(text: string): string {
   if (text.length <= SHOWN_START_CHARS + SHOWN_END_CHARS) return text;
   const omitted = text.length - SHOWN_START_CHARS - SHOWN_END_CHARS;
   const [start, end] = [text.slice(0, SHOWN_START_CHARS), text.slice(-SHOWN_END_CHARS)];
-  return `${start}\n> [${omitted} characters are left out here]\n> ${end}`;
+  return `${start}\n> [${omitted} characters are left out here, not missing in the file: fileContains searches them too]\n> ${end}`;
 }

@@ -16,6 +16,7 @@ appwalk-output/
     auth.ts                   # shared credential login helper, when credentials are used
     .secrets.json             # local credentials sidecar for every account, when credential login is used
     .storage-state.<account>.json  # copied pre-authenticated browser state of an account that uses --storage-state
+    downloads.ts              # keeps the text of the downloaded files, when a flow checked what is in one
     dialogs.ts                # answers the dialogs of the browser, when a flow prepared answers or checked what they said
     created-number.ts         # reads the number the application gives to a record, when a test works with one it created
     fixtures.ts               # shared response fixture loader, when response mocking is used
@@ -38,6 +39,7 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | `auth.ts`                       | Playwright users              | Shared credential login helper used by generated tests when email/password login is configured. A test signs in at `loginUrl`, if there is one.                                                     |
 | `.storage-state.<account>.json` | Local generated suite         | Copy of the pre-authenticated state of an account that signs in with a stored session; sensitive; add it to your `.gitignore` and never commit it.                                                  |
 | `.secrets.json`                 | Local generated suite         | `{ "accounts": { "<account>": { "username": …, "password": … } } }`, read by `auth.ts`; add it to your `.gitignore` and never commit it.                                                            |
+| `downloads.ts`                  | Playwright users              | Keeps the text of the files a test downloads, for the checks of their content.                                                                                                                      |
 | `dialogs.ts`                    | Playwright users              | Answers the dialogs of the browser (alert, confirm, prompt) as the run did and keeps what they said for the checks.                                                                                 |
 | `created-number.ts`             | Playwright users              | Reads the number the application gives to a record the test creates, such as an order, for the steps after it.                                                                                      |
 | `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                      |

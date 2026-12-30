@@ -58,6 +58,8 @@ Then read what is in the file. The \`download\` result says what kind of file it
 - The file is what its name says: a \`.csv\` that holds a web page or an error message is a failed export.
 A record or a value that is missing or different is a problem, so say which one, with what the page shows and what the file holds. The content of a PDF, a picture or an archive cannot be shown, so say that you did not check it.
 
+Once the content agrees, record it with \`verifyExpectation\`: \`fileContains\` with a row or a value that has to be in the file, best the last record or the one that is easiest to lose. Without it the regression test only checks that the file is not empty. Choose one that will be the same on a later run, not a time of the export.
+
 You are done with one attempt once you've triggered a real download control, observed whether the file download actually completed and compared its content — call \`flowComplete\` and state which control you used, the filename reported, whether the download completed, stalled, or errored, and whether the content agrees with the page. If this application genuinely has no control whose purpose is producing a downloadable file, say so plainly instead of forcing an attempt that doesn't fit.`,
       verificationMode: 'completion',
       coreActionTypes: ['download'],

@@ -1,7 +1,7 @@
 import { framesOfLocator } from '../locator-syntax.js';
 import { stat } from 'node:fs/promises';
 import type { Browser, BrowserContext, BrowserContextOptions, Download, Page } from 'playwright';
-import { describeFileContent } from './downloaded-file.js';
+import { describeFileContent, readFileContent, type DownloadedFile, type FileContent } from './downloaded-file.js';
 import { toStepResult } from './snapshot.js';
 import { resolveLocator } from './locator.js';
 import type { StepResult } from '../types.js';
@@ -466,6 +466,10 @@ export interface DownloadOptions {
   completeTimeoutMs?: number;
 }
 
+export interface DownloadResult extends StepResult {
+  file: DownloadedFile;
+}
+
 function describeDuration(ms: number): string {
   return ms < 1000 ? `${ms}ms` : `${Math.round(ms / 1000)}s`;
 }
@@ -490,10 +494,10 @@ async function waitForDownload(
 }
 
 /** Size and content of the file Playwright saved for a finished download; undefined when it cannot be read. */
-async function readSavedFile(file: Download): Promise<{ size: number; content: string } | undefined> {
+async function readSavedFile(file: Download): Promise<{ size: number; content: FileContent } | undefined> {
   try {
     const savedPath = await file.path();
-    return { size: (await stat(savedPath)).size, content: await describeFileContent(savedPath) };
+    return { size: (await stat(savedPath)).size, content: await readFileContent(savedPath) };
   } catch {
     return undefined;
   }
@@ -505,7 +509,7 @@ async function readSavedFile(file: Download): Promise<{ size: number; content: s
  * alone; reading the real saved file's size (and Playwright's own failure reason, if any) is the
  * difference between "a download started" and "a download actually happened". The generated test
  * performs the same event handshake without committing an environment-specific filesystem path. */
-export async function download(page: Page, locator: string, options: DownloadOptions = {}): Promise<StepResult> {
+export async function download(page: Page, locator: string, options: DownloadOptions = {}): Promise<DownloadResult> {
   const startTimeoutMs = options.startTimeoutMs ?? DOWNLOAD_START_TIMEOUT_MS;
   const completeTimeoutMs = options.completeTimeoutMs ?? DOWNLOAD_COMPLETE_TIMEOUT_MS;
   // The wait has to start before the click, or a download that begins immediately is missed. Started apart
@@ -533,11 +537,14 @@ export async function download(page: Page, locator: string, options: DownloadOpt
   const saved = await readSavedFile(file);
   if (saved?.size === 0)
     throw new Error(`Download - ${filename} is empty (0 bytes): the control produced a file with no content`);
-  const note = saved ? `(${saved.size} bytes). ${saved.content}` : '(could not verify the saved file)';
+  const note = saved
+    ? `(${saved.size} bytes). ${describeFileContent(saved.content)}`
+    : '(could not verify the saved file)';
   return {
     ...result,
     snapshot: `${result.snapshot}\n\nDownload - ${filename} ${note}`,
     ...(saved ? { download: { bytes: saved.size } } : {}),
+    file: { name: filename, content: saved?.content },
   };
 }
 
