@@ -1,6 +1,7 @@
 import { flowOrigins, isSuccessfulStateChange } from '../agent/state-change.js';
 import type { NetworkEntry } from '../evidence/recorder.js';
 import { accessibilityTreeOf } from '../browser/aria-snapshot.js';
+import { treesOf } from '../browser/frame-sections.js';
 import { withTextFilter } from '../locator-syntax.js';
 import { escapeRegExp } from '../regexp.js';
 import { findCredentialReferences } from '../security/credential-references.js';
@@ -121,9 +122,11 @@ function canBeName(value: string): boolean {
   );
 }
 
-/** What a page says apart from its fields: a field that holds a typed value does not show that anything was created. */
+/** What a page and its frames say apart from their fields: a field that holds a typed value does not show that anything was created. */
 function pageTextOf(snapshot: string): string {
-  return accessibilityTreeOf(snapshot)
+  return treesOf(snapshot)
+    .map(({ tree }) => tree)
+    .join('\n')
     .split('\n')
     .filter((line) => !/^\s*- '?(?:textbox|searchbox|combobox)\b/.test(line))
     .map((line) => line.replaceAll('\\"', '"'))

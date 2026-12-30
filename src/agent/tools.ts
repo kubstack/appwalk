@@ -5,7 +5,8 @@ import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { describeDialogs, watchDialogs } from '../browser/dialog.js';
 import { DISPLAY_FAULTS, displayFaultsOf, isDisplayFault } from '../browser/display-faults.js';
 import { textsOf } from '../browser/element-text.js';
-import { forgetKey, hasKeyboardFocus, whyNoFocusToKeep } from '../browser/keyboard-focus.js';
+import { observedFramePath } from '../browser/embedded-frames.js';
+import { forgetKey, framesOfLastKey, hasKeyboardFocus, whyNoFocusToKeep } from '../browser/keyboard-focus.js';
 import { pageFitsWidth } from '../browser/page-width.js';
 import { toStepResult } from '../browser/snapshot.js';
 import { resolveLocator } from '../browser/locator.js';
@@ -15,6 +16,8 @@ import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { assertOriginAllowed } from '../safety/origin-policy.js';
 import { firstShown, markLocatorSeen, rememberAction, rememberPage, wasLocatorSeen } from './locator-presence.js';
+import { defaultRedactor } from '../security/redaction.js';
+import { framePathText, framesOfLocator } from '../locator-syntax.js';
 import { EXPECTATION_MATCHERS, type ExpectationMatcher } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { validateToolInput } from './validation.js';
@@ -181,7 +184,7 @@ function measurementOf(
     case 'width':
       return () => pageFitsWidth(page);
     case 'focus':
-      return () => hasKeyboardFocus(page);
+      return () => hasKeyboardFocus(page, framesOfLastKey(page));
     case 'dialog':
       return () => Promise.resolve(watchDialogs(page.context()).said());
     case 'display':
@@ -396,6 +399,17 @@ export async function verifyExpectation(
   };
 }
 
+const LOCATOR_INPUTS = ['locator', 'source', 'target'];
+
+/** The iframe a call names, by the path the observation gives it, or nothing when it names none that is there. */
+async function usedFrameOf(page: Page, input: Record<string, unknown>): Promise<string | undefined> {
+  const locators = LOCATOR_INPUTS.map((key) => input[key]).filter((value) => typeof value === 'string');
+  const frames = locators.map(framesOfLocator).find(({ length }) => length > 0);
+  // A locator that is not valid is for the action itself to refuse.
+  const path = frames && (await observedFramePath(page, frames).catch(() => undefined));
+  return path && defaultRedactor.text(framePathText(path));
+}
+
 /** What may come between a key and the check of where it left the focus. */
 const KEEPS_LAST_KEY = new Set(['verifyExpectation', 'waitFor']);
 
@@ -472,6 +486,7 @@ export async function executeToolCall(
   }
   if (call.name !== 'verifyExpectation') await rememberPage(page);
   if (!KEEPS_LAST_KEY.has(call.name)) forgetKey(page);
+  const framesBefore = await usedFrameOf(page, validatedInput);
   const tabsBefore = tabs ? new Set(tabs.keys()) : undefined;
   let result: ToolCallResult;
   try {
@@ -481,14 +496,17 @@ export async function executeToolCall(
   }
   if (result.activePage) watchDialogs(result.activePage.context()).continueFrom(dialogWatch);
   const { dialogs, notes } = await finishAction(page, call.name);
+  // The action may have closed the frame, or have waited for it.
+  const usedFrame = framesBefore ?? (await usedFrameOf(page, validatedInput));
   result = {
     ...result,
+    ...(usedFrame === undefined ? {} : { usedFrame }),
     snapshot: [result.snapshot, ...notes].join('\n\n'),
     ...(dialogs.length > 0 ? { dialogs } : {}),
   };
   if (call.name !== 'verifyExpectation') {
     // The action got through, so what it named was there.
-    for (const key of ['locator', 'source', 'target']) {
+    for (const key of LOCATOR_INPUTS) {
       const named = validatedInput[key];
       if (typeof named === 'string') markLocatorSeen(page, named);
     }

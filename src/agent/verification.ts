@@ -1,5 +1,6 @@
 import { showsBrowserMessage } from '../browser/browser-message.js';
 import { pageFaultsOf } from '../browser/page-faults.js';
+import { withOnlyFrames } from '../browser/frame-sections.js';
 import { CONTENT_OVERFLOWS, leavesOutElements } from '../browser/snapshot.js';
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import { hasNewSuccessLine, looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
@@ -37,6 +38,9 @@ export interface VerificationContext {
   runtimeErrors?: RuntimeErrorEntry[];
   /** Concrete signals checked by verifyExpectation during this flow. */
   expectations?: ExpectationObservation[];
+  /** The iframes the flow did something in or checked (`StepResult.usedFrame`). What the others show, such as an
+   * advertisement, says nothing about it. */
+  usedFrames?: readonly string[];
   /** Downloads in this flow that produced a file with content. */
   completedDownloads?: number;
   /** The network activity and runtime failures since the flow reached the page it ended on (see `FinalPageMarks`). */
@@ -414,5 +418,12 @@ export function performedCoreAction(
  * `preservation` requires none), so AND across them would reject everything. */
 export function verifyFlow(mode: VerificationMode | VerificationMode[], ctx: VerificationContext): boolean {
   const modes = Array.isArray(mode) ? mode : [mode];
-  return modes.some((m) => verifySingle(m, ctx));
+  const relevant = (snapshot: string): string => withOnlyFrames(snapshot, ctx.usedFrames ?? []);
+  const seen: VerificationContext = {
+    ...ctx,
+    flowStartSnapshot: relevant(ctx.flowStartSnapshot),
+    finalSnapshot: relevant(ctx.finalSnapshot),
+    snapshots: ctx.snapshots?.map(relevant),
+  };
+  return modes.some((m) => verifySingle(m, seen));
 }

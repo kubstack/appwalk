@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from 'playwright';
+import type { BrowserContext, Frame } from 'playwright';
 
 /** Opens the line of an observation that repeats the browser's own message. The agent reads it, and so does the
  * verification of a flow. */
@@ -47,8 +47,8 @@ export async function watchBrowserMessages(context: BrowserContext): Promise<voi
  * The browser's message at the field it refused, or nothing. The browser moves the focus to that field, and leaves it
  * alone when the page cancels the event to show a message of its own.
  */
-export function readBrowserMessage(page: Page): Promise<string | undefined> {
-  return page.evaluate(() => {
+export function readBrowserMessage(document: Frame): Promise<string | undefined> {
+  return document.evaluate(() => {
     const refused = window.__appwalkRefused;
     const field = refused?.field as HTMLInputElement | null | undefined;
     if (!field?.validationMessage || refused!.event.defaultPrevented) return undefined;
@@ -61,7 +61,22 @@ export function readBrowserMessage(page: Page): Promise<string | undefined> {
 }
 
 export function formatBrowserMessage(message: string | undefined): string {
-  return message ? `\n\nBrowser message: ${message}. The form was not sent.` : '';
+  return message ? `\n\nBrowser message: ${message}${NOT_SENT}` : '';
+}
+
+const NOT_SENT = '. The form was not sent.';
+const IN_FRAME = ' in ';
+
+/** The message of a document in a frame, with the path to that frame. */
+export function browserMessageInFrame(message: string, path: string): string {
+  return `${message}${IN_FRAME}${path}`;
+}
+
+/** The path to the frame whose form the browser refused, or nothing for a form of the page itself. */
+export function frameOfBrowserMessage(snapshot: string): string | undefined {
+  const line = snapshot.split('\n').find((candidate) => MESSAGE_LINE.test(candidate));
+  // The name of the field is written in quotes and before the path.
+  return line && /(?:"|a field without a name) in (frame=.+)\. The form was not sent\.$/.exec(line)?.[1];
 }
 
 /** Whether an observation was taken while the browser was refusing a form. */

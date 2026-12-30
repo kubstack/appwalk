@@ -1,6 +1,8 @@
-import type { BrowserContext, Locator, Page } from 'playwright';
+import type { BrowserContext, ElementHandle, Frame, Locator, Page } from 'playwright';
 import { expect } from 'playwright/test';
+import { framesOfLocator, inFrames } from '../locator-syntax.js';
 import { textsOf } from '../browser/element-text.js';
+import { answerOf, goesDeeper, withFramesIn } from '../browser/embedded-frames.js';
 import { resolveLocator } from '../browser/locator.js';
 
 /** What a flow has seen: the locators that matched an element, and the pages it went through. */
@@ -61,7 +63,7 @@ export async function rememberPage(page: Page): Promise<void> {
   const timeout = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => resolve(undefined), PAGE_READ_TIMEOUT_MS);
   });
-  const html = await Promise.race([page.evaluate(htmlWithShownMarked, SHOWN).catch(() => undefined), timeout]);
+  const html = await Promise.race([htmlOf(page.mainFrame()).catch(() => undefined), timeout]);
   clearTimeout(timer);
   const { pages, actions } = sightingsOf(page);
   if (html === undefined || html.length > MAX_PAGE_CHARS || html === pages.at(-1)?.html) return;
@@ -69,9 +71,38 @@ export async function rememberPage(page: Page): Promise<void> {
   if (pages.length > MAX_PAGES) pages.shift();
 }
 
+/** A document with its visible frames in it, whatever site they come from. */
+function htmlOf(document: Frame, depth = 0): Promise<string> {
+  return withFramesIn(document, async (all) => {
+    const inside = await Promise.all(
+      all
+        .filter(({ visible }) => visible && goesDeeper(depth))
+        .map(async ({ element, frame }) => {
+          const answers = await answerOf(frame, () => frame.evaluate(() => true));
+          return { element, html: answers && (await htmlOf(frame, depth + 1).catch(() => undefined)) };
+        }),
+    );
+    return document.evaluate(htmlWithShownMarked, {
+      mark: SHOWN,
+      inside: inside.filter((read): read is EmbeddedHtml => read.html !== undefined),
+    });
+  });
+}
+
+interface EmbeddedHtml {
+  element: ElementHandle<Element>;
+  html: string;
+}
+
 /** Runs in the page. The marks go on a copy in a document of its own, so the application neither sees them nor runs
  * anything for the copy. */
-function htmlWithShownMarked(mark: string): string {
+function htmlWithShownMarked({
+  mark,
+  inside,
+}: {
+  mark: string;
+  inside: Array<{ element: Element; html: string }>;
+}): string {
   const root = document.documentElement;
   const copy = document.implementation.createHTMLDocument('').importNode(root, true);
   const copies = [copy, ...copy.querySelectorAll('*')];
@@ -79,6 +110,11 @@ function htmlWithShownMarked(mark: string): string {
     const { width, height } = element.getBoundingClientRect();
     if (width > 0 && height > 0 && element.checkVisibility({ visibilityProperty: true }))
       copies[index]?.setAttribute(mark, '');
+    const embedded = inside.find((frame) => frame.element === element);
+    if (!embedded) return;
+    copies[index]?.setAttribute('srcdoc', embedded.html);
+    // Chromium crashes on a sandboxed frame in a page without scripts, and nothing runs in the copy anyway.
+    copies[index]?.removeAttribute('sandbox');
   });
   return copy.outerHTML;
 }
@@ -91,7 +127,7 @@ function htmlWithShownMarked(mark: string): string {
 export async function wasLocatorSeen(page: Page, locator: string): Promise<boolean> {
   const { locators, pages } = sightingsOf(page);
   if (locators.has(locator)) return true;
-  const seen = await findInPages(page, [...pages].reverse(), async (keptPage) =>
+  const seen = await findInPages(page, locator, [...pages].reverse(), async (keptPage) =>
     (await resolveLocator(keptPage, locator).count()) > 0 ? true : undefined,
   );
   if (seen) locators.add(locator);
@@ -112,8 +148,10 @@ export async function firstShown(
   { text, fromAction = 0 }: { text?: string; fromAction?: number } = {},
 ): Promise<EarlierSighting | undefined> {
   const pages = sightingsOf(page).pages.filter(({ after }) => after >= fromAction);
-  return findInPages(page, pages, async (keptPage, { after }) => {
-    const shown = resolveLocator(keptPage, locator).and(keptPage.locator(`[${SHOWN}]`));
+  return findInPages(page, locator, pages, async (keptPage, { after }) => {
+    const shown = resolveLocator(keptPage, locator).and(
+      resolveLocator(keptPage, inFrames(framesOfLocator(locator), `[${SHOWN}]`)),
+    );
     if ((await shown.count()) !== 1) return undefined;
     if (text !== undefined && !(await containsText(shown, text))) return undefined;
     return { after, texts: await textsOf(shown) };
@@ -130,10 +168,14 @@ function containsText(locator: Locator, text: string): Promise<boolean> {
     );
 }
 
-/** The first answer that one of the kept pages gives. They are opened apart from the application: without its scripts and
- * without the network. */
+/** How long the frames of a kept page may take to open. They are part of it, so nothing is loaded. */
+const KEPT_FRAMES_TIMEOUT_MS = 2_000;
+
+/** The first answer about the locator that one of the kept pages gives. They are opened apart from the application:
+ * without its scripts and without the network. */
 async function findInPages<Answer>(
   page: Page,
+  locator: string,
   pages: readonly KeptPage[],
   ask: (keptPage: Page, kept: KeptPage) => Promise<Answer | undefined>,
 ): Promise<Answer | undefined> {
@@ -142,8 +184,10 @@ async function findInPages<Answer>(
   const context = await browser.newContext({ javaScriptEnabled: false, offline: true });
   try {
     const keptPage = await context.newPage();
+    const inFrame = framesOfLocator(locator).length > 0;
     for (const kept of pages) {
       await keptPage.setContent(kept.html, { waitUntil: 'commit' });
+      if (inFrame) await keptPage.waitForLoadState('load', { timeout: KEPT_FRAMES_TIMEOUT_MS }).catch(() => undefined);
       const answer = await ask(keptPage, kept);
       if (answer !== undefined) return answer;
     }

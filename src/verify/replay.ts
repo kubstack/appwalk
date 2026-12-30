@@ -4,6 +4,7 @@ import type { TabRegistryHandle, ToolRuntime } from '../agent/tools.js';
 import type { VerificationMode } from '../agent/verification.js';
 import { FinalPageMarks, verifyFlow } from '../agent/verification.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
+import { usedFramesOf, withOnlyFrames } from '../browser/frame-sections.js';
 import { captureSnapshot, toStepResult } from '../browser/snapshot.js';
 import { isEmptyFault, lastingEmptyFault } from '../browser/page-faults.js';
 import { isApplicationError } from '../evidence/application-error.js';
@@ -297,6 +298,7 @@ export async function replay(
     network: recorder?.network.slice(replayNetworkStart) ?? [],
     burstNetwork,
     snapshots: steps.map((step) => step.snapshot),
+    usedFrames: usedFramesOf(steps),
     completedDownloads: steps.filter((step) => step.download).length,
     runtimeErrors: recorder?.runtimeErrors.slice(replayRuntimeErrorStart) ?? [],
     finalPage: finalPage.of(recorder?.network ?? [], recorder?.runtimeErrors ?? []),
@@ -375,10 +377,13 @@ async function emptyFinalPage(
 
 /** Detects a response variant that changed an observable intermediate page, even if the flow ends on the same screen. */
 export function hasObservableReplayDifference(base: ReplayResult, candidate: ReplayResult): boolean {
-  if (base.finalUrl !== candidate.finalUrl || base.finalSnapshot !== candidate.finalSnapshot) return true;
+  const usedFrames = usedFramesOf([...base.steps, ...candidate.steps]);
+  const relevant = (snapshot: string): string => withOnlyFrames(snapshot, usedFrames);
+  if (base.finalUrl !== candidate.finalUrl) return true;
+  if (relevant(base.finalSnapshot) !== relevant(candidate.finalSnapshot)) return true;
   if (base.steps.length !== candidate.steps.length) return true;
   return candidate.steps.some((step, index) => {
     const original = base.steps[index];
-    return !original || original.url !== step.url || original.snapshot !== step.snapshot;
+    return !original || original.url !== step.url || relevant(original.snapshot) !== relevant(step.snapshot);
   });
 }

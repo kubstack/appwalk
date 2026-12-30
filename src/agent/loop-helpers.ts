@@ -1,4 +1,4 @@
-import { isValidBurstCount } from '../limits.js';
+import { isValidBurstCount, MODEL_SNAPSHOT_MAX_CHARS } from '../limits.js';
 import { isPointerInterceptionError } from '../browser/actions.js';
 import type { ProviderTurn, ToolCall } from '../providers/provider.js';
 import type { ExpectationObservation } from '../types.js';
@@ -16,7 +16,6 @@ export function actionBudgetCost(toolCall: { name: string; input: Record<string,
 }
 
 export const DEFAULT_CONTEXT_CHECKPOINT_ACTIONS = 8;
-const MODEL_SNAPSHOT_MAX_CHARS = 18_000;
 export const CHECKPOINT_ACTIONS = 10;
 export const CHECKPOINT_FLOW_SUMMARY_MAX_CHARS = 500;
 export const MAX_EMPTY_FLOW_ENDINGS = 3;

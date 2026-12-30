@@ -841,3 +841,20 @@ test('a problem is shown by a check that failed, except to a challenge persona, 
   assert.equal(verify('as_expected', 'violated', 'journey'), false, 'the agent saw no problem');
   assert.equal(verify('problem', 'violated', 'challenge'), false);
 });
+
+test('only the frames a flow used say how it ended', () => {
+  const [shop, payment] = [
+    'Accessibility tree:\n- heading "Shop"\n\nInteractive elements:\n(none)',
+    'frame=iframe[title="Payment"]',
+  ];
+  const inFrame = (text: string) => `${shop}\n\nInside ${payment}:\n- ${text}\nInteractive elements in it:\n(none)`;
+  const ends = (mode: VerificationMode, text: string, usedFrames?: string[]) =>
+    verifyFlow(
+      mode,
+      context({ flowStartSnapshot: inFrame('paragraph: Hi'), finalSnapshot: inFrame(text), usedFrames }),
+    );
+  assert.equal(ends('completion', 'status: Your order has been placed', [payment]), true);
+  assert.equal(ends('completion', 'status: Your order has been placed'), false);
+  assert.equal(ends('rejection', 'alert: Your card was declined', [payment]), true);
+  assert.equal(ends('rejection', 'alert: Last chance to buy'), false, 'an advertisement');
+});

@@ -1,8 +1,10 @@
 import type { EvidenceEntry } from '../evidence/log.js';
 import { assertValidBurstCount, BUSY_PAGE_TIMEOUT_MS } from '../limits.js';
 import { type ResponseFixture, type ResponseVariant } from '../response/variants.js';
-import { showsBrowserMessage } from '../browser/browser-message.js';
-import { accessibilityTreeOf, firstHeadingName, treeLineText } from '../browser/aria-snapshot.js';
+import { framesOfLocator, inFrames } from '../locator-syntax.js';
+import { treesOf, usedFramesOf, withOnlyFrames } from '../browser/frame-sections.js';
+import { frameOfBrowserMessage, showsBrowserMessage } from '../browser/browser-message.js';
+import { firstHeadingName, treeLineText } from '../browser/aria-snapshot.js';
 import { successLines } from '../agent/success.js';
 import { resolveCredentialReferences } from './credential-code.js';
 import { escapeJsString, serializeJsValue, toLocatorExpression } from './locator.js';
@@ -12,7 +14,7 @@ import { resolveAuthMethod } from '../auth-method.js';
 import { assertValidWebUrl, isValidWebUrl } from '../url.js';
 import { PREPARES_NEXT_ACTION, TOOL_DEFINITIONS } from '../agent/tools.js';
 import { validateToolInput } from '../agent/validation.js';
-import type { ExpectationObservation } from '../types.js';
+import type { ExpectationObservation, StepResult } from '../types.js';
 import {
   GENERATED_CREDENTIALS_FILE,
   generatedStorageStateFile,
@@ -41,7 +43,7 @@ import { EXPECTATION_MATCHERS, isMeasured } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { DISPLAY_FAULTS_NAME, DISPLAY_FAULTS_SOURCE } from '../browser/display-faults.js';
 import { checksOfProblem } from '../agent/flow-checks.js';
-import { HAS_KEYBOARD_FOCUS_NAME, HAS_KEYBOARD_FOCUS_SOURCE } from '../browser/keyboard-focus.js';
+import { focusHolders, HAS_KEYBOARD_FOCUS_NAME, HAS_KEYBOARD_FOCUS_SOURCE } from '../browser/keyboard-focus.js';
 import { PAGE_FITS_WIDTH_NAME, PAGE_FITS_WIDTH_SOURCE } from '../browser/page-width.js';
 import { SCROLL_ONE_SCREEN_NAME, SCROLL_ONE_SCREEN_SOURCE } from '../browser/page-scroll.js';
 
@@ -415,7 +417,7 @@ function checkStatements(
   // A check that did not hold says what is right, numbers included.
   const statement =
     (numbersMayChange && observation.status === 'met' ? numberlessStatement(observation) : null) ??
-    expectationToStatement(observation);
+    expectationToStatement(observation, framesOfLastKey(earlier));
   if (!statement) return [];
   if (observation.status === 'violated') return problemChecks?.has(entry) ? [PROBLEM_CHECK_COMMENT, statement] : [];
   const showsWrongResult = earlier.some(
@@ -449,14 +451,29 @@ function expectedResultOf(flow: FlowEntries): ExpectedTestResult {
   return showsProblem ? 'fail' : 'unsure';
 }
 
-function expectationToStatement(observation: ExpectationObservation): string | null {
+/** The iframes the last key before a check was pressed in. */
+function framesOfLastKey(earlier: readonly EvidenceEntry[]): string[] {
+  const key = earlier.findLast(({ toolCall, error }) => toolCall?.name === 'pressKey' && !error);
+  return framesOfLocator(String(key?.toolCall?.input.locator ?? ''));
+}
+
+/** Asks for the keyboard focus the way `hasKeyboardFocus` does. */
+function focusSubject(keyFrames: readonly string[]): string {
+  if (keyFrames.length === 0) return `expect.poll(() => page.evaluate(${HAS_KEYBOARD_FOCUS_NAME}))`;
+  const questions = focusHolders(keyFrames).map(
+    (locator) => `(await ${toLocatorExpression(locator)}.evaluateAll(${HAS_KEYBOARD_FOCUS_NAME}))`,
+  );
+  return `expect.poll(async () => ${questions.join(' || ')})`;
+}
+
+function expectationToStatement(observation: ExpectationObservation, keyFrames: readonly string[]): string | null {
   if (observation.assertion === 'unknown') return null;
   const matcher = EXPECTATION_MATCHERS[observation.assertion];
   const { value, expectedCount } = observation;
   let subject: string;
   if (matcher.subject === 'page') subject = 'expect(page)';
   else if (matcher.subject === 'width') subject = `expect.poll(() => page.evaluate(${PAGE_FITS_WIDTH_NAME}))`;
-  else if (matcher.subject === 'focus') subject = `expect.poll(() => page.evaluate(${HAS_KEYBOARD_FOCUS_NAME}))`;
+  else if (matcher.subject === 'focus') subject = focusSubject(keyFrames);
   else if (matcher.subject === 'dialog') subject = 'expect.poll(() => dialogs.said())';
   else if (!observation.locator) return null;
   else if (matcher.subject === 'display')
@@ -650,24 +667,26 @@ function codegenViewportDimension(value: unknown, name: string): number {
 /**
  * The confirmation the flow ended on: a line of the last page that reports a success and that the first page of the
  * flow did not have. It is the evidence the flow was verified on, so the test checks that, not a heading the page may
- * show before the action as well as after it.
+ * show before the action as well as after it. A frame counts when the flow used it.
  */
-function newConfirmationText(entries: EvidenceEntry[]): string | undefined {
+function newConfirmation(entries: EvidenceEntry[]): { text: string; frame?: string } | undefined {
   const withResult = entries.filter((entry) => entry.result);
   const last = withResult.at(-1)?.result;
   if (!last) return undefined;
-  const earlier =
+  const usedFrames = usedFramesOf(withResult.map(({ result }) => result!));
+  const treesIn = ({ snapshot }: StepResult) => treesOf(withOnlyFrames(snapshot, usedFrames));
+  const earlier = new Set(
     withResult.length > 1
-      ? new Set(
-          accessibilityTreeOf(withResult[0]!.result!.snapshot)
-            .split('\n')
-            .map((line) => line.trim()),
-        )
-      : undefined;
-  return successLines(accessibilityTreeOf(last.snapshot))
-    .filter((line) => !earlier?.has(line))
-    .map(treeLineText)
-    .find((text): text is string => Boolean(text) && !containsRedactedValue(text!));
+      ? treesIn(withResult[0]!.result!).flatMap(({ tree }) => tree.split('\n').map((line) => line.trim()))
+      : [],
+  );
+  return treesIn(last)
+    .flatMap(({ path, tree }) =>
+      successLines(tree)
+        .filter((line) => !earlier.has(line))
+        .map((line) => ({ text: treeLineText(line) ?? '', frame: path })),
+    )
+    .find(({ text }) => text !== '' && !containsRedactedValue(text));
 }
 
 /** The steps that only look at the page. What they saw is still so after them. */
@@ -690,15 +709,16 @@ function checksItsEnd(toolCalls: EvidenceEntry[], problemChecks: ProblemChecks):
  * message depend on the browser and its language. */
 function refusalAssertion(entries: EvidenceEntry[]): string | null {
   const last = entries.findLast((entry) => entry.result)?.result;
-  return last && showsBrowserMessage(last.snapshot)
-    ? "await expect(page.locator(':focus:invalid')).toHaveCount(1);"
-    : null;
+  if (!last || !showsBrowserMessage(last.snapshot)) return null;
+  const refused = inFrames(frameOfBrowserMessage(last.snapshot) ?? '', ':focus:invalid');
+  return `await expect(${toLocatorExpression(refused)}).toHaveCount(1);`;
 }
 
 function confirmationAssertion(entries: EvidenceEntry[]): string | null {
-  const confirmation = newConfirmationText(entries);
+  const confirmation = newConfirmation(entries);
   if (!confirmation) return null;
-  return `await expect(page.locator('body')).toContainText(new RegExp('${escapeJsString(textWithAnyNumbers(confirmation))}'));`;
+  const body = toLocatorExpression(inFrames(confirmation.frame ?? '', 'body'));
+  return `await expect(${body}).toContainText(new RegExp('${escapeJsString(textWithAnyNumbers(confirmation.text))}'));`;
 }
 
 /** Where the flow ended, for a test that says nothing else about it: the heading of the last page, else its address. */

@@ -79,9 +79,10 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
 function validateStepResult(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
   const object = recordAt(value, path, issues);
   if (!object) return;
-  knownKeys(object, new Set(['url', 'snapshot', 'expectation', 'download', 'dialogs']), path, issues);
+  knownKeys(object, new Set(['url', 'snapshot', 'expectation', 'download', 'dialogs', 'usedFrame']), path, issues);
   requiredString(object, 'url', path, issues);
   requiredString(object, 'snapshot', path, issues);
+  if (has(object, 'usedFrame')) requiredString(object, 'usedFrame', path, issues);
   if (has(object, 'expectation')) validateExpectation(object.expectation, `${path}.expectation`, issues);
   if (has(object, 'dialogs')) {
     arrayAt(object.dialogs, `${path}.dialogs`, issues)?.forEach((dialog, index) =>

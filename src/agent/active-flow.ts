@@ -2,6 +2,7 @@ import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
 import type { ToolCall } from '../providers/provider.js';
 import type { StepResult } from '../types.js';
 import { pageFaultSightings, type PageFaultSighting } from '../verify/page-fault-sightings.js';
+import { usedFramesOf } from '../browser/frame-sections.js';
 import { lastStepResult } from './loop-helpers.js';
 import type { FlowOutcome, LoopStep } from './loop-types.js';
 import type { Persona } from './personas.js';
@@ -117,6 +118,7 @@ export class ActiveFlow {
       network: this.networkSince(this.startMarks),
       burstNetwork: this.burstNetwork,
       snapshots: steps.flatMap((step) => (step.result?.snapshot ? [step.result.snapshot] : [])),
+      usedFrames: usedFramesOf(steps.flatMap(({ result }) => result ?? [])),
       completedDownloads: steps.filter((step) => !step.error && step.result?.download).length,
       runtimeErrors: this.recorder?.runtimeErrors.slice(this.startMarks.runtimeErrors) ?? [],
       expectations: steps.flatMap((step) => (step.result?.expectation ? [step.result.expectation] : [])),
