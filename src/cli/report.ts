@@ -15,6 +15,7 @@ import type { EvidenceEntry } from '../evidence/log.js';
 import { actionLabel } from '../agent/action-labels.js';
 import { personaGroupOf, PERSONAS } from '../agent/personas.js';
 import { pageFaultFindings, type RunPageFaults } from './page-fault-findings.js';
+import { ReportPictures } from './report-pictures.js';
 import { runOutcome, type ExplorationBatch, type ExplorationRun } from './orchestrate.js';
 
 /** What a check of the browser's dialogs is about, as it names no element. */
@@ -96,6 +97,7 @@ function reportFlowsForRun(
   redactor: ExplorationBatch['redactor'],
   testOf: (confirmedIndex: number) => ReportFlowTest | undefined,
   pageFaults: RunPageFaults['byFlow'],
+  pictures: ReportPictures,
 ): ReportFlow[] {
   const discovered = (run.discovery?.flows ?? []).map((flow, index): ReportFlow => {
     const entries = run.allEntries.filter((entry) => entry.flowIndex === index && entry.scenarioId === undefined);
@@ -103,8 +105,9 @@ function reportFlowsForRun(
     const runtimeIssues = run.runtimeErrors.filter(
       (error) => error.phase === 'replay' && error.flowIndex === index + 1 && !error.lifecycle,
     );
+    const id = `${run.runId}-flow-${index + 1}`;
     return {
-      id: `${run.runId}-flow-${index + 1}`,
+      id,
       title: flow.title ?? formatTestTitle(flow.finalText || `Flow ${index + 1}`),
       summary: flow.finalText || 'No flow summary provided.',
       origin: 'discovered',
@@ -117,8 +120,8 @@ function reportFlowsForRun(
       brokenExpectations: flow.brokenExpectations,
       replayFailure: run.replayFailures[index],
       repeatedWithout: run.repeatedWithout[index],
-      finding,
-      pageFaults: pageFaults.get(index),
+      finding: finding && { ...finding, picture: pictures.add(id, flow.problemPicture) },
+      pageFaults: pageFaults.get(index)?.map((fault) => ({ ...fault, picture: pictures.add(id, fault.picture) })),
       test: testOf(run.confirmedFlows.findIndex((base) => base.origin !== 'derived' && base.sourceFlowIndex === index)),
     };
   });
@@ -182,6 +185,7 @@ export function writeExecutionReport(
     runStart = runEnd;
   });
   const pageFaults = pageFaultFindings(batch.runs);
+  const pictures = new ReportPictures();
   const artifacts = {
     reportJson: 'report.json',
     reportHtml: 'report.html',
@@ -246,6 +250,7 @@ export function writeExecutionReport(
             return test && { title: test.title, code: test.code, skipped: test.skipped, expected: test.expected };
           },
           faultsOfRun.byFlow,
+          pictures,
         ),
         unrecordedSteps: unrecordedSteps(run, batch.redactor),
         findings: [...faultsOfRun.findings, ...run.findings],
@@ -256,6 +261,7 @@ export function writeExecutionReport(
   });
   const safeReport = batch.redactor.redact(report) as ExecutionReport;
   writeFileSync(join(batch.args.output, artifacts.reportJson), JSON.stringify(safeReport, null, 2) + '\n');
-  writeFileSync(join(batch.args.output, artifacts.reportHtml), renderHtmlReport(safeReport));
+  pictures.write(batch.args.output);
+  writeFileSync(join(batch.args.output, artifacts.reportHtml), renderHtmlReport(safeReport, pictures.byPath));
   return safeReport;
 }

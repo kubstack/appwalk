@@ -173,6 +173,11 @@ export class Redactor {
     this.pattern = secretPattern(this.secrets);
   }
 
+  /** Finds the secrets where a page shows them as text, for a picture, in which they cannot be replaced. */
+  secretInText(): RegExp | undefined {
+    return this.secrets.length === 0 ? undefined : new RegExp(this.secrets.map(escapeRegExp).join('|'));
+  }
+
   text(value: string, options: RedactOptions = {}): string {
     return this.redact(value, options) as string;
   }

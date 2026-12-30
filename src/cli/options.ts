@@ -177,7 +177,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'screenshots',
     kind: 'flag',
     commands: EXPLORING,
-    help: 'Send screenshots to the model',
+    help: 'Send screenshots to the model, and show the problems as pictures in the report',
   },
   {
     flags: ['--trace'],

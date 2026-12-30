@@ -1,6 +1,7 @@
 import type { Page } from 'playwright';
 import type { FaultLabel } from '../browser/page-faults.js';
 import type { StepResult } from '../types.js';
+import type { PagePicture } from './problem-pictures.js';
 
 export interface LoopStep {
   toolCall?: { name: string; input: Record<string, unknown> };
@@ -42,6 +43,10 @@ export interface FlowResult {
   startAddress: string;
   /** The page the flow started on. */
   startSnapshot: string;
+  /** What shows the problem of the flow, when screenshots are on. */
+  problemPicture?: PagePicture;
+  /** What shows the faulty pages it came across, by `pageKey`, when screenshots are on. */
+  pageFaultPictures?: ReadonlyMap<string, PagePicture>;
 }
 
 export type LoopStopReason = 'completed' | 'agent_stopped' | 'budget_exhausted' | 'no_progress' | 'error' | 'cancelled';

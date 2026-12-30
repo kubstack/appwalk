@@ -91,10 +91,22 @@ export interface ReportFinding {
   failure?: string;
 }
 
+/** The page that shows a problem, as a picture taken while the persona explored. */
+export interface ReportPicture {
+  /** The file, relative to the report. */
+  path: string;
+  /** The step that left the page, by its number among the steps of the flow; 0 is the page the flow started on. */
+  step: number;
+  /** Set when that step is a failed check that shows the problem. */
+  failedCheck?: boolean;
+}
+
 /** What is wrong with a page whatever the application is for, told on a flow that came across it. */
 export interface ReportPageFault {
   title: string;
   summary: string;
+  /** Set when screenshots were on. */
+  picture?: ReportPicture;
 }
 
 export interface ReportStep {
@@ -178,6 +190,8 @@ export interface ReportFlow {
     status: 'confirmed' | 'suspected';
     summary: string;
     failure?: string;
+    /** Set when screenshots were on. */
+    picture?: ReportPicture;
   };
   /** The confirmed faulty pages that are told on this flow. Other flows may have come across them too. */
   pageFaults?: ReportPageFault[];
