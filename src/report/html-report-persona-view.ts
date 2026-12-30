@@ -97,12 +97,13 @@ export function renderRunPage(view: RunView): string {
       : '',
   ].filter(Boolean);
   const expectations = run.expectationResults.map((result) => {
-    // The check that held is the one that showed the problem, so "met" would say the opposite of what was found.
-    const problem = view.flows.find(({ flow }) => flow.finding && result.flows.includes(flow.id));
-    const chip =
-      problem && result.status === 'met'
-        ? `<a class="chip warning" href="#${escapeHtml(problem.flow.id)}">see the problem</a>`
-        : `<span class="chip ${expectationTone(result.status)}">${escapeHtml(result.status)}</span>`;
+    const problem =
+      result.status === 'violated'
+        ? view.flows.find(({ flow }) => flow.finding && result.flows.includes(flow.id))
+        : undefined;
+    const chip = problem
+      ? `<a class="chip critical" href="#${escapeHtml(problem.flow.id)}">violated</a>`
+      : `<span class="chip ${expectationTone(result.status)}">${escapeHtml(result.status)}</span>`;
     return `<li>${escapeHtml(result.text)} ${chip}${wasShownEarlier(run, result) ? '<div class="muted small">It was shown, and was gone again when Appwalk checked.</div>' : ''}</li>`;
   });
   return `<section class="view" id="${escapeHtml(view.anchor)}" data-tab="personas"><a class="back" href="#personas">‹ Personas</a>

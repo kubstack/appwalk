@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import type { FaultLabel } from '../browser/page-faults.js';
-import type { ExpectationObservation, ExpectationStatus, StepResult } from '../types.js';
+import type { StepResult } from '../types.js';
 
 export interface LoopStep {
   toolCall?: { name: string; input: Record<string, unknown> };
@@ -30,6 +30,8 @@ export interface FlowResult {
   /** The failed checks that show the problem, by their number in the flow (`checksOf`). Undefined when the agent did not
    * say which. */
   problemChecks?: number[];
+  /** The user's expectations that the problem breaks, by their number. Undefined when the agent did not say. */
+  brokenExpectations?: number[];
   /** The fault of the page announced by Appwalk that the problem is, if it is one. Undefined when the agent did not say. */
   problemPageFault?: FaultLabel | 'none';
   /** URL captured at the flow's starting point, which may differ from the CLI's root URL. Without secrets, as all that is
@@ -55,16 +57,8 @@ export interface LoopResult {
   /** Why the exploration ended early, when `stopReason` is `error`. The flows completed before it are still in
    * `flows`: an error ends the exploration, it does not erase what it had already found. */
   error?: string;
-  expectationResults: ExpectationResult[];
   /** The page actually active when the loop ended — the same page it was called with, unless an action
    * (a new tab, a reopened browser) switched it. The caller must close this page's browser, not
    * necessarily the one it originally passed in. */
   finalPage: Page;
-}
-
-export interface ExpectationResult {
-  expectationIndex: number;
-  text: string;
-  status: ExpectationStatus;
-  observations: Array<ExpectationObservation & { flowIndex: number; historyIndex: number }>;
 }

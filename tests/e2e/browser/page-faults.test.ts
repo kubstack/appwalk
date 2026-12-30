@@ -133,6 +133,16 @@ const PAGES: Array<{ what: string; html: string; faults: PageFault[] }> = [
     html: `<nav>Menu</nav><main><button style="position: fixed; right: 0; bottom: 0">?</button></main>`,
     faults: ['no-content'],
   },
+  {
+    what: 'a page beside the one that was left, which a router keeps hidden',
+    html: '<nav>Menu</nav><h1>Labels</h1><div style="display: none"><main><h1>Privacy</h1></main></div>',
+    faults: [],
+  },
+  {
+    what: 'an empty page beside a hidden one',
+    html: '<nav>Menu</nav><main></main><div style="display: none"><main><h1>Privacy</h1></main></div>',
+    faults: ['no-content'],
+  },
   { what: 'a page without landmarks', html: '<div>Menu</div><div></div>', faults: [] },
   { what: 'an application in a fixed box', html: '<div style="position: fixed; inset: 0">Shop</div>', faults: [] },
   { what: 'only a picture', html: '<main><canvas width="50" height="50"></canvas></main>', faults: [] },

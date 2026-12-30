@@ -2,11 +2,11 @@ import { isValidBurstCount } from '../limits.js';
 import { isPointerInterceptionError } from '../browser/actions.js';
 import type { ProviderTurn, ToolCall } from '../providers/provider.js';
 import type { ExpectationObservation } from '../types.js';
-import type { ExpectationResult, FlowOutcome, FlowResult, LoopStep } from './loop-types.js';
+import type { FlowOutcome, FlowResult, LoopStep } from './loop-types.js';
 import type { Redactor } from '../security/redaction.js';
 import type { StepResult } from '../types.js';
 import { actionLabel } from './action-labels.js';
-import { checksOf, failedChecks } from './flow-checks.js';
+import { checksOf, failedChecks, unsettledFailures } from './flow-checks.js';
 import { pageContent } from './page-content.js';
 
 export function actionBudgetCost(toolCall: { name: string; input: Record<string, unknown> }): number {
@@ -63,7 +63,10 @@ export function readCompletion(
   redactor: Redactor,
   steps: readonly LoopStep[] = [],
   expectations: readonly string[] = [],
-): Pick<FlowResult, 'finalText' | 'title' | 'outcome' | 'problem' | 'problemChecks' | 'problemPageFault'> {
+): Pick<
+  FlowResult,
+  'finalText' | 'title' | 'outcome' | 'problem' | 'problemChecks' | 'brokenExpectations' | 'problemPageFault'
+> {
   const finalText = redactor.text(input.summary as string);
   const title = typeof input.title === 'string' ? redactor.text(input.title) : undefined;
   const outcome = input.outcome as FlowOutcome;
@@ -77,45 +80,64 @@ export function readCompletion(
     outcome,
     problem,
     problemChecks: namedChecks(input.failedChecks as number[] | undefined, steps, expectations),
+    brokenExpectations: (input.brokenExpectations as number[] | undefined)?.filter(
+      (number) => expectations[number - 1] !== undefined,
+    ),
     problemPageFault,
   };
 }
 
-/** The failed checks the agent named, with every failed check of a user's own expectation it named none of: which check
- * looked in the wrong place is the agent's to say, but not that a broken expectation is no problem. Undefined when it
- * named none that failed, although it named some, or did not say. */
+/** The failed checks the agent named, with every failed check of a user's own expectation it named none of, unless a
+ * later check settled it: which check looked in the wrong place is the agent's to say, but not that a broken expectation
+ * is no problem. Undefined when it did not say. */
 function namedChecks(
   named: readonly number[] | undefined,
   steps: readonly LoopStep[],
   expectations: readonly string[],
 ): number[] | undefined {
+  if (!named) return undefined;
+  const observations = checksOf(steps).map(({ result }) => result!.expectation!);
+  const expectationOf = (number: number): number => observations[number - 1]!.expectationIndex;
   const failed = failedChecks(steps);
-  const meant = named && failed.filter((number) => named.includes(number));
-  if (!meant || (named.length > 0 && meant.length === 0)) return undefined;
-  const checks = checksOf(steps);
-  const expectationOf = (number: number): number => checks[number - 1]!.result!.expectation!.expectationIndex;
+  const meant = failed.filter((number) => named.includes(number));
   const answered = new Set(meant.map(expectationOf));
-  const leftOpen = (number: number): boolean =>
-    expectations[expectationOf(number) - 1] !== undefined && !answered.has(expectationOf(number));
-  return failed.filter((number) => meant.includes(number) || leftOpen(number));
+  const leftOpen = unsettledFailures(observations).filter(
+    (number) => expectations[expectationOf(number) - 1] !== undefined && !answered.has(expectationOf(number)),
+  );
+  return failed.filter((number) => meant.includes(number) || leftOpen.includes(number));
+}
+
+/** Whether the agent named checks as the ones that show the problem, but none of them failed: it miscounted. */
+function namesOnlyOthers(named: readonly number[] | undefined, failed: readonly number[]): boolean {
+  return named !== undefined && named.length > 0 && !named.some((number) => failed.includes(number));
 }
 
 /**
  * What is still to be said about a problem before it can be judged and tested, or nothing: which of the failed checks
- * show it, and whether it is the fault of the page that Appwalk announced.
+ * show it, which of the user's expectations it breaks, and whether it is the fault of the page that Appwalk announced.
  */
 export function openQuestionsAbout(
-  { outcome, problemChecks, problemPageFault }: ReturnType<typeof readCompletion>,
+  input: Record<string, unknown>,
+  { outcome, problemChecks, brokenExpectations, problemPageFault }: ReturnType<typeof readCompletion>,
   steps: readonly LoopStep[],
   announced: readonly string[],
+  expectations: readonly string[] = [],
 ): string | undefined {
   if (outcome !== 'problem') return undefined;
   const checks = checksOf(steps);
-  const failed = failedChecks(steps).map((number) => `${number}. ${describeCheck(checks[number - 1]!)}`);
+  const numbers = failedChecks(steps);
+  const failed = numbers.map((number) => `${number}. ${describeCheck(checks[number - 1]!)}`);
+  const unclearChecks =
+    problemChecks === undefined || namesOnlyOthers(input.failedChecks as number[] | undefined, numbers);
   const questions = [
-    ...(problemChecks === undefined && failed.length > 0
+    ...(unclearChecks && failed.length > 0
       ? [
           `Which of these failed checks show the problem? Name them in \`failedChecks\`, without any that failed only because you looked in the wrong place or expected a wrong value ([] if none shows it):\n${failed.join('\n')}`,
+        ]
+      : []),
+    ...(brokenExpectations === undefined && expectations.length > 0
+      ? [
+          `Which of the user's expectations does the problem break? Name them in \`brokenExpectations\`, or [] if they all hold in spite of it:\n${expectations.map((text, index) => `${index + 1}. ${text}`).join('\n')}`,
         ]
       : []),
     ...(problemPageFault === undefined && announced.length > 0
@@ -168,21 +190,6 @@ export function actionDescription(name: string, input: Record<string, unknown>):
   if (name === 'dragAndDrop') return `${label} ${input.source} -> ${input.target}`;
   if (typeof input.locator === 'string') return `${label} ${input.locator}`;
   return label;
-}
-
-export function aggregateExpectationResults(
-  expectations: string[],
-  observations: Array<ExpectationObservation & { flowIndex: number; historyIndex: number }>,
-): ExpectationResult[] {
-  return expectations.map((text, index) => {
-    const matching = observations.filter((observation) => observation.expectationIndex === index + 1);
-    const status = matching.some((observation) => observation.status === 'violated')
-      ? 'violated'
-      : matching.some((observation) => observation.status === 'met')
-        ? 'met'
-        : 'unknown';
-    return { expectationIndex: index + 1, text, status, observations: matching };
-  });
 }
 
 /** The state the page was left in by the last step that produced one, or undefined when none did. Checks result

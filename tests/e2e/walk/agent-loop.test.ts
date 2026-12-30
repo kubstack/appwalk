@@ -1297,6 +1297,23 @@ test('a flow completed without a check of its outcome is sent back once, and ver
     const ofUser = await run([remove, missing, turn('flowComplete', { ...problem, failedChecks: [] })], 9, ['Undo']);
     assert.deepEqual(ofUser.flows[0]?.problemChecks, [1], 'an expectation of the user counts, whatever the agent says');
 
+    assert.equal(ofUser.asked, 1);
+    assert.match(ofUser.answers.at(-1)!, /`brokenExpectations`, or \[\] if they all hold in spite of it:\n1\. Undo$/);
+    const broken = turn('flowComplete', { ...problem, failedChecks: [1], brokenExpectations: [1, 7] });
+    const answered = await run([remove, missing, broken], 9, ['Undo']);
+    assert.equal(answered.asked, 0);
+    assert.deepEqual(answered.flows[0]?.brokenExpectations, [1], 'only numbers of the list');
+
+    const miscounted = turn('flowComplete', { ...problem, failedChecks: [2], brokenExpectations: [1] });
+    const settled = await run([remove, missing, check, miscounted, miscounted], 9, ['Undo']);
+    assert.equal(settled.asked, 1, 'the check it names did not fail');
+    assert.match(settled.answers.at(-1)!, /Which of these failed checks show the problem\?/);
+    assert.deepEqual(
+      settled.flows[0]?.problemChecks,
+      [],
+      'a failed check that a later one settled is not taken for it',
+    );
+
     const contradicted = await run([remove, missing, complete, named], 9);
     assert.equal(contradicted.asked, 1, 'the last check says that something is wrong');
     assert.match(

@@ -105,7 +105,8 @@ function readContentFaults(page: Page): Promise<PageFault[]> {
     // An image, a text file or a JSON answer opened by its address is not a page anyone laid out.
     if (document.contentType !== 'text/html') return [];
     const faults: Array<'blank' | 'no-content' | 'broken-value'> = [];
-    const mains = Array.from(document.querySelectorAll('main, [role="main"]'));
+    // A router may keep the page it left in the document, hidden as a whole: its main area is not the one of this page.
+    const mains = Array.from(document.querySelectorAll('main, [role="main"]')).filter((main) => main.checkVisibility());
     if (!document.body || !showsSomething(document.body)) faults.push('blank');
     else if (mains.length > 0 && !mains.some(showsSomething)) faults.push('no-content');
     if (document.body && showsBrokenValue()) faults.push('broken-value');

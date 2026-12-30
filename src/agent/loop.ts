@@ -8,7 +8,7 @@ import type { LoopResult } from './loop-types.js';
 
 export { buildSystemPrompt } from './system-prompt.js';
 export type { AgentLoopOptions } from './loop-options.js';
-export type { ExpectationResult, FlowResult, LoopResult, LoopStep, LoopStopReason } from './loop-types.js';
+export type { FlowResult, LoopResult, LoopStep, LoopStopReason } from './loop-types.js';
 
 /**
  * Explores the application flow after flow, and always returns what it found. The provider, the browser and

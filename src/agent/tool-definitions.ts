@@ -344,7 +344,8 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
           type: 'integer',
           minimum: 1,
           maximum: 100,
-          description: '1-based expectation number from the system prompt.',
+          description:
+            '1-based expectation number from the system prompt. When what you check belongs to none of them, give the closest one and say so in `brokenExpectations` when you report the problem.',
         },
         assertion: {
           type: 'string',
@@ -423,6 +424,13 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
           items: { type: 'integer', minimum: 1 },
           description:
             'Only with outcome `problem`, when checks of this flow failed: the numbers of those that failed because of the problem, as their results gave them. Leave out a check that failed because you looked in the wrong place or expected a wrong value; an empty list says that none of them shows the problem.',
+        },
+        brokenExpectations: {
+          type: 'array',
+          maxItems: 100,
+          items: { type: 'integer', minimum: 1 },
+          description:
+            'Only with outcome `problem`, when the system prompt supplied a numbered list of expectations: the numbers of those that do not hold because of the problem. Judge by what each one says, not by which number you gave to a check: an expectation about totals holds although a name is missing after a reload. An empty list says that the problem breaks none of them.',
         },
         pageFault: {
           type: 'string',

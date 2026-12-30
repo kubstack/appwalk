@@ -11,7 +11,6 @@ import {
   actionBudgetCost,
   actionDescription,
   actionFailureReason,
-  aggregateExpectationResults,
   belongsToCheck,
   checkpointInput,
   contradictionIn,
@@ -61,9 +60,7 @@ interface ActionOutcome {
 export class Exploration {
   readonly flows: FlowResult[] = [];
   private readonly history: LoopStep[] = [];
-  private readonly expectationObservations: Array<
-    ExpectationObservation & { flowIndex: number; historyIndex: number }
-  > = [];
+  private readonly expectationObservations: ExpectationObservation[] = [];
   private readonly redactor: Redactor;
   private readonly mode: VerificationMode | VerificationMode[];
   private readonly toolRuntime: ToolRuntime;
@@ -178,7 +175,6 @@ export class Exploration {
       flows: this.flows,
       exhausted: stopReason === 'budget_exhausted',
       stopReason,
-      expectationResults: aggregateExpectationResults(this.options.expectations ?? [], this.expectationObservations),
       finalPage: this.page,
     };
   }
@@ -387,7 +383,13 @@ export class Exploration {
       const { title, summary } = describePageFault(sighting);
       return `${faultLabelOf(sighting.fault)}: ${title}. ${summary}`;
     });
-    const questions = openQuestionsAbout(this.completionOf(flow, ending), steps, announced);
+    const questions = openQuestionsAbout(
+      ending.input,
+      this.completionOf(flow, ending),
+      steps,
+      announced,
+      this.options.expectations,
+    );
     flow.askedAboutProblem = questions !== undefined;
     return questions;
   }
@@ -504,11 +506,7 @@ export class Exploration {
       notSent: safetyBlocked > 0 ? distinctRequests(blocked) : undefined,
     };
     if (result?.expectation) {
-      this.expectationObservations.push({
-        ...result.expectation,
-        flowIndex: flow.index,
-        historyIndex: this.history.length,
-      });
+      this.expectationObservations.push(result.expectation);
     }
     await this.record(step, flow);
     const notes = [

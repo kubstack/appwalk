@@ -881,7 +881,12 @@ test('report.html does not call an expectation met when its check is what showed
     ...base!,
     expectations: ['Foreign bookings stay closed', 'The list loads'],
     flows: [
-      { ...flow(1, 'Foreign booking'), finding: { flowIndex: 0, status: 'confirmed' as const, summary: 'It opened' } },
+      {
+        ...flow(1, 'Foreign booking'),
+        outcome: 'problem' as const,
+        brokenExpectations: [1],
+        finding: { flowIndex: 0, status: 'confirmed' as const, summary: 'It opened' },
+      },
       flow(2, 'List'),
     ],
     findings: [{ flowIndex: 0, status: 'confirmed' as const, summary: 'It opened' }],
@@ -889,11 +894,10 @@ test('report.html does not call an expectation met when its check is what showed
   const html = renderHtmlReport(buildExecutionReport(reportInput({ runs: [run] })));
   assert.match(html, /<h1>1 confirmed problem<\/h1>/);
   assert.doesNotMatch(html, /class="stamp/, 'the headline says it already');
-  assert.match(html, /Foreign bookings stay closed <a class="chip warning" href="#run-1-flow-1">see the problem<\/a>/);
+  assert.match(html, /Foreign bookings stay closed <a class="chip critical" href="#run-1-flow-1">violated<\/a>/);
   assert.match(html, /The list loads <span class="chip success">met<\/span>/);
   assert.match(html, /check for expectation 1 passed/);
-  assert.doesNotMatch(html, /expectation 1 met/);
-  assert.match(html, /expectation 2 met/);
+  assert.match(html, /check for expectation 2 passed/);
   assert.equal(html.match(/not verified in discovery/g)?.length, 1, 'only the flow without a problem says so');
 });
 
@@ -1099,7 +1103,7 @@ test('each expectation gets the outcome its checks established, in report.json a
   const html = renderHtmlReport(buildExecutionReport(input));
   assert.match(html, /Order number shown <span class="chip critical">violated<\/span>/);
   assert.match(html, /Never checked <span class="chip muted">unchecked<\/span>/);
-  assert.match(html, /expectation 2 violated: check 1/);
+  assert.match(html, /check for expectation 2 failed: check 1/);
 });
 
 // "Inconclusive" has several causes; the outcome names the ones that apply instead of listing them all as maybes.
