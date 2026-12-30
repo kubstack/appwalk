@@ -88,12 +88,12 @@ test('a flow started from the baseline sees only the baseline, in a fresh contex
     await secondTab.goto(origin);
 
     const startFlowPage = createFlowStarter({ lifecycle, baseline, logger: new Logger('quiet') });
-    const next = await startFlowPage(baselinePage);
+    const next = await startFlowPage(baselinePage, origin);
 
     assert.notEqual(next.context(), baselineContext, 'the next flow gets its own context');
     assert.equal(next.context().browser(), browser, 'in the same browser');
     assert.deepEqual(events, ['prepareContext', 'preparePage:about:blank'], 'prepared before its first navigation');
-    await next.goto(origin);
+    assert.equal(next.url(), origin);
     assert.equal(await next.locator('#seen').textContent(), 'seen: baseline | cookies: baseline=1');
     assert.equal(baselinePage.isClosed(), true, 'the previous flow context is closed, with every tab in it');
     assert.equal(secondTab.isClosed(), true);
@@ -102,10 +102,10 @@ test('a flow started from the baseline sees only the baseline, in a fresh contex
 
 test('the persona device profile is part of the baseline of every flow', async () => {
   const persona = { name: 'Mia', devicePreset: 'iPhone 13' } as Persona;
-  await withApp(async ({ baselineContext, baselinePage }) => {
+  await withApp(async ({ origin, baselineContext, baselinePage }) => {
     const lifecycle = createBrowserLifecycle({ browsers: new BrowserTracker(), browserEngine: 'chromium', persona });
     const baseline = await baselineContext.storageState({ indexedDB: true });
-    const next = await createFlowStarter({ lifecycle, baseline, logger: new Logger('quiet') })(baselinePage);
+    const next = await createFlowStarter({ lifecycle, baseline, logger: new Logger('quiet') })(baselinePage, origin);
 
     assert.equal(next.viewportSize()?.width, devices['iPhone 13']!.viewport.width);
   }, persona);

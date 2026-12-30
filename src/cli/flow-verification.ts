@@ -263,7 +263,6 @@ export class FlowVerification {
       ...this.replaySetup(replay),
       actions: extractActions(renamed.steps),
       expectedExpectations: expectedObservations(renamed.steps),
-      signInAgain: endsSession(this.record.entries),
       createdNumbers,
     });
     this.browser = execution.replayBrowser;
@@ -315,6 +314,7 @@ export class FlowVerification {
       guardOptions: session.guardOptions,
       uploadInputs: session.uploadInputs,
       baselineStorageState: this.baselineStorageState,
+      signInAgain: session.signsInEveryFlow || endsSession(this.record.entries),
       getBlockedRequests: () => session.blockedRequests('replay'),
       navigateOrLogin,
       setActiveRecorder: (recorder: EvidenceRecorder) => {
@@ -382,7 +382,7 @@ export class FlowVerification {
       entries,
       ownNames: renamed.ownNames.length > 0 ? renamed.ownNames : undefined,
       createdNumbers: nonEmpty(createdNumbers.sourcesForTest()),
-      startUrl: codegenStartUrl(index, toPersistedAddress(flow.startAddress, redactor, credentials)),
+      startUrl: codegenStartUrl(index, toPersistedAddress(flow.startAddress, redactor, credentials), args.loginUrl),
       responseFixtures: extractResponseFixtures(
         entries,
         guardOptions.originPolicy.allowed,

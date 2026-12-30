@@ -32,10 +32,9 @@ export interface AgentLoopOptions {
   getBlockedRequests?: () => readonly BlockedRequest[];
   /** The other sites pages wanted to load from but may not, each with what was left out. */
   getLeftOutSites?: () => string[];
-  /** Opens the page the next flow starts on: a fresh, prepared, not yet navigated page whose browser state is the
-   * run's baseline, with the previous flow's context closed. The loop navigates it to the starting URL. The CLI
-   * always supplies one (`createFlowStarter`); without it the previous flow's page and state are carried over. */
-  startFlowPage?: (previousPage: Page) => Promise<Page>;
+  /** Opens the page the next flow starts on: a fresh, prepared page at the starting address, whose browser state is
+   * the run's baseline, with the previous flow's context closed. The CLI always supplies one (`createFlowStarter`); without it the previous flow's page and state are carried over. */
+  startFlowPage?: (previousPage: Page, address: string) => Promise<Page>;
   /** Called whenever a tool switches the active page (a new tab, a reopened browser) — the
    * caller re-applies whatever is page-scoped and doesn't follow a page switch on its own, such as the evidence
    * recorder's listeners. (The safety guard is context-wide and needs nothing here: it covers every page of its

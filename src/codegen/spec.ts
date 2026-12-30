@@ -926,7 +926,11 @@ function flowToTest(
         'await dismissConsentBanner(page);',
         `await loginWithConfiguredCredentials(page, '${escapeJsString(accountName)}');`,
         ...(account.loginUrl || startUrl !== options.url
-          ? [`await page.goto('${escapeJsString(startUrl)}');`, 'await dismissConsentBanner(page);']
+          ? [
+              // Opening the page again would end a login that only the open page keeps.
+              `if (page.url() !== '${escapeJsString(startUrl)}') await page.goto('${escapeJsString(startUrl)}');`,
+              'await dismissConsentBanner(page);',
+            ]
           : []),
       ]
     : [`await page.goto('${escapeJsString(startUrl)}');`, 'await dismissConsentBanner(page);'];

@@ -83,6 +83,7 @@ export async function exploreApplication(
     // A flow that signed out ended the session on the server too, and the ones after it would start signed out.
     renewBaseline: async (browser) =>
       endsSession(record.ofFlow(endedFlows++).entries) ? session.signInAgain(browser) : undefined,
+    openFlowStart: (browser, address, fromBaseline) => session.openFlowStart(browser, address, fromBaseline),
     logger,
   });
   const discovery = await runAgentLoop(page, provider, {

@@ -47,7 +47,8 @@ export interface ReplayExecutionInput {
   createdNumbers: CreatedNumberReader;
   /** Browser storage right after the run's setup; every flow after the first starts from it. */
   baselineStorageState: FlowBaselineState;
-  /** Set when a flow ended the session the baseline holds: the replay then signs in itself (see `endsSession`). */
+  /** Set when the baseline signs nobody in, as a flow ended its session (see `endsSession`) or the application keeps
+   * the login only in the open page: the replay then signs in itself. */
   signInAgain?: boolean;
   getBlockedRequests: () => readonly BlockedRequest[];
   navigateOrLogin: (
@@ -56,6 +57,7 @@ export interface ReplayExecutionInput {
     hasPreloadedState?: boolean,
     startUrl?: string,
     logger?: Logger,
+    startedAt?: string,
   ) => Promise<void>;
   setActiveRecorder: (recorder: EvidenceRecorder) => void;
   trackedContexts: Set<BrowserContext>;
@@ -88,6 +90,33 @@ export function endsSession(steps: readonly NamedStep[]): boolean {
   );
 }
 
+/** What a replay needs to start where its flow did, whether it repeats the flow or a scenario derived from it. */
+type ReplayStart = Pick<
+  ReplayExecutionInput,
+  'args' | 'flow' | 'flowIndex' | 'flowLogger' | 'baselineStorageState' | 'signInAgain' | 'navigateOrLogin'
+>;
+
+/** The first flow re-runs the real setup (login or supplied session), which proves a clean browser can get in at all.
+ * Every later flow starts from that setup's baseline, as it did in exploration, unless the baseline signs nobody in. */
+function repeatsSetup({ args, flowIndex, signInAgain }: ReplayStart): boolean {
+  const { storageStatePath: storageState, email, password } = args;
+  return (
+    flowIndex === 0 || (signInAgain === true && resolveAuthMethod({ storageState, email, password }) === 'credentials')
+  );
+}
+
+export function replayStorage(start: ReplayStart): FlowBaselineState | string | undefined {
+  return repeatsSetup(start) ? start.args.storageStatePath : start.baselineStorageState;
+}
+
+export async function openReplayStart(page: Page, start: ReplayStart): Promise<void> {
+  const { args, flow, flowIndex, flowLogger, navigateOrLogin } = start;
+  const { startAddress } = flow;
+  if (!repeatsSetup(start)) return navigateOrLogin(page, args, true, startAddress, flowLogger);
+  await navigateOrLogin(page, args, false, args.url, flowLogger, startAddress);
+  if (flowIndex > 0 && page.url() !== startAddress) await openStartPage(page, startAddress);
+}
+
 /** Owns the browser mechanics of one clean replay. Reporting and response variants consume its
  * result, but do not need to know how contexts, pages, listeners, or trace cleanup are managed. */
 export async function executeReplay(input: ReplayExecutionInput): Promise<ReplayExecutionResult> {
@@ -103,21 +132,11 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     flowLogger,
     guardOptions,
     uploadInputs,
-    baselineStorageState,
     getBlockedRequests,
-    navigateOrLogin,
     setActiveRecorder,
     trackedContexts,
     browsers,
   } = input;
-  const signsIn =
-    flowIndex === 0 ||
-    (input.signInAgain === true &&
-      resolveAuthMethod({ storageState: args.storageStatePath, email: args.email, password: args.password }) ===
-        'credentials');
-  // The first flow re-runs the real setup (login or supplied session), which proves a clean browser can get
-  // in at all. Every later flow starts from that setup's baseline, exactly as it did in exploration.
-  const flowStorageState = signsIn ? args.storageStatePath : baselineStorageState;
   let replayRecorder: EvidenceRecorder | undefined;
   let runtimeServicesReady = false;
   let traceSession: TraceSession | undefined;
@@ -141,7 +160,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
       await traceSession?.switchTo(page);
     },
   });
-  const replayContext = await browserLifecycle.createContext(initialBrowser, flowStorageState);
+  const replayContext = await browserLifecycle.createContext(initialBrowser, replayStorage(input));
   trackedContexts.add(replayContext);
   const replayPage = await browserLifecycle.createPage(replayContext);
 
@@ -149,8 +168,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
   let replayBrowser = initialBrowser;
   try {
     try {
-      await navigateOrLogin(replayPage, args, !signsIn, signsIn ? args.url : flow.startAddress, flowLogger);
-      if (signsIn && flowIndex > 0) await openStartPage(replayPage, flow.startAddress);
+      await openReplayStart(replayPage, input);
     } catch (error) {
       throw new SessionStartError((error as Error).message, { cause: error });
     }
