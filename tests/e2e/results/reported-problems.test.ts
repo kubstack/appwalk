@@ -190,7 +190,10 @@ test('a check on a wrong page that a later one settled neither confirms a proble
   );
   assert.equal(json.findings[0].status, 'suspected', log);
   assert.equal(json.runs[0].expectationResults[0].status, 'met', log);
-  assert.match(html, /The fare opens <span class="chip success">met<\/span>/);
+  assert.match(
+    html,
+    /The fare opens <span class="chip success">1 check passed<\/span><ul class="checks[^>]*><li><b [^>]*>Fare<\/b> <span class="muted">text<\/span> is visible<\/li><\/ul>/,
+  );
 });
 
 test('a status checked after it was gone is no failed expectation, and its test looks for it where it was shown', async () => {

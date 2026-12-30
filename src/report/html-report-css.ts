@@ -174,7 +174,8 @@ export const REPORT_CSS = `
   .value{ padding:1px 6px; border-radius:5px; background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); -webkit-box-decoration-break:clone; box-decoration-break:clone; }
   .step-note{ font-size:14px; }
   .issues, .expectations{ padding-left:20px; }
-  .issues li + li, .expectations li + li{ margin-top:4px; }
+  .issues li + li, .expectations > li + li{ margin-top:4px; }
+  .checks{ list-style:none; }
 
   .fold{ margin-top:12px; }
   .fold > summary{ color:var(--muted); }

@@ -63,6 +63,8 @@ function reportSteps(
               expectation: {
                 index: entry.result.expectation.expectationIndex,
                 status: entry.result.expectation.status,
+                assertion: entry.result.expectation.assertion,
+                expectedCount: entry.result.expectation.expectedCount,
                 detail: entry.result.expectation.detail,
                 shownAfter: entry.result.expectation.shownAfter,
               },
