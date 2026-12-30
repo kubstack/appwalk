@@ -54,3 +54,44 @@ export function parseTextFilter(locator: string): { locator: string; hasText?: s
   }
   return { locator };
 }
+
+const FRAME_PREFIX = 'frame=';
+const SEPARATOR = ' >> ';
+
+/** The iframes a locator goes through, from the outside in, and the locator inside the last of them. */
+export interface FramePath {
+  frames: string[];
+  inner: string;
+}
+
+export function parseFramePath(locator: string): FramePath {
+  const frames: string[] = [];
+  let inner = locator;
+  for (;;) {
+    const separator = inner.indexOf(SEPARATOR);
+    if (!inner.startsWith(FRAME_PREFIX) || separator <= FRAME_PREFIX.length) return { frames, inner };
+    frames.push(inner.slice(FRAME_PREFIX.length, separator));
+    inner = inner.slice(separator + SEPARATOR.length);
+  }
+}
+
+/** The iframes as text, the way they stand at the start of a locator. */
+export function framePathText(frames: readonly string[]): string {
+  return frames.map((frame) => `${FRAME_PREFIX}${frame}`).join(SEPARATOR);
+}
+
+/** Writes what `parseFramePath` reads. The frames may already be text. */
+export function inFrames(frames: readonly string[] | string, inner: string): string {
+  const path = typeof frames === 'string' ? frames : framePathText(frames);
+  return path === '' ? inner : `${path}${SEPARATOR}${inner}`;
+}
+
+/** The frames a locator goes through, also when it carries a text filter. */
+export function framesOfLocator(locator: string): string[] {
+  return parseFramePath(parseTextFilter(locator).locator).frames;
+}
+
+/** A locator of the last of these frames itself, the element that holds it. */
+export function frameLocatorOf(frames: readonly string[]): string {
+  return inFrames(frames.slice(0, -1), frames.at(-1)!);
+}

@@ -1,3 +1,4 @@
+import { framesOfLocator } from '../locator-syntax.js';
 import { stat } from 'node:fs/promises';
 import type { Browser, BrowserContext, BrowserContextOptions, Download, Page } from 'playwright';
 import { describeFileContent } from './downloaded-file.js';
@@ -265,7 +266,7 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
   const shown = focusable || (await target.isVisible());
   const before = await focusedElement(page);
   const result = await actAndRead(page, () => target.press(key));
-  rememberKey(page, { key, focused: before });
+  rememberKey(page, { key, frames: framesOfLocator(locator), focused: before });
   if (focusable) {
     const focus = await describeFocus(page, before);
     return focus ? { ...result, snapshot: `${result.snapshot}\n\nKeyboard: ${focus}` } : result;

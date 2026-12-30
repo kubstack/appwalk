@@ -238,8 +238,9 @@ test('the page is searched once for a name that many controls share', async () =
       `<main>${Array.from({ length: ROWS }, () => '<p><button>Edit</button></p>').join('')}<button>Save</button></main>`,
     );
     const searched: string[] = [];
-    const locate = page.locator.bind(page);
-    page.locator = (selector, options) => {
+    const document = page.mainFrame();
+    const locate = document.locator.bind(document);
+    document.locator = (selector, options) => {
       if (typeof selector === 'string') searched.push(selector);
       return locate(selector, options);
     };

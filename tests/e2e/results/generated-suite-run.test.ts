@@ -674,3 +674,58 @@ test('a generated test answers the dialogs of its flow as the run did and checks
   assert.match(run.output, /1 passed/, run.output);
   assert.match(run.output, /Expected substring: "Assign an owner"/);
 });
+
+test('what a flow did in a frame is checked in that frame', async () => {
+  const frame = 'frame=iframe[title="Payment"]';
+  const page = (tree: string, message = '') => ({
+    url: 'http://127.0.0.1/',
+    snapshot: `Accessibility tree:\n- heading "Shop" [level=1]\n\nInteractive elements:\n(none detected)\n\nFrames:\n(none detected)\n\nInside ${frame}:\n${tree}\nInteractive elements in it:\n(none detected)${message}`,
+    usedFrame: frame,
+  });
+  const inFrame = (name: string, input: Record<string, unknown>, result: EvidenceEntry['result']): EvidenceEntry => ({
+    ...entry(name, { ...input, locator: `${frame} >> ${String(input.locator)}` }),
+    result,
+  });
+  const empty = page('- textbox "Card"');
+  const refusal = `\n\nBrowser message: "Please fill out this field." at the field "Card" in ${frame}. The form was not sent.`;
+  const { status, output, spec } = await runGeneratedSuite(
+    [
+      {
+        name: 'Pay by card',
+        entries: [
+          inFrame('fill', { locator: '[name="card"]', value: '42' }, empty),
+          inFrame('click', { locator: 'text="Pay"' }, page('- status: Your order has been placed')),
+        ],
+      },
+      { name: 'Pay without a card', entries: [inFrame('click', { locator: 'text="Pay"' }, page('', refusal))] },
+      {
+        name: 'Close the hint by keyboard',
+        entries: [
+          inFrame('pressKey', { locator: 'text="Hint"', key: 'Enter' }, empty),
+          {
+            ...entry('verifyExpectation', { expectationIndex: 1, assertion: 'keepsFocus' }),
+            result: {
+              ...empty,
+              expectation: { expectationIndex: 1, assertion: 'keepsFocus', status: 'met', detail: '' },
+            },
+          },
+        ],
+      },
+    ],
+    '',
+    (request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        request.url === '/pay'
+          ? `<form id="form"><input name="card" aria-label="Card" required><button>Pay</button></form><p id="answer"></p>
+             <button onclick="this.remove(); document.forms[0].card.focus()">Hint</button>
+             <script>form.onsubmit = (event) => { event.preventDefault(); answer.textContent = 'Your order has been placed'; }</script>`
+          : '<!doctype html><h1>Shop</h1><iframe title="Payment" src="/pay"></iframe>',
+      );
+    },
+  );
+  assert.equal(status, 0, output);
+  assert.match(spec, /page\.frameLocator\('iframe\[title="Payment"\]'\)\.locator\('body'\)\)\.toContainText/);
+  assert.match(spec, /frameLocator\('iframe\[title="Payment"\]'\)\.locator\(':focus:invalid'\)/);
+  assert.match(spec, /evaluateAll\(hasKeyboardFocus\)/);
+});

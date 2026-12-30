@@ -1,4 +1,4 @@
-import { parseTextFilter, parseTextLocator } from '../locator-syntax.js';
+import { parseFramePath, parseTextFilter, parseTextLocator } from '../locator-syntax.js';
 
 const ROLE_PATTERN = /^role=([a-z]+)\[name="([^"]*)"\](?:\s*>>\s*nth=(\d+))?$/i;
 const ROLE_REGEX_PATTERN = /^role=([a-z]+)\[name=\/(.+)\/\](?:\s*>>\s*nth=(\d+))?$/i;
@@ -38,13 +38,11 @@ export function toLocatorExpression(locator: string): string {
   if (filter.hasText !== undefined) {
     return `${toLocatorExpression(filter.locator)}.filter({ hasText: '${escapeJsString(filter.hasText)}' })`;
   }
-  const frameSeparator = locator.indexOf(' >> ');
-  if (locator.startsWith('frame=') && frameSeparator > 'frame='.length) {
-    const frameSelector = locator.slice('frame='.length, frameSeparator);
-    const innerLocator = locator.slice(frameSeparator + ' >> '.length);
-    return toLocatorExpressionFromRoot(innerLocator, `page.frameLocator('${escapeJsString(frameSelector)}')`);
-  }
-  return toLocatorExpressionFromRoot(locator, 'page');
+  const { frames, inner } = parseFramePath(locator);
+  return toLocatorExpressionFromRoot(
+    inner,
+    frames.reduce((root, frame) => `${root}.frameLocator('${escapeJsString(frame)}')`, 'page'),
+  );
 }
 
 function toLocatorExpressionFromRoot(locator: string, root: string): string {

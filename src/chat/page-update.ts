@@ -1,3 +1,5 @@
+import { framePathIn } from '../browser/frame-sections.js';
+
 /** The page in an answer of the exploration, between the markers of `pageContent`. */
 const PAGE = /<page_content>\n(URL: [\s\S]*?)\n<\/page_content>/;
 /** Above this share of the page, the page itself is as short to read as what changed in it. */
@@ -29,11 +31,16 @@ export function shortenPage(text: string, previousPage: string | undefined): str
   );
 }
 
-/** Each part of the page (its address with the accessibility tree, the interactive elements, the frames, then notes on
- * the action) is separated by an empty line and compared with the same part of the page before. */
+/** Each part of the page (its address with the accessibility tree, the interactive elements, the frames, what is
+ * inside each frame, then notes on the action) is separated by an empty line and compared with the same part of the page before. The
+ * section of a frame is found by the frame, because frames come and go. */
 function changedParts(before: string, after: string): string {
   const partsBefore = before.split('\n\n');
-  const changes = after.split('\n\n').flatMap((part, index) => changedLines(partsBefore[index] ?? '', part));
+  const sectionsBefore = new Map(partsBefore.map((part) => [framePathIn(part), part]));
+  const changes = after.split('\n\n').flatMap((part, index) => {
+    const path = framePathIn(part);
+    return changedLines((path === undefined ? partsBefore[index] : sectionsBefore.get(path)) ?? '', part);
+  });
   return changes.join('\n\n');
 }
 

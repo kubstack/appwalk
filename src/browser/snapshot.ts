@@ -1,8 +1,11 @@
-import type { JSHandle, Page } from 'playwright';
-import { BUSY_PAGE_TIMEOUT_MS } from '../limits.js';
+import type { Frame, JSHandle, Page } from 'playwright';
+import { BUSY_PAGE_TIMEOUT_MS, MODEL_SNAPSHOT_MAX_CHARS } from '../limits.js';
+import { framePathText, inFrames } from '../locator-syntax.js';
 import type { StepResult } from '../types.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
-import { formatBrowserMessage, readBrowserMessage } from './browser-message.js';
+import { browserMessageInFrame, formatBrowserMessage, readBrowserMessage } from './browser-message.js';
+import { answerOf, type EmbeddedFrame, goesDeeper, withFramesIn } from './embedded-frames.js';
+import { cutsFrames, formatFrameSections, type FrameSection } from './frame-sections.js';
 import { looksGeneratedId } from './generated-id.js';
 import { formatPageFaults, observePageFaults, type SeenPageFault } from './page-faults.js';
 
@@ -14,7 +17,7 @@ const ELEMENTS_LEFT_OUT =
 
 /** Whether the page has more interactive elements than its snapshot lists. */
 export function leavesOutElements(snapshot: string): boolean {
-  return snapshot.includes(ELEMENTS_LEFT_OUT);
+  return snapshot.includes(ELEMENTS_LEFT_OUT) || cutsFrames(snapshot);
 }
 
 interface InteractiveElementObservation {
@@ -40,24 +43,23 @@ interface AttributeLocator {
   id?: string;
 }
 
-interface FrameObservation {
-  title?: string;
-  name?: string;
-  src?: string;
-  locator?: string;
-}
-
-interface PageObservation {
+/** What one document shows, that of the page or that of a frame in it. */
+interface DocumentObservation {
   accessibilityTree: string;
   interactiveElements: InteractiveElementObservation[];
-  frames: FrameObservation[];
-  /** How many more of each were on the page than the lists show. The agent is told, so a missing control is not read as
-   * a control that is not there. */
+  /** How many more were in the document than the list shows. The agent is told, so a missing control is not read as a
+   * control that is not there. */
   interactiveOmitted: number;
+  browserMessage?: string;
+}
+
+interface PageObservation extends DocumentObservation {
+  frames: Array<Pick<EmbeddedFrame, 'title' | 'name' | 'src' | 'selector' | 'visible'>>;
   framesOmitted: number;
+  /** What the visible frames show, each before the ones inside it. */
+  inside: FrameSection[];
   /** Objective signals for the agent and for replay, whether or not screenshots are enabled. */
   faults: SeenPageFault[];
-  browserMessage?: string;
 }
 
 export async function captureSnapshot(page: Page, redactor: Redactor = defaultRedactor): Promise<string> {
@@ -94,29 +96,93 @@ export async function toStepResult(page: Page, redactor: Redactor = defaultRedac
 const EXECUTION_CONTEXT_DESTROYED_PATTERN = /Execution context was destroyed/;
 const MAX_OBSERVATION_ATTEMPTS = 4;
 
-async function capturePageObservation(page: Page): Promise<PageObservation> {
+async function throughNavigations<Observation>(
+  document: Frame,
+  observe: () => Promise<Observation>,
+): Promise<Observation> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await capturePageObservationOnce(page);
+      return await observe();
     } catch (error) {
       if (!(error instanceof Error) || !EXECUTION_CONTEXT_DESTROYED_PATTERN.test(error.message)) throw error;
       // One navigation can lead to another (a page that sends its visitor on), so once more may not be enough.
       if (attempt === MAX_OBSERVATION_ATTEMPTS) throw error;
-      await page.waitForLoadState('load').catch(() => undefined);
+      await document.waitForLoadState('load').catch(() => undefined);
     }
   }
+}
+
+function capturePageObservation(page: Page): Promise<PageObservation> {
+  const main = page.mainFrame();
+  return throughNavigations(main, async () => {
+    const [document, faults] = await Promise.all([observeDocument(main), observePageFaults(page)]);
+    return withFramesIn(main, async (all, framesOmitted) => {
+      const { sections: inside, browserMessage } = await observeFrames(all);
+      const frames = all.map(({ title, name, src, selector, visible }) => ({ title, name, src, selector, visible }));
+      return {
+        ...document,
+        faults,
+        frames,
+        framesOmitted,
+        inside,
+        browserMessage: document.browserMessage ?? browserMessage,
+      };
+    });
+  });
+}
+
+interface FramesObservation {
+  sections: FrameSection[];
+  /** Only the document with the keyboard focus can have one. */
+  browserMessage?: string;
+}
+
+/** Reads the visible frames of a document, with the frames in them. One that does not answer keeps nothing else back. */
+async function observeFrames(all: readonly EmbeddedFrame[], outer: readonly string[] = []): Promise<FramesObservation> {
+  const observed = await Promise.all(
+    all
+      .filter(({ visible }) => visible)
+      .map(async ({ frame, selector, focused }): Promise<FramesObservation> => {
+        const frames = [...outer, selector];
+        const document = await answerOf(frame, () => throughNavigations(frame, () => observeDocument(frame)));
+        if (!document) return { sections: [{ frames }] };
+        const section = { frames, content: frameContent(document, frames) };
+        const within = goesDeeper(frames.length)
+          ? await withFramesIn(frame, (inner) => observeFrames(inner, frames)).catch(() => undefined)
+          : undefined;
+        const own = document.browserMessage && browserMessageInFrame(document.browserMessage, framePathText(frames));
+        return {
+          sections: [section, ...(within?.sections ?? [])],
+          browserMessage: focused ? (own ?? within?.browserMessage) : undefined,
+        };
+      }),
+  );
+  return {
+    sections: observed.flatMap(({ sections }) => sections),
+    browserMessage: observed.find(({ browserMessage }) => browserMessage)?.browserMessage,
+  };
+}
+
+function frameContent(document: DocumentObservation, frames: readonly string[]): FrameSection['content'] {
+  const interactiveElements = document.interactiveElements.map((element) => ({
+    ...element,
+    locator: element.locator && inFrames(frames, element.locator),
+  }));
+  return {
+    accessibilityTree: document.accessibilityTree,
+    controls: formatInteractiveElements({ ...document, interactiveElements }),
+  };
 }
 
 /** What to read of a page: the body, or the whole of a document that never gets one, such as a picture opened by its
  * address. Waiting for a body there would only end with the time limit. */
 const PAGE_CONTENT = 'body, frameset, :root:not(html)';
 
-async function capturePageObservationOnce(page: Page): Promise<PageObservation> {
-  const [accessibilityTree, faults, browserMessage, domHandle] = await Promise.all([
-    page.locator(PAGE_CONTENT).ariaSnapshot({ timeout: BUSY_PAGE_TIMEOUT_MS }),
-    observePageFaults(page),
-    readBrowserMessage(page),
-    page.evaluateHandle((contentOverflows) => {
+async function observeDocument(frame: Frame): Promise<DocumentObservation> {
+  const [accessibilityTree, browserMessage, domHandle] = await Promise.all([
+    frame.locator(PAGE_CONTENT).ariaSnapshot({ timeout: BUSY_PAGE_TIMEOUT_MS }),
+    readBrowserMessage(frame),
+    frame.evaluateHandle((contentOverflows) => {
       const selector = [
         'a',
         'button',
@@ -267,32 +333,11 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
         });
       }
 
-      const allFrames = Array.from(document.querySelectorAll('iframe'));
-      const frames: FrameObservation[] = allFrames.slice(0, 20).map((frame) => {
-        const title = frame.title.trim() || undefined;
-        const name = frame.name.trim() || undefined;
-        const rawSrc = frame.getAttribute('src')?.trim() || undefined;
-        const src = rawSrc || undefined;
-        return {
-          title,
-          name,
-          src,
-          locator: title
-            ? `iframe[title=${JSON.stringify(title)}]`
-            : name
-              ? `iframe[name=${JSON.stringify(name)}]`
-              : rawSrc && !/[?#]/.test(rawSrc) && rawSrc.length <= 200
-                ? `iframe[src=${JSON.stringify(rawSrc)}]`
-                : undefined,
-        };
-      });
       const listed = nearestToScreen(interactiveNodes, 80);
       return {
         observation: {
           interactiveElements: listed.map((index) => interactiveElements[index]!),
           interactiveOmitted: interactiveNodes.length - listed.length,
-          frames,
-          framesOmitted: Math.max(0, allFrames.length - 20),
         },
         nodes: listed.map((index) => interactiveNodes[index]!),
       };
@@ -403,7 +448,7 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
   ]);
   try {
     const domObservation = await domHandle.evaluate((dom) => dom.observation);
-    const matchesOf = matchesAmong(page, await domHandle.getProperty('nodes'));
+    const matchesOf = matchesAmong(frame, await domHandle.getProperty('nodes'));
     await Promise.all(
       domObservation.interactiveElements.map(async (element, index) => {
         const { attributeLocators = [], locatorCandidates = [] } = element;
@@ -418,7 +463,6 @@ async function capturePageObservationOnce(page: Page): Promise<PageObservation> 
     );
     return {
       accessibilityTree: truncateAccessibilityTree(accessibilityTree),
-      faults,
       browserMessage,
       ...domObservation,
     };
@@ -441,12 +485,12 @@ type MatchesOf = (locator: string) => Promise<LocatorMatches | undefined>;
  * Asks the page once for each locator, for all listed controls together. Every row of a table can have an "Edit"
  * button, and searching a long page again for each of them takes seconds.
  */
-function matchesAmong(page: Page, nodes: JSHandle<HTMLElement[]>): MatchesOf {
+function matchesAmong(frame: Frame, nodes: JSHandle<HTMLElement[]>): MatchesOf {
   const asked = new Map<string, Promise<LocatorMatches | undefined>>();
   return (locator) => {
     const known = asked.get(locator);
     if (known) return known;
-    const matches = page
+    const matches = frame
       .locator(locator)
       .evaluateAll((found, listed) => {
         const positions = new Map(found.map((element, position) => [element as Element, position]));
@@ -483,9 +527,12 @@ async function ownLocator(
   return shared ? `${shared.candidate} >> nth=${shared.position}` : candidates[0];
 }
 
-function formatPageObservation(observation: PageObservation): string {
-  const interactive = observation.interactiveElements.length
-    ? observation.interactiveElements
+function formatInteractiveElements({
+  interactiveElements,
+  interactiveOmitted,
+}: Pick<DocumentObservation, 'interactiveElements' | 'interactiveOmitted'>): string {
+  const interactive = interactiveElements.length
+    ? interactiveElements
         .map((element) => {
           const identity = [element.role, element.name ? JSON.stringify(element.name) : undefined]
             .filter(Boolean)
@@ -500,19 +547,22 @@ function formatPageObservation(observation: PageObservation): string {
         })
         .join('\n')
     : '(none detected)';
-  const interactiveNote = observation.interactiveOmitted
-    ? `\n... ${observation.interactiveOmitted} ${ELEMENTS_LEFT_OUT}`
-    : '';
+  return `${interactive}${interactiveOmitted ? `\n... ${interactiveOmitted} ${ELEMENTS_LEFT_OUT}` : ''}`;
+}
+
+function formatPageObservation(observation: PageObservation): string {
   const frames = observation.frames.length
     ? observation.frames
         .map(
           (frame) =>
-            `- iframe${frame.title ? ` title=${JSON.stringify(frame.title)}` : ''}${frame.name ? ` name=${JSON.stringify(frame.name)}` : ''}${frame.src ? ` src=${frame.src}` : ''}${frame.locator ? ` | frame selector: ${frame.locator}` : ''}`,
+            `- iframe${frame.title ? ` title=${JSON.stringify(frame.title)}` : ''}${frame.name ? ` name=${JSON.stringify(frame.name)}` : ''}${frame.src ? ` src=${frame.src}` : ''}${frame.visible ? '' : ' | not visible'} | frame selector: ${frame.selector}`,
         )
         .join('\n')
     : '(none detected)';
   const framesNote = observation.framesOmitted
     ? `\n... ${observation.framesOmitted} more frames are on the page and not listed`
     : '';
-  return `${formatPageFaults(observation.faults)}Accessibility tree:\n${observation.accessibilityTree}\n\nInteractive elements:\n${interactive}${interactiveNote}\n\nFrames:\n${frames}${framesNote}${formatBrowserMessage(observation.browserMessage)}`;
+  const page = `${formatPageFaults(observation.faults)}Accessibility tree:\n${observation.accessibilityTree}\n\nInteractive elements:\n${formatInteractiveElements(observation)}\n\nFrames:\n${frames}${framesNote}`;
+  const inside = formatFrameSections(observation.inside, page.length, MODEL_SNAPSHOT_MAX_CHARS);
+  return `${page}${inside}${formatBrowserMessage(observation.browserMessage)}`;
 }

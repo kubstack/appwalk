@@ -582,6 +582,7 @@ export class Exploration {
       ...(toolResult.expectation
         ? { expectation: this.redactor.redact(toolResult.expectation) as StepResult['expectation'] }
         : {}),
+      ...(toolResult.usedFrame ? { usedFrame: this.redactor.text(toolResult.usedFrame) } : {}),
       ...(toolResult.dialogs ? { dialogs: this.redactor.redact(toolResult.dialogs) as StepResult['dialogs'] } : {}),
     };
     return { result, activePage };
