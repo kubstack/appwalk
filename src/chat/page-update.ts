@@ -7,7 +7,7 @@ const CONTEXT_LINES = 2;
 
 const UNCHANGED = 'The page is unchanged.';
 /** A note on what the action did, not on the page: it says something new even when it reads as the one before. */
-const ACTION_NOTE = /^(?:Browser message: |Keyboard: |Download - |Still loading: )/;
+const ACTION_NOTE = /^(?:Browser message: |Browser dialog: |Keyboard: |Download - |Still loading: )/;
 
 export function pageIn(text: string): string | undefined {
   return PAGE.exec(text)?.[1];

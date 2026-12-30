@@ -57,6 +57,9 @@ function renderStep(step: ReportStep): string {
     step.error
       ? `<div class="step-note critical">${escapeHtml(step.errorLabel ?? 'Action failed')}: ${escapeHtml(summarizeReason(step.error))}</div>`
       : '',
+    ...(step.dialogs ?? []).map(
+      (message) => `<div class="step-note muted">browser dialog: “${escapeHtml(message)}”</div>`,
+    ),
     step.expectation ? renderExpectation(step.expectation) : '',
     step.safetyBlocked
       ? `<div class="step-note warning">Safety policy blocked ${plural(step.safetyBlocked, 'request')}</div>`

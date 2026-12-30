@@ -630,3 +630,47 @@ test('a generated test waits for a tab that the application opens slowly', async
   );
   assert.equal(status, 0, output);
 });
+
+const DIALOGS_PAGE = `<!doctype html><h1>Tasks</h1><ul></ul>
+<button id="new" onclick="setTimeout(() => { const name = prompt('Name?'); if (name) document.querySelector('ul').innerHTML += '<li>' + name + '</li>'; }, 300)">New</button>
+<button id="void" onclick="if (confirm('Void?')) document.querySelector('ul').innerHTML = ''">Void</button>
+<button id="finish" onclick="alert('Cannot finish')">Finish</button>`;
+
+test('a generated test answers the dialogs of its flow as the run did and checks what they said', async () => {
+  const opened = (name: string, input: Record<string, unknown>, message: string): EvidenceEntry => ({
+    ...entry(name, input),
+    result: { url: 'http://app.test/', snapshot: '', dialogs: [{ type: 'alert', message, accepted: true }] },
+  });
+  const check = (assertion: 'dialogSaid' | 'visible', target: { locator?: string; value?: string }): EvidenceEntry => {
+    const input = { expectationIndex: 1, assertion, ...target };
+    return {
+      ...entry('verifyExpectation', input),
+      result: { url: 'http://app.test/', snapshot: '', expectation: { ...input, status: 'met', detail: 'met' } },
+    };
+  };
+  const flow = (name: string, said: string) => ({
+    name,
+    entries: [
+      entry('handleDialog', { behavior: 'accept', text: 'Buy milk' }),
+      opened('click', { locator: '#new' }, 'Name?'),
+      // Nobody prepared an answer for this one, so it is cancelled and the item stays.
+      opened('click', { locator: '#void' }, 'Void?'),
+      check('visible', { locator: 'text="Buy milk"' }),
+      entry('reopenBrowser'),
+      opened('click', { locator: '#finish' }, 'Cannot finish'),
+      check('dialogSaid', { value: said }),
+    ],
+  });
+  const run = await runGeneratedSuite(
+    [flow('Says it', 'Cannot finish'), flow('Says something else', 'Assign an owner')],
+    '',
+    (_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(DIALOGS_PAGE);
+    },
+  );
+
+  assert.match(run.output, /1 failed/, run.output);
+  assert.match(run.output, /1 passed/, run.output);
+  assert.match(run.output, /Expected substring: "Assign an owner"/);
+});

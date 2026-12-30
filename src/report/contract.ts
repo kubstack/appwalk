@@ -104,6 +104,8 @@ export interface ReportStep {
   value?: string;
   /** The outcome of a `verifyExpectation` step. */
   expectation?: ReportStepExpectation;
+  /** What the dialogs of the browser said after the step. */
+  dialogs?: string[];
   error?: string;
   errorLabel?: string;
   safetyBlocked?: number;

@@ -12,9 +12,7 @@ import {
   pressKey,
   scroll,
   select,
-  clearUnusedDialogHandler,
   clearUnusedRouteHandlers,
-  handleDialog,
   simulateFailure,
   simulateLatency,
   type BrowserLifecycle,
@@ -31,25 +29,6 @@ test('burst enforces its count limit even when called outside tool dispatch', as
       burst(page, 'click', '#target', count),
       /burst: count must be a safe integer between 1 and 20\./,
     );
-  }
-});
-
-test('dialog handlers are discarded when the following action does not consume them', async () => {
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const page = await browser.newPage();
-    await page.setContent('<main id="ready">Ready</main>');
-
-    await executeToolCall(page, { id: '1', name: 'handleDialog', input: { behavior: 'accept' } });
-    const result = await executeToolCall(page, { id: '2', name: 'waitFor', input: { locator: '#ready' } });
-
-    assert.match(
-      result.snapshot,
-      /dialog handler was armed but no dialog appeared during this action; it was discarded/,
-    );
-    assert.equal(clearUnusedDialogHandler(page), false);
-  } finally {
-    await browser.close();
   }
 });
 
@@ -107,25 +86,6 @@ test('network simulation handlers unroute even when settling the route fails', a
   assert.equal(await clearUnusedRouteHandlers(latencyPage), 1);
   assert.equal(failureUnroutes, 2);
   assert.equal(latencyUnroutes, 2);
-});
-
-test('clearUnusedDialogHandler removes the exact armed listener', () => {
-  let armedListener: unknown;
-  let removedListener: unknown;
-  const page = {
-    once: (_event: string, listener: unknown) => {
-      armedListener = listener;
-    },
-    off: (_event: string, listener: unknown) => {
-      removedListener = listener;
-    },
-  } as unknown as import('playwright').Page;
-
-  handleDialog(page, 'dismiss');
-
-  assert.equal(clearUnusedDialogHandler(page), true);
-  assert.equal(removedListener, armedListener);
-  assert.equal(clearUnusedDialogHandler(page), false);
 });
 
 test('navigate rejects non-web URLs before calling Playwright', async () => {

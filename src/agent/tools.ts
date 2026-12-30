@@ -2,6 +2,7 @@ import type { Locator, Page } from 'playwright';
 import { expect } from 'playwright/test';
 import * as actions from '../browser/actions.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
+import { describeDialogs, watchDialogs } from '../browser/dialog.js';
 import { DISPLAY_FAULTS, displayFaultsOf, isDisplayFault } from '../browser/display-faults.js';
 import { textsOf } from '../browser/element-text.js';
 import { forgetKey, hasKeyboardFocus, whyNoFocusToKeep } from '../browser/keyboard-focus.js';
@@ -9,7 +10,7 @@ import { pageFitsWidth } from '../browser/page-width.js';
 import { toStepResult } from '../browser/snapshot.js';
 import { resolveLocator } from '../browser/locator.js';
 import type { ToolCall } from '../providers/provider.js';
-import type { ExpectationAssertion, ExpectationObservation, StepResult } from '../types.js';
+import type { BrowserDialog, ExpectationAssertion, ExpectationObservation, StepResult } from '../types.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { assertOriginAllowed } from '../safety/origin-policy.js';
@@ -80,6 +81,9 @@ function incompleteCheck(check: ExpectationCheck, matcher: ExpectationMatcher): 
     if (value === '' && assertion === 'containsText') {
       return 'The containsText check was given an empty value, which every text contains, so it proves nothing.';
     }
+    if (value === '' && assertion === 'dialogSaid') {
+      return 'The dialogSaid check was given an empty value, so it does not say what to look for.';
+    }
     if (value === '' && assertion === 'urlContains') {
       return 'The urlContains check was given an empty value, which every URL contains, so it proves nothing.';
     }
@@ -128,6 +132,10 @@ function outcomeDetail(check: ExpectationCheck, met: boolean, received: unknown)
       return met
         ? 'An element has the keyboard focus.'
         : 'The last key left the keyboard focus on no element, so the next one starts from the top of the page.';
+    case 'dialogSaid':
+      return met
+        ? 'A browser dialog of this flow said the expected text.'
+        : `No browser dialog of this flow said the expected text. ${received ? `They said: ${JSON.stringify(received)}.` : 'There was none.'}`;
     case 'lacksFault':
       return met
         ? `Locator ${locator} is shown without the fault ${check.value}.${received ? ` Something else is wrong with it: ${String(received)}.` : ''}`
@@ -174,6 +182,8 @@ function measurementOf(
       return () => pageFitsWidth(page);
     case 'focus':
       return () => hasKeyboardFocus(page);
+    case 'dialog':
+      return () => Promise.resolve(watchDialogs(page.context()).said());
     case 'display':
       return (timeoutMs) => displayFaultsOf(locator!, timeoutMs);
     case 'page':
@@ -389,6 +399,13 @@ export async function verifyExpectation(
 /** What may come between a key and the check of where it left the focus. */
 const KEEPS_LAST_KEY = new Set(['verifyExpectation', 'waitFor']);
 
+/** The actions that only prepare something for the next one. */
+export const PREPARES_NEXT_ACTION: ReadonlySet<string> = new Set([
+  'handleDialog',
+  'simulateFailure',
+  'simulateLatency',
+]);
+
 /**
  * Tracks every page that has ever been the active tab within one flow, keyed by a stable id assigned
  * in opening order ("tab-0" is the tab the flow started on). Only `openTab`/`switchTab` (Talia) read
@@ -409,6 +426,26 @@ export interface TabRegistryHandle {
   tabs: TabRegistry;
 }
 
+/** Discards what was prepared for an action once it is over, and tells of that and of the dialogs it met. */
+async function finishAction(page: Page, name: string): Promise<{ dialogs: BrowserDialog[]; notes: string[] }> {
+  const shown = watchDialogs(page.context()).takeNew();
+  const notes = describeDialogs(shown);
+  if (!PREPARES_NEXT_ACTION.has(name)) {
+    const unused = await actions.clearUnusedTransientHandlers(page);
+    if (unused.dialog)
+      notes.push('No browser dialog opened during this action, so the answer prepared for it was discarded.');
+    if (unused.routes > 0)
+      notes.push(`${unused.routes} unused network simulation handler(s) were discarded after this action.`);
+  }
+  return { dialogs: shown.map(({ dialog }) => dialog), notes };
+}
+
+function withNotes(error: unknown, notes: readonly string[]): unknown {
+  if (notes.length === 0) return error;
+  const message = error instanceof Error ? error.message : String(error);
+  return new Error([message, ...notes].join(' '), { cause: error });
+}
+
 /**
  * Registering a popup into the tab registry (attachPopupDetection, orchestrate.ts) is invisible to
  * the model on its own — nothing about that registration reaches the text the model actually reads.
@@ -426,27 +463,12 @@ export async function executeToolCall(
   const definition = TOOL_DEFINITIONS.find((tool) => tool.name === call.name);
   if (!definition)
     throw new Error(`Unknown tool: ${call.name}. Use one of: ${TOOL_DEFINITIONS.map(({ name }) => name).join(', ')}.`);
-  const armsHandlers = new Set(['handleDialog', 'simulateFailure', 'simulateLatency']);
-  const cleanupTransientHandlers = async (): Promise<string[]> => {
-    if (armsHandlers.has(call.name)) return [];
-    const cleanup = await actions.clearUnusedTransientHandlers(page);
-    const notes: string[] = [];
-    if (cleanup.dialog)
-      notes.push('The dialog handler was armed but no dialog appeared during this action; it was discarded.');
-    if (cleanup.routes > 0)
-      notes.push(`${cleanup.routes} unused network simulation handler(s) were discarded after this action.`);
-    return notes;
-  };
+  const dialogWatch = watchDialogs(page.context());
   let validatedInput: Record<string, unknown>;
   try {
     validatedInput = validateToolInput(definition, call.input);
   } catch (error) {
-    const notes = await cleanupTransientHandlers();
-    if (notes.length > 0) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`${message} ${notes.join(' ')}`, { cause: error });
-    }
-    throw error;
+    throw withNotes(error, (await finishAction(page, call.name)).notes);
   }
   if (call.name !== 'verifyExpectation') await rememberPage(page);
   if (!KEEPS_LAST_KEY.has(call.name)) forgetKey(page);
@@ -455,17 +477,15 @@ export async function executeToolCall(
   try {
     result = await dispatchToolCall(page, { ...call, input: validatedInput }, tabs, runtime);
   } catch (error) {
-    const notes = await cleanupTransientHandlers();
-    if (notes.length > 0) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`${message} ${notes.join(' ')}`, { cause: error });
-    }
-    throw error;
+    throw withNotes(error, (await finishAction(page, call.name)).notes);
   }
-  const cleanupNotes = await cleanupTransientHandlers();
-  if (cleanupNotes.length > 0) {
-    result = { ...result, snapshot: `${result.snapshot}\n\n${cleanupNotes.join(' ')}` };
-  }
+  if (result.activePage) watchDialogs(result.activePage.context()).continueFrom(dialogWatch);
+  const { dialogs, notes } = await finishAction(page, call.name);
+  result = {
+    ...result,
+    snapshot: [result.snapshot, ...notes].join('\n\n'),
+    ...(dialogs.length > 0 ? { dialogs } : {}),
+  };
   if (call.name !== 'verifyExpectation') {
     // The action got through, so what it named was there.
     for (const key of ['locator', 'source', 'target']) {
@@ -579,7 +599,10 @@ async function dispatchToolCall(
     case 'download':
       return actions.download(page, input.locator as string);
     case 'handleDialog':
-      actions.handleDialog(page, input.behavior as 'accept' | 'dismiss');
+      watchDialogs(page.context()).prepare({
+        accept: input.behavior === 'accept',
+        text: input.text as string | undefined,
+      });
       return toStepResult(page);
     case 'waitFor':
       return actions.waitFor(page, input.locator as string);

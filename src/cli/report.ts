@@ -17,9 +17,13 @@ import { personaGroupOf, PERSONAS } from '../agent/personas.js';
 import { pageFaultFindings, type RunPageFaults } from './page-fault-findings.js';
 import { runOutcome, type ExplorationBatch, type ExplorationRun } from './orchestrate.js';
 
+/** What a check of the browser's dialogs is about, as it names no element. */
+const DIALOG_TARGET = 'browser dialog';
+
 function reportStepValue(entry: EvidenceEntry, redactor: ExplorationBatch['redactor']): string | undefined {
   const input = redactor.redact(entry.toolCall?.input ?? {}) as Record<string, unknown>;
-  const value = input.value ?? input.key ?? input.mode;
+  const answer = input.behavior === 'dismiss' ? 'Cancel' : (input.text ?? 'OK');
+  const value = entry.toolCall?.name === 'handleDialog' ? answer : (input.value ?? input.key ?? input.mode);
   if (value === undefined) return undefined;
   return String(value);
 }
@@ -40,7 +44,9 @@ function reportSteps(
             ? `${input.source} -> ${input.target}`
             : typeof input.url === 'string'
               ? input.url
-              : undefined;
+              : input.assertion === 'dialogSaid'
+                ? DIALOG_TARGET
+                : undefined;
       return {
         number: index + 1,
         action: actionLabel(entry.toolCall!.name),
@@ -50,6 +56,7 @@ function reportSteps(
         errorLabel: entry.error ? errorLabel : undefined,
         safetyBlocked: entry.safetyBlocked,
         notSent: entry.notSent,
+        ...(entry.result?.dialogs ? { dialogs: entry.result.dialogs.map(({ message }) => message) } : {}),
         ...(entry.result?.expectation
           ? {
               expectation: {
