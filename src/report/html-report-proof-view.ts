@@ -1,7 +1,7 @@
 import type { ReportFlowTest } from './contract.js';
 import type { FlowView, ProblemView, ReportView } from './html-report-model.js';
 
-export const SKIPPED_TEST_NOTE = 'Skipped until you fill in a value that Appwalk had to hide.';
+export const SKIPPED_TEST_NOTE = 'Skipped until you fill in what Appwalk could not: a comment in the test says what.';
 
 /** What a test should do when it is run now. */
 export const EXPECTED_RESULT: Record<ReportFlowTest['expected'], string> = {

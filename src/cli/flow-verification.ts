@@ -13,6 +13,7 @@ import type { LlmProvider } from '../providers/provider.js';
 import type { ReportFlow, ReportResponseVariantAudit } from '../report/contract.js';
 import { extractResponseFixtures } from '../response/variants.js';
 import { findChangedData, type ChangedData } from '../verify/changed-data.js';
+import { CreatedNumberReader, findCreatedNumbers, type CreatedNumberSource } from '../verify/created-numbers.js';
 import { renameForReplay, type RenamedReplay } from '../verify/own-names.js';
 import {
   expectedObservations,
@@ -78,6 +79,7 @@ interface FlowReplay {
   /** The steps as they ran, under the names used while exploring. */
   steps: ReplayableStep[];
   renamed: RenamedReplay<ReplayableStep>;
+  createdNumbers: CreatedNumberReader;
 }
 
 /** Replays the discovered flows without the model, each in a clean session, and keeps what that confirms. */
@@ -169,7 +171,21 @@ export class FlowVerification {
     // What the flow created while it was explored is still in the application, so replay creates it under a new name.
     const renamed = renameForReplay(steps, entries, flow);
     const logger = this.session.logger.child({ flowIndex: index + 1 });
-    const replay: FlowReplay = { flow, index, logger, entries, steps, renamed };
+    const createdNumbers = new CreatedNumberReader(
+      findCreatedNumbers(
+        entries.map(({ toolCall, error, network }, at) => ({
+          toolCall: toolCall && renamed.steps[at]!.toolCall,
+          error,
+          network,
+          result: renamed.steps[at]!.result,
+        })),
+        flow,
+        renamed.freshPart,
+      ),
+      renamed.freshPart,
+      [...this.record.entries.flatMap(({ result }) => (result ? [result] : [])), ...this.replayedPages],
+    );
+    const replay: FlowReplay = { flow, index, logger, entries, steps, renamed, createdNumbers };
 
     let replayed: Awaited<ReturnType<FlowVerification['replay']>>;
     try {
@@ -242,12 +258,13 @@ export class FlowVerification {
   }
 
   private async replay(replay: FlowReplay): Promise<{ result: ReplayResult; recorder: EvidenceRecorder }> {
-    const { renamed, index } = replay;
+    const { renamed, createdNumbers, index } = replay;
     const execution = await executeReplay({
       ...this.replaySetup(replay),
       actions: extractActions(renamed.steps),
       expectedExpectations: expectedObservations(renamed.steps),
       signInAgain: endsSession(this.record.entries),
+      createdNumbers,
     });
     this.browser = execution.replayBrowser;
     const { replayResult: result, replayRecorder: recorder } = execution;
@@ -357,13 +374,14 @@ export class FlowVerification {
     logger.warn(`Flow ${index + 1}: finding confirmed`);
   }
 
-  private confirmedFlow({ flow, index, entries, renamed }: FlowReplay): ConfirmedFlow {
+  private confirmedFlow({ flow, index, entries, renamed, createdNumbers }: FlowReplay): ConfirmedFlow {
     const { args, credentials, guardOptions, persona, redactor, runId } = this.session;
     return {
       name: flow.finalText || 'Flow ' + (index + 1),
       title: flow.title,
       entries,
       ownNames: renamed.ownNames.length > 0 ? renamed.ownNames : undefined,
+      createdNumbers: nonEmpty(createdNumbers.sourcesForTest()),
       startUrl: codegenStartUrl(index, toPersistedAddress(flow.startAddress, redactor, credentials)),
       responseFixtures: extractResponseFixtures(
         entries,
@@ -402,7 +420,7 @@ export class FlowVerification {
       // A scenario answers with the responses captured while exploring, which hold the names used then.
       actions: extractActions(replay.steps),
       expectedExpectations: expectedObservations(replay.steps),
-      baselineReplayResult: replay.renamed.asExplored(baselineResult),
+      baselineReplayResult: replay.createdNumbers.asExplored(replay.renamed.asExplored(baselineResult)),
       responseVariantAudit: audit,
       evidenceLog: this.record.evidenceLog,
       persist: this.record.persist,
@@ -448,6 +466,10 @@ function reportsPageFault(
     problemPageFault === faultLabelOf(fault) ||
     (fault === 'wide' && measured.length > 0 && measured.length === checks.length)
   );
+}
+
+function nonEmpty(sources: CreatedNumberSource[]): CreatedNumberSource[] | undefined {
+  return sources.length > 0 ? sources : undefined;
 }
 
 function responseVariantAudit(

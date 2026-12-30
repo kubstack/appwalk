@@ -2,11 +2,9 @@ import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
 import type { ToolCall } from '../providers/provider.js';
 import type { StepResult } from '../types.js';
 import { pageFaultSightings, type PageFaultSighting } from '../verify/page-fault-sightings.js';
-import { CreatedNumbers } from './created-numbers.js';
 import { lastStepResult } from './loop-helpers.js';
 import type { FlowOutcome, LoopStep } from './loop-types.js';
 import type { Persona } from './personas.js';
-import { flowOrigins, isSuccessfulStateChange } from './state-change.js';
 import {
   FinalPageMarks,
   performedAnyAction,
@@ -53,7 +51,6 @@ export class ActiveFlow {
   /** Whether the agent was told, as it ended the exploration, that this flow is not recorded. */
   askedToReport = false;
   private readonly startMarks: RecordMarks;
-  private readonly createdNumbers: CreatedNumbers;
   private readonly finalPage: FinalPageMarks;
   /** Network activity of this flow's `burst` steps alone — see `looksLikeStability` in verification.ts for why the
    * `stability` mode needs this narrower scope instead of the whole flow's network. */
@@ -73,7 +70,6 @@ export class ActiveFlow {
     this.startUrl = start.url;
     this.startSnapshot = start.snapshot;
     this.startMarks = markRecords(recorder);
-    this.createdNumbers = new CreatedNumbers(start.snapshot);
     this.finalPage = new FinalPageMarks(start.url, this.startMarks.network, this.startMarks.runtimeErrors);
   }
 
@@ -82,14 +78,9 @@ export class ActiveFlow {
     this.burstNetwork = (this.burstNetwork ?? []).concat(this.networkSince(before));
   }
 
-  /** Records what a successful action did. Returns the created records its target names, by the number they got. */
-  actionFinished(target: string, result: StepResult, before: RecordMarks): string[] {
+  /** Records where a successful action led. */
+  actionFinished(result: StepResult, before: RecordMarks): void {
     this.finalPage.actionFinished(result.url, before.network, before.runtimeErrors);
-    const origins = flowOrigins(this.startUrl, result.url);
-    const wrote = this.networkSince(before).some((entry) => isSuccessfulStateChange(entry, origins));
-    const named = this.createdNumbers.namedIn(target);
-    this.createdNumbers.observe(result.snapshot, wrote);
-    return named;
   }
 
   /** What Appwalk itself announced about the pages of the flow. */

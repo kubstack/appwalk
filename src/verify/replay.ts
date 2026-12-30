@@ -4,7 +4,7 @@ import type { TabRegistryHandle, ToolRuntime } from '../agent/tools.js';
 import type { VerificationMode } from '../agent/verification.js';
 import { FinalPageMarks, verifyFlow } from '../agent/verification.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
-import { captureSnapshot } from '../browser/snapshot.js';
+import { captureSnapshot, toStepResult } from '../browser/snapshot.js';
 import { isEmptyFault, lastingEmptyFault } from '../browser/page-faults.js';
 import { isApplicationError } from '../evidence/application-error.js';
 import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
@@ -14,6 +14,7 @@ import type { ExpectationObservation, StepResult } from '../types.js';
 import type { Logger } from '../logging/logger.js';
 import { flowOrigins, isFlowRequest } from '../agent/state-change.js';
 import type { BlockedRequest } from '../safety/guard.js';
+import type { CreatedNumberReader } from './created-numbers.js';
 import { pageFaultSightings, type PageFaultSighting } from './page-fault-sightings.js';
 
 export interface ReplayResult {
@@ -153,6 +154,8 @@ export async function replay(
   /** The same policies and browser services exploration ran with: request safety (including direct
    * apiRequest calls), the upload directory, and the lifecycle that prepares replacement contexts/pages. */
   runtime?: ToolRuntime,
+  /** Gives the steps the numbers that the records of this replay get. Without it they keep the recorded ones. */
+  createdNumbers?: CreatedNumberReader,
 ): Promise<ReplayResult> {
   const flowStartUrl = page.url();
   const flowStartSnapshot = await captureSnapshot(page);
@@ -205,7 +208,9 @@ export async function replay(
   // Evaluate it against the captured initial state, but only after the fixture matcher confirms it.
   await checkVariantExpectation(-1, actions.length === 0);
 
-  for (const [index, action] of actions.entries()) {
+  createdNumbers?.observe(start, -1);
+  for (const [index, recorded] of actions.entries()) {
+    let action = recorded;
     logger?.debug('replay.step_started', 'Replay action started', {
       stepIndex: index,
       action: action.name,
@@ -216,11 +221,13 @@ export async function replay(
     try {
       const timeoutMs = stepTimeoutMs(action);
       page.setDefaultTimeout(timeoutMs);
+      if (createdNumbers) action = { ...action, input: await createdNumbers.renew(action.input, page, toStepResult) };
       const result = await executeToolCall(page, action, tabRegistryHandle.tabs, {
         ...runtime,
         checkTimeoutMs: timeoutMs,
       });
       steps.push(result);
+      createdNumbers?.observe(result, index);
       finalUrl = result.url;
       finalPage.actionFinished(result.url, networkBeforeStep, runtimeErrorsBeforeStep);
       if (result.activePage) {
@@ -263,7 +270,7 @@ export async function replay(
   const finalSnapshot = steps[steps.length - 1]?.snapshot ?? flowStartSnapshot;
   const replayedExpectations = steps.flatMap((step) => (step.expectation ? [step.expectation] : []));
   const expectationsReproduced =
-    expectedExpectations.every((expected, index) => {
+    (createdNumbers?.fill(expectedExpectations) ?? expectedExpectations).every((expected, index) => {
       const actual = replayedExpectations[index];
       return Boolean(
         actual &&
