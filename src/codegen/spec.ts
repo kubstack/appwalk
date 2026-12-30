@@ -22,13 +22,21 @@ import { findCredentialReferences, type CredentialKind } from '../security/crede
 import { ENCODED_REDACTED_VALUE, REDACTED_VALUE, containsRedactedValue } from '../security/redaction.js';
 import { assertRelativeUploadPath, type UploadInputPolicy } from '../security/upload-inputs.js';
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
+import { GENERATED_CREATED_NUMBER_HELPER } from './templates/created-number-template.js';
 import { GENERATED_DIALOGS_HELPER } from './templates/dialogs-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
+import { replaceNumbers, type CreatedNumberSource } from '../verify/created-numbers.js';
 import { withoutRelativeTimes } from '../verify/relative-times.js';
 import { onlyOpenedPages, textWithAnyNumbers, withAnyNumbers, withoutNumbers } from './changing-numbers.js';
-import { UNIQUE_VARIABLE, useUniqueVariable } from './fresh-names.js';
+import {
+  createdNumberMark,
+  createdNumbersIn,
+  readCreatedNumber,
+  UNIQUE_VARIABLE,
+  useTestVariables,
+} from './test-variables.js';
 import { EXPECTATION_MATCHERS, isMeasured } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { DISPLAY_FAULTS_NAME, DISPLAY_FAULTS_SOURCE } from '../browser/display-faults.js';
@@ -72,6 +80,8 @@ export interface FlowEntries {
   /** Names the flow gave to records it created (see `findOwnNames`). Its test makes them new on every run; a derived
    * flow has none, since the captured responses it runs on hold the names used while exploring. */
   ownNames?: string[];
+  /** Numbers the application gave to records the flow created and used, with where its test reads the new ones. */
+  createdNumbers?: CreatedNumberSource[];
   /** Observed JSON responses to replay deterministically before the flow starts. */
   responseFixtures?: ResponseFixture[];
   /** Stable identity of the baseline fixture set shared by this flow and its variants. */
@@ -378,6 +388,8 @@ function actionToStatement(
 
 const PROBLEM_UNCHECKED_COMMENT =
   '// Appwalk saw a problem in this flow, but no check failed: the test repeats what happened and does not catch the problem.';
+const NUMBER_UNKNOWN_COMMENT =
+  '// The application gives the record of this flow another number on every run, and no text on its pages tells which one is new,\n// so this test is skipped. Find the new record in some other way, then change test.fixme to test.';
 const PROBLEM_CHECK_COMMENT = '// Did not hold when Appwalk ran this flow: the test fails until the problem is fixed.';
 
 /** The checks that show the problem of a flow, or undefined for a flow that reports none. */
@@ -535,6 +547,33 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
     throw new Error('Cannot generate expectation: expectedCount must be a non-negative safe integer.');
   }
   return observation as unknown as ExpectationObservation;
+}
+
+/** The steps with the numbers of the created records marked, from the step on after which a test can read them. */
+function withMarkedNumbers(
+  toolCalls: readonly EvidenceEntry[],
+  numbers: readonly CreatedNumberSource[],
+): EvidenceEntry[] {
+  return toolCalls.map((entry, position) => {
+    const readable = numbers.flatMap(({ number, afterStep }, index) =>
+      afterStep < position ? [[number, createdNumberMark(index)] as const] : [],
+    );
+    if (readable.length === 0) return entry;
+    const marked = replaceNumbers(
+      { toolCall: entry.toolCall, expectation: entry.result?.expectation },
+      new Map(readable),
+    );
+    return {
+      ...entry,
+      toolCall: marked.toolCall,
+      ...(marked.expectation ? { result: { ...entry.result!, expectation: marked.expectation } } : {}),
+    };
+  });
+}
+
+/** Whether the test of a flow would need the number of a record that no place on the page tells from others. */
+function lacksCreatedNumber({ createdNumbers = [] }: FlowEntries): boolean {
+  return createdNumbers.some(({ pattern }) => pattern === undefined);
 }
 
 /** Closes every context a generated test opened itself. Playwright Test only closes contexts it created, and
@@ -771,7 +810,11 @@ function flowToTest(
   const accountName = accountNameOf(flow);
   const account = accountOf(options, flow);
   const entries = withoutRelativeTimes(withFreshNames(flow.entries, flow.ownNames ?? []));
-  const toolCalls = entries.filter((entry) => entry.toolCall && !entry.error && entry.toolCall.name !== 'flowComplete');
+  const createdNumbers = flow.createdNumbers ?? [];
+  const toolCalls = withMarkedNumbers(
+    entries.filter((entry) => entry.toolCall && !entry.error && entry.toolCall.name !== 'flowComplete'),
+    createdNumbers,
+  );
   // The evidence is a file; a step that sends the test to an address the run was never allowed to reach is refused
   // here, with the same policy the run applied, so a flow the run confirmed never fails to generate for it.
   const originPolicy = createOriginPolicy(options.url, options.allowedOrigins);
@@ -825,9 +868,13 @@ function flowToTest(
         setup,
       ),
       dialogsAnswered(toolCalls, index),
-      ...(checksAt.get(index) ?? []).flatMap((at) =>
-        checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, numbersMayChange(at)),
+      ...createdNumbers.flatMap(({ afterStep, pattern }, number) =>
+        afterStep === index && pattern !== undefined ? [readCreatedNumber(number, pattern)] : [],
       ),
+      ...(checksAt.get(index) ?? [])
+        .flatMap((at) => checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, numbersMayChange(at)))
+        // What a check saw after an earlier step can name a number that the test reads only later.
+        .filter((line) => createdNumbersIn(line).every((number) => createdNumbers[number]!.afterStep <= index)),
     ])
     .filter((line): line is string => line !== null)
     .map((line) => resolveCredentialReferences(line, accountName));
@@ -838,7 +885,9 @@ function flowToTest(
   // types the placeholder; the comment says what to do about it.
   const testCall = usesRedactedValue(flow)
     ? `// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.\n// Replace every ${REDACTED_VALUE} below (${ENCODED_REDACTED_VALUE} inside an address) with the real value, then change test.fixme to test.\ntest.fixme`
-    : 'test';
+    : lacksCreatedNumber(flow)
+      ? `${NUMBER_UNKNOWN_COMMENT}\ntest.fixme`
+      : 'test';
   const testHeader = `${problemNote}${testCall}`;
   // The check that shows a problem is what its test is about. How the flow ended was seen with the problem there, so it
   // may be part of it, and a test that also asked for that could fail for another reason or after the problem is fixed.
@@ -853,7 +902,7 @@ function flowToTest(
   const finalAssertion = assertion && bodyLines.includes(assertion) ? null : assertion;
   const body = [...bodyLines, finalAssertion]
     .filter((line): line is string => line !== null)
-    .map((line) => `  ${useUniqueVariable(line)}`)
+    .map((line) => `  ${useTestVariables(line)}`)
     .join('\n');
   const uniqueSetup = bodyLines.some((line) => line.includes(FRESH)) ? UNIQUE_VARIABLE : [];
   const patienceSetup = keepsPageBusy(toolCalls) ? ['test.slow();', `const expect = ${PATIENT_EXPECT_NAME};`] : [];
@@ -1110,6 +1159,8 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   if (hasFixtures) parts.push("import { installFixtures, loadScenario } from './fixtures.js';");
   const hasDialogs = flows.some((flow) => usesDialogs(flow.entries));
   if (hasDialogs) parts.push("import { Dialogs } from './dialogs.js';");
+  const readsCreatedNumbers = flows.some(({ createdNumbers = [] }) => createdNumbers.length > 0);
+  if (readsCreatedNumbers) parts.push("import { createdNumber } from './created-number.js';");
   if (hasDownload) parts.push("import { stat } from 'node:fs/promises';");
   if (flows.some((flow) => usesLocatorlessScroll(flow.entries))) {
     parts.push(
@@ -1162,8 +1213,9 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
       testTitle = `${titleRoot} (${suffix++})`;
     }
     usedTitles.add(testTitle);
-    const skipped = usesRedactedValue(flow);
-    if (skipped) fixmeTests.push(testTitle);
+    const usesRedacted = usesRedactedValue(flow);
+    if (usesRedacted) fixmeTests.push(testTitle);
+    const skipped = usesRedacted || lacksCreatedNumber(flow);
     const code = flowToTest(flow, options, testTitle, fixturePlan.scenarioNames[index]);
     tests.push({ title: testTitle, code, skipped, expected: expectedResultOf(flow) });
     units.push({
@@ -1188,6 +1240,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     artifacts: [
       { relativePath: 'consent.ts', content: GENERATED_CONSENT_HELPER },
       ...(hasDialogs ? [{ relativePath: 'dialogs.ts', content: GENERATED_DIALOGS_HELPER }] : []),
+      ...(readsCreatedNumbers ? [{ relativePath: 'created-number.ts', content: GENERATED_CREATED_NUMBER_HELPER }] : []),
       ...(needsCredentialFiles
         ? [
             { relativePath: 'auth.ts', content: GENERATED_AUTH_HELPER },

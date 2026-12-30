@@ -45,7 +45,8 @@ export function fillFreshNames<T>(value: T, freshPart: string): T {
   return mapStrings(value, (text) => text.replaceAll(FRESH, freshPart));
 }
 
-function mapStrings<T>(value: T, change: (text: string) => string): T {
+/** The same value with every string in it changed. */
+export function mapStrings<T>(value: T, change: (text: string) => string): T {
   if (typeof value === 'string') return change(value) as T;
   if (Array.isArray(value)) return value.map((item) => mapStrings(item, change)) as T;
   if (value && typeof value === 'object') {
@@ -58,6 +59,8 @@ function mapStrings<T>(value: T, change: (text: string) => string): T {
 export interface RenamedReplay<Step> {
   /** Names the flow gave to records it created. */
   ownNames: string[];
+  /** The letters that make those names new in this replay. */
+  freshPart: string;
   /** The steps to replay. */
   steps: Step[];
   /** The result of that replay under the names the flow was explored with, to compare the pages of the two. */
@@ -79,6 +82,7 @@ export function renameForReplay<Step extends Omit<NamedStep, 'result'>>(
   const withPages = steps.map((step, position) => ({ ...step, result: evidence[position]?.result }));
   return {
     ownNames,
+    freshPart,
     steps: fillFreshNames(withoutRelativeTimes(withFreshNames(withPages, ownNames)), freshPart),
     asExplored: (result) => ({
       ...result,

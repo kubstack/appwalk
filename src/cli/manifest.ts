@@ -12,6 +12,7 @@ import { appLogger } from './logger-state.js';
 import { codegenStartUrl, fixtureBaseId } from './run-types.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { accountsOf, DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
+import type { CreatedNumberSource } from '../verify/created-numbers.js';
 import { applyConfigGenerationInputs } from './args.js';
 import { loadAppwalkConfig, validateLogin } from '../config.js';
 import { createUploadInputPolicy } from '../security/upload-inputs.js';
@@ -33,6 +34,8 @@ export interface DiscoveryManifestFlow {
   startUrl: string;
   /** Names the flow gave to records it created (see `findOwnNames`); its test makes them new on every run. */
   ownNames?: string[];
+  /** The numbers of the records it created and used, with where its test reads the new ones. */
+  createdNumbers?: CreatedNumberSource[];
   responseFixtures?: ResponseFixture[];
   origin?: 'discovered' | 'derived';
   sourceFlowId?: number;
@@ -149,6 +152,7 @@ export function flowsFromManifest(
       entries: flowEntries,
       startUrl: codegenStartUrl(flow.runFlowIndex, flow.startUrl),
       ownNames: flow.ownNames,
+      createdNumbers: flow.createdNumbers,
       responseFixtures: flow.responseFixtures,
       origin: flow.origin,
       fixtureBaseId: fixtureBaseId(flow.runId, flow.runFlowIndex),

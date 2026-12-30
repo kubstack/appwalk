@@ -73,6 +73,15 @@ export function validateResponseVariant(value: unknown, path: string, issues: Ar
   }
 }
 
+function validateCreatedNumber(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
+  const item = recordAt(value, path, issues);
+  if (!item) return;
+  knownKeys(item, new Set(['number', 'afterStep', 'pattern']), path, issues);
+  requiredString(item, 'number', path, issues);
+  requiredInteger(item, 'afterStep', path, issues, 0);
+  optionalString(item, 'pattern', path, issues);
+}
+
 export function validateDiscoveryManifest(value: unknown): ArtifactValidationIssue[] {
   const issues: ArtifactValidationIssue[] = [];
   const path = 'manifest';
@@ -179,6 +188,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'endIndex',
         'startUrl',
         'ownNames',
+        'createdNumbers',
         'responseFixtures',
         'origin',
         'sourceFlowId',
@@ -210,6 +220,11 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
     optionalInteger(item, 'sourceFlowId', flowPath, issues, 1);
     optionalString(item, 'scenarioId', flowPath, issues);
     if (has(item, 'ownNames')) validateStringArray(item.ownNames, `${flowPath}.ownNames`, issues);
+    if (has(item, 'createdNumbers')) {
+      arrayAt(item.createdNumbers, `${flowPath}.createdNumbers`, issues)?.forEach((source, position) =>
+        validateCreatedNumber(source, `${flowPath}.createdNumbers[${position}]`, issues),
+      );
+    }
     if (has(item, 'responseFixtures')) {
       const fixtures = arrayAt(item.responseFixtures, `${flowPath}.responseFixtures`, issues);
       fixtures?.forEach((fixture, fixtureIndex) =>

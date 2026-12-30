@@ -542,7 +542,7 @@ export class Exploration {
     await this.record(step, flow);
     const steps = this.history.slice(flow.startIndex);
     if (result) await flow.pictures.stepDone(steps, flow.pageFaults(steps));
-    const notes = [...notesOn(flow, steps, toolCall, blocked, before), ...this.leftOutNotes()];
+    const notes = [...notesOn(flow, steps, blocked, before), ...this.leftOutNotes()];
     if (this.stepsRemaining > 0) this.actionCount += cost;
     else flow.checkStepsBeyondBudget += 1;
     // The budget is not a note: a context checkpoint carries the notes over and states the budget itself.
@@ -650,7 +650,6 @@ export class Exploration {
 function notesOn(
   flow: ActiveFlow,
   steps: readonly LoopStep[],
-  toolCall: ToolCall,
   blocked: readonly BlockedRequest[],
   before: RecordMarks,
 ): string[] {
@@ -670,12 +669,6 @@ function notesOn(
   if (!result) return notes;
   const calls = pageRequestsNote(flow.networkSince(before));
   if (calls) notes.push(calls);
-  const target = [toolCall.input.locator, toolCall.input.url].filter((value) => typeof value === 'string').join(' ');
-  const named = flow.actionFinished(target, result, before);
-  if (named.length > 0) {
-    notes.push(
-      `This target names ${named.join(', ')}, which first appeared after this flow's own change, so it most likely identifies the record this flow created. That record gets another number on the next run, where this target would find an old one: reach it by its place in its list (nth=0 or nth=-1) or by text without the number.`,
-    );
-  }
+  flow.actionFinished(result, before);
   return notes;
 }
