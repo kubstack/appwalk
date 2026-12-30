@@ -8,8 +8,7 @@ import test from 'node:test';
 import { listen, runCli, scriptedModel, type ScriptedStep } from '../scripted-model.js';
 
 /** Notes kept on the server, each on its own numbered page, for one user whose session ends when they sign out. */
-function notesApplication({ failsLogin = () => false }: { failsLogin?: (visit: number) => boolean } = {}) {
-  let loginVisits = 0;
+function notesApplication({ failsLogin = () => false }: { failsLogin?: (notesSoFar: number) => boolean } = {}) {
   const notes = new Map<number, string>();
   const sessions = new Set<string>();
   let nextId = 1;
@@ -29,7 +28,7 @@ function notesApplication({ failsLogin = () => false }: { failsLogin?: (visit: n
       };
       const session = /session=(\w+)/.exec(req.headers.cookie ?? '')?.[1];
       if (req.url === '/login') {
-        if (req.method !== 'POST' && failsLogin((loginVisits += 1)))
+        if (req.method !== 'POST' && failsLogin(notes.size))
           return page('<form><input name="p" type="password"></form><p>Try again later</p>');
         if (req.method !== 'POST')
           return page(
@@ -170,8 +169,8 @@ test('flows replay, and their tests run again and again, over the records earlie
 
 test('a replay that cannot sign in is reported on its flow, and the other flows are still replayed', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'appwalk-failed-login-'));
-  // Exploration signs in on the first visit; the first flow's replay does on the second.
-  const { server } = notesApplication({ failsLogin: (visit) => visit === 2 });
+  // Once both flows are explored. The replay of the second one starts from the stored state and needs no login.
+  const { server } = notesApplication({ failsLogin: (notesSoFar) => notesSoFar === 2 });
   const base = `http://127.0.0.1:${await listen(server)}`;
   const seesNote = (title: string) =>
     call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: `role=link[name="${title}"]` });
