@@ -65,6 +65,8 @@ const QUOTED = String.raw`"((?:[^"\\]|\\.)*)"`;
 const NAMED_BY: ReadonlyArray<{ pattern: RegExp; kind?: string }> = [
   { pattern: new RegExp(`^text=${QUOTED}$`), kind: 'text' },
   { pattern: /^text=([^"'/>][^>]*)$/, kind: 'text' },
+  // A regular expression without anything but plain characters is a text too.
+  { pattern: /^text=\/((?:\\[^\w\s]|[^\\/.*+?()[\]{}|^$])+)\/i?$/, kind: 'text' },
   { pattern: new RegExp(String.raw`^a\[href=${QUOTED}\]$`), kind: 'link' },
   { pattern: new RegExp(String.raw`^(?:input|select|textarea)\[name=${QUOTED}\]$`), kind: 'field' },
   { pattern: new RegExp(String.raw`^\[(?:id|data-testid)=${QUOTED}\]$`) },
@@ -74,7 +76,7 @@ const ROLE_AND_NAME = new RegExp(String.raw`^role=([\w-]+)\[name=${QUOTED}(?: [i
 const unescapeQuoted = (text: string): string =>
   text.replace(/\\(.)/g, (_, character: string) => (character === 'n' || character === 't' ? ' ' : character));
 
-function describeLocator(locator: string): { name: string; kind?: string } | undefined {
+function describeElement(locator: string): { name: string; kind?: string } | undefined {
   const role = ROLE_AND_NAME.exec(locator);
   if (role) return { name: unescapeQuoted(role[2]!), kind: role[1] };
   for (const { pattern, kind } of NAMED_BY) {
@@ -83,6 +85,12 @@ function describeLocator(locator: string): { name: string; kind?: string } | und
   }
   const method = parseTextLocator(locator);
   return method?.text.kind === 'string' ? { name: method.text.text, kind: FOUND_BY[method.method] } : undefined;
+}
+
+/** Where a locator goes through other elements, the last one is what it is about. */
+function describeLocator(locator: string): { name: string; kind?: string } | undefined {
+  const inner = locator.lastIndexOf(' >> ');
+  return describeElement(locator) ?? (inner < 0 ? undefined : describeElement(locator.slice(inner + ' >> '.length)));
 }
 
 /** A locator as a person would say it: what the element is called and what it is. The locator itself stays in the

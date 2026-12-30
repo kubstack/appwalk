@@ -140,4 +140,4 @@ Expectations are attached to a scope and can be repeated:
 --expect "The user can leave settings without losing the selected value"
 ```
 
-An expectation is not a standalone login or journey command. It is a condition Appwalk checks after the current flow has actually performed the behavior described by the expectation. A read-only page or a matching heading from an existing record does not prove that a create, submit, update, complete, or confirm operation happened. The report records whether each expectation was `met`, `violated`, or `unknown`, and where it was observed.
+An expectation is not a standalone login or journey command. It is a condition Appwalk checks after the current flow has actually performed the behavior described by the expectation. A read-only page or a matching heading from an existing record does not prove that a create, submit, update, complete, or confirm operation happened. A check looks at one thing on the page, so the report does not claim that the whole expectation holds: it says how many checks of it passed and what they looked at, or that it does not hold, that Appwalk could not tell, or that nothing checked it.

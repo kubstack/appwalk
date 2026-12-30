@@ -49,6 +49,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
           password: run.args.password,
         }),
         ownNames: confirmed?.ownNames,
+        createdNumbers: confirmed?.createdNumbers,
         responseFixtures: confirmed?.responseFixtures,
         origin: 'discovered',
         finding: manifestFinding(problemOfFlow(run, runFlowIndex)),

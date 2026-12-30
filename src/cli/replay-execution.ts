@@ -14,6 +14,7 @@ import { installDestructiveActionGuard, type BlockedRequest, type SafetyRequestO
 import { replay, type ReplayAction, type ReplayResult } from '../verify/replay.js';
 import type { Logger } from '../logging/logger.js';
 import { resolveAuthMethod } from '../auth-method.js';
+import type { CreatedNumberReader } from '../verify/created-numbers.js';
 import type { NamedStep } from '../verify/own-names.js';
 import { Redactor } from '../security/redaction.js';
 import {
@@ -43,6 +44,7 @@ export interface ReplayExecutionInput {
   flowLogger: Logger;
   guardOptions: SafetyRequestOptions;
   uploadInputs: UploadInputPolicy;
+  createdNumbers: CreatedNumberReader;
   /** Browser storage right after the run's setup; every flow after the first starts from it. */
   baselineStorageState: FlowBaselineState;
   /** Set when the baseline signs nobody in, as a flow ended its session (see `endsSession`) or the application keeps
@@ -200,6 +202,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
       },
       replayTabRegistryHandle,
       { safety: guardOptions, browserRestartHooks: traceSession, browserLifecycle, uploadInputs },
+      input.createdNumbers,
     );
     const activeBrowser = replayResult.finalPage.context().browser();
     if (activeBrowser && activeBrowser !== replayBrowser) replayBrowser = activeBrowser;

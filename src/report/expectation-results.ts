@@ -1,6 +1,6 @@
 import { unsettledFailures } from '../agent/flow-checks.js';
 import type { ExpectationStatus } from '../types.js';
-import type { ReportExpectationResult, ReportFlow, ReportStep } from './contract.js';
+import type { ReportExpectationResult, ReportFlow, ReportRun, ReportStep, ReportStepExpectation } from './contract.js';
 
 type ExploredFlow = Pick<ReportFlow, 'steps'> &
   Partial<Pick<ReportFlow, 'id' | 'outcome' | 'problemChecks' | 'brokenExpectations'>>;
@@ -58,4 +58,38 @@ export function expectationResults({
     const deciding = verdicts.filter((verdict) => verdict.status === status);
     return { index, text, status, flows: deciding.flatMap(({ flow }) => flow ?? []) };
   });
+}
+
+/** A step that checked something. */
+export type CheckStep = ReportStep & { expectation: ReportStepExpectation };
+
+export function isCheck(step: ReportStep): step is CheckStep {
+  return step.expectation !== undefined;
+}
+
+/** The checks behind the outcome of an expectation: those of the flows that decided it that ended the same way. */
+export function decidingChecks(
+  { flows, unrecordedSteps }: Pick<ReportRun, 'flows' | 'unrecordedSteps'>,
+  { index, status, flows: deciding }: ReportExpectationResult,
+): CheckStep[] {
+  return [...flows.filter(({ id }) => deciding.includes(id)).flatMap(({ steps }) => steps), ...unrecordedSteps]
+    .filter(isCheck)
+    .filter(({ expectation }) => expectation.index === index && expectation.status === status);
+}
+
+/**
+ * The outcome of an expectation in words. A check looks at one thing, so checks that held do not say that all of the
+ * expectation holds: this only counts them, and what they looked at is told next to it.
+ */
+export function expectationLabel({ status }: ReportExpectationResult, checks: readonly CheckStep[]): string {
+  switch (status) {
+    case 'met':
+      return `${checks.length} ${checks.length === 1 ? 'check' : 'checks'} passed`;
+    case 'violated':
+      return 'does not hold';
+    case 'unknown':
+      return 'could not tell';
+    case 'unchecked':
+      return 'not checked';
+  }
 }

@@ -1,5 +1,5 @@
 import type { FlowOutcome } from '../agent/loop-types.js';
-import type { ExpectationStatus } from '../types.js';
+import type { ExpectationAssertion, ExpectationStatus } from '../types.js';
 import { EXIT_CODES } from '../exit-codes.js';
 import { isApplicationError } from '../evidence/application-error.js';
 import type { ReportCoverage } from './coverage.js';
@@ -129,6 +129,10 @@ export interface ReportStepExpectation {
   /** 1-based position of the expectation in the run's `expectations`. */
   index: number;
   status: ExpectationStatus;
+  /** What kind of thing the check looked at; the step has the element and the value. */
+  assertion: ExpectationAssertion;
+  /** The number of elements a `count` check asked for. */
+  expectedCount?: number;
   detail: string;
   /** Set when the element was gone at the check but visible earlier in the flow: the number of actions done by then. */
   shownAfter?: number;
@@ -226,7 +230,7 @@ export interface ReportResponseScenario {
   method?: string;
   url: string;
   changes: Array<{ path: string; from?: unknown; to: unknown }>;
-  expectation: { assertion: string; locator?: string; value?: string };
+  expectation: { assertion: ExpectationAssertion; locator?: string; value?: string };
   /** The derived flow it became, when it was confirmed. */
   flowId?: string;
 }
