@@ -1,4 +1,6 @@
-import type { ReportExpectationResult, ReportRun, ReportStopReason } from './contract.js';
+import type { ReportExpectationResult, ReportStopReason } from './contract.js';
+import { decidingChecks, expectationLabel } from './expectation-results.js';
+import { renderPassedChecks } from './html-report-check-view.js';
 import { escapeHtml, expectationTone, plural } from './html-report-format.js';
 import { dot, renderFlowRow, renderRuntimeIssues, renderSteps } from './html-report-flow-view.js';
 import { FLOW_STATE_LABEL, FLOW_STATES, type FlowState, type ReportView, type RunView } from './html-report-model.js';
@@ -73,15 +75,18 @@ function renderUnrecorded({ name, run, flows }: RunView): string {
   return `<div class="unrecorded"><h3>${count} without a result</h3><p>${escapeHtml(name)} ended without saying what came of ${steps.length === 1 ? 'this step' : 'these steps'}. Appwalk did not repeat ${steps.length === 1 ? 'it, so it shows' : 'them, so they show'} neither that the app works nor that something is wrong.</p>${renderSteps(steps)}</div>`;
 }
 
-/** Whether an expectation was decided, or left open, by an element that was there only for a while. */
-function wasShownEarlier({ flows }: ReportRun, { index, status, flows: deciding }: ReportExpectationResult): boolean {
-  return flows
-    .filter(({ id }) => deciding.includes(id))
-    .flatMap(({ steps }) => steps)
-    .some(
-      ({ expectation }) =>
-        expectation?.index === index && expectation.status === status && expectation.shownAfter !== undefined,
-    );
+/** An expectation, how it ended, and what the checks that held looked at. */
+function renderExpectationResult({ run, flows }: RunView, result: ReportExpectationResult): string {
+  const { status } = result;
+  const checks = decidingChecks(run, result);
+  const problem =
+    status === 'violated' ? flows.find(({ flow }) => flow.finding && result.flows.includes(flow.id)) : undefined;
+  const label = expectationLabel(result, checks);
+  const chip = problem
+    ? `<a class="chip critical" href="#${escapeHtml(problem.flow.id)}">${label}</a>`
+    : `<span class="chip ${expectationTone(status)}">${label}</span>`;
+  const wasShownEarlier = checks.some(({ expectation }) => expectation.shownAfter !== undefined);
+  return `<li>${escapeHtml(result.text)} ${chip}${status === 'met' ? renderPassedChecks(checks) : ''}${wasShownEarlier ? '<div class="muted small">It was shown, and was gone again when Appwalk checked.</div>' : ''}</li>`;
 }
 
 /** The page of one persona's run: what it was asked to do, how it ended, and every flow it tried. */
@@ -96,16 +101,7 @@ export function renderRunPage(view: RunView): string {
       ? `${plural(run.safety.redirectedPastRules, 'request')} reached a blocked URL by redirect`
       : '',
   ].filter(Boolean);
-  const expectations = run.expectationResults.map((result) => {
-    const problem =
-      result.status === 'violated'
-        ? view.flows.find(({ flow }) => flow.finding && result.flows.includes(flow.id))
-        : undefined;
-    const chip = problem
-      ? `<a class="chip critical" href="#${escapeHtml(problem.flow.id)}">violated</a>`
-      : `<span class="chip ${expectationTone(result.status)}">${escapeHtml(result.status)}</span>`;
-    return `<li>${escapeHtml(result.text)} ${chip}${wasShownEarlier(run, result) ? '<div class="muted small">It was shown, and was gone again when Appwalk checked.</div>' : ''}</li>`;
-  });
+  const expectations = run.expectationResults.map((result) => renderExpectationResult(view, result));
   return `<section class="view" id="${escapeHtml(view.anchor)}" data-tab="personas"><a class="back" href="#personas">‹ Personas</a>
     <header class="title"><h2>${escapeHtml(view.name)}${view.role ? ` <span>${escapeHtml(view.role)}</span>` : ''}</h2>
       ${run.personaSummary ? `<p>${escapeHtml(run.personaSummary)}</p>` : ''}

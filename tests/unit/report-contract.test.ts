@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { replayFailureOf } from '../../src/cli/run-summaries.js';
-import { buildExecutionReport, type ReportFlow, type ReportSafety } from '../../src/report/contract.js';
+import {
+  buildExecutionReport,
+  type ReportFlow,
+  type ReportSafety,
+  type ReportStepExpectation,
+} from '../../src/report/contract.js';
 import { renderHtmlReport } from '../../src/report/html-report.js';
 import { describeResult } from '../../src/chat/result-text.js';
 import { renderExecutionSummary } from '../../src/report/terminal-summary.js';
@@ -84,7 +89,12 @@ test('the result for a chat says what each check looked at and how it ended', ()
     number: number,
     looked: { target?: string; value?: string },
     status: 'met' | 'violated' | 'unknown',
-  ) => ({ number, action: 'Verify expectation', ...looked, expectation: { index: 1, status, detail: 'Detail.' } });
+  ) => ({
+    number,
+    action: 'Verify expectation',
+    ...looked,
+    expectation: { index: 1, status, assertion: 'containsText' as const, detail: 'Detail.' },
+  });
   const flow = {
     id: 'run-1-flow-1',
     title: 'Read the hours',
@@ -107,6 +117,45 @@ test('the result for a chat says what each check looked at and how it ended', ()
   assert.match(text, /2\) Look at the address for "\/hours" \(it was so: Detail\.\)/);
   assert.match(text, /3\) Look at the page \(it was not so: Detail\.\)/);
   assert.match(text, /4\) Look at the page \(it could not be decided: Detail\.\)/);
+});
+
+test('an expectation says what the checks that held looked at, in report.html and in the result for a chat', () => {
+  const input = reportInput();
+  const check = (
+    number: number,
+    looked: { target?: string; value?: string },
+    checked: Pick<ReportStepExpectation, 'assertion' | 'expectedCount'>,
+    status: 'met' | 'violated' = 'met',
+  ) => ({ number, action: 'Verify', ...looked, expectation: { index: 1, status, detail: 'Detail.', ...checked } });
+  const flow = {
+    id: 'run-1-flow-1',
+    title: 'Open the ticket',
+    summary: 'Opened it.',
+    origin: 'discovered' as const,
+    discoveryVerified: true,
+    replayConfirmed: true,
+    runtimeIssues: [],
+    steps: [
+      check(1, { target: 'text="Closed"' }, { assertion: 'visible' }, 'violated'),
+      check(2, { target: 'h1', value: 'Main <Rd>' }, { assertion: 'containsText' }),
+      check(3, { target: '.row' }, { assertion: 'count', expectedCount: 0 }),
+      check(4, {}, { assertion: 'fitsWidth' }),
+      check(5, {}, { assertion: 'fitsWidth' }),
+    ],
+  };
+  const run = { ...input.runs[0]!, expectations: ['The ticket has the place and the status'], flows: [flow] };
+  const report = buildExecutionReport({ ...input, runs: [run] });
+  const html = renderHtmlReport(report);
+  const list = /<ol class="expectations">([^]*?)<\/ol>/.exec(html)![1]!;
+  assert.match(list, /and the status <span class="chip success">4 checks passed<\/span>/);
+  assert.match(list, /<li><code>h1<\/code> contains <span class="value">Main &lt;Rd&gt;<\/span><\/li>/);
+  assert.match(list, /<li><code>\.row<\/code> has the count <span class="value">0<\/span><\/li>/);
+  assert.match(list, /<li>the page fits the width of the screen ×2<\/li>/);
+  assert.doesNotMatch(list, /Closed/, 'a check that a later one settled is not what held');
+  assert.match(
+    describeResult(report, '/out'),
+    /- The ticket has the place and the status: 4 checks passed \([^)]*\)\. Look at h1 for "Main <Rd>"/,
+  );
 });
 
 test('a redirect past a block rule is summed, and shown in the terminal and in report.html even when nothing was blocked', () => {
@@ -873,7 +922,7 @@ test('report.html does not call an expectation met when its check is what showed
         number: 1,
         action: 'Verify expectation',
         target: 'main',
-        expectation: { index: number, status: 'met' as const, detail: 'shown' },
+        expectation: { index: number, status: 'met' as const, assertion: 'visible' as const, detail: 'shown' },
       },
     ],
   });
@@ -894,8 +943,11 @@ test('report.html does not call an expectation met when its check is what showed
   const html = renderHtmlReport(buildExecutionReport(reportInput({ runs: [run] })));
   assert.match(html, /<h1>1 confirmed problem<\/h1>/);
   assert.doesNotMatch(html, /class="stamp/, 'the headline says it already');
-  assert.match(html, /Foreign bookings stay closed <a class="chip critical" href="#run-1-flow-1">violated<\/a>/);
-  assert.match(html, /The list loads <span class="chip success">met<\/span>/);
+  assert.match(html, /Foreign bookings stay closed <a class="chip critical" href="#run-1-flow-1">does not hold<\/a>/);
+  assert.match(
+    html,
+    /The list loads <span class="chip success">1 check passed<\/span>[^]*<code>main<\/code> is visible/,
+  );
   assert.match(html, /check for expectation 1 passed/);
   assert.match(html, /check for expectation 2 passed/);
   assert.equal(html.match(/not verified in discovery/g)?.length, 1, 'only the flow without a problem says so');
@@ -1065,7 +1117,7 @@ test('each expectation gets the outcome its checks established, in report.json a
     number,
     action: 'Verify expectation',
     target: '#result',
-    expectation: { index, status, detail: `check ${number}` },
+    expectation: { index, status, assertion: 'visible' as const, detail: `check ${number}` },
   });
   const flow = (id: string, steps: ReturnType<typeof step>[]) => ({
     id,
@@ -1101,8 +1153,9 @@ test('each expectation gets the outcome its checks established, in report.json a
     ],
   );
   const html = renderHtmlReport(buildExecutionReport(input));
-  assert.match(html, /Order number shown <span class="chip critical">violated<\/span>/);
-  assert.match(html, /Never checked <span class="chip muted">unchecked<\/span>/);
+  assert.match(html, /Order number shown <span class="chip critical">does not hold<\/span>/);
+  assert.match(html, /Never checked <span class="chip muted">not checked<\/span>/);
+  assert.match(html, /Order listed <span class="chip muted">could not tell<\/span>/);
   assert.match(html, /check for expectation 2 failed: check 1/);
 });
 
@@ -1211,7 +1264,7 @@ test('what a persona did without recording a result is shown, with its checks', 
       number: 2,
       action: 'Verify',
       target: '#held',
-      expectation: { index: 1, status: 'met' as const, detail: 'Shown.' },
+      expectation: { index: 1, status: 'met' as const, assertion: 'visible' as const, detail: 'Shown.' },
     },
   ];
   const flow = {
@@ -1234,6 +1287,10 @@ test('what a persona did without recording a result is shown, with its checks', 
     { index: 1, text: 'The fare is held', status: 'met', flows: [] },
   ]);
   assert.equal(alone.html.match(/2 steps without a result/g)?.length, 3, 'on the card, and twice on the page');
+  assert.match(
+    alone.html,
+    /The fare is held <span class="chip success">1 check passed<\/span>[^]*<code>#held<\/code> is visible/,
+  );
   assert.match(alone.html, /ended without saying what came of these steps[^]*<ol class="steps"><li>[^]*Hold/);
   assert.doesNotMatch(alone.html, /No flows discovered in this run|no flows</);
   assert.match(render([flow]).html, /Search[^]*<h3>2 more steps without a result<\/h3>/);
@@ -1287,6 +1344,10 @@ test('report.html names the element of a step in words and keeps a locator that 
     ['Fill', 'input[name="q"]', 'q</b> <span class="muted">field<'],
     ['Fill', 'label="E-mail"', 'E-mail</b> <span class="muted">field<'],
     ['Click', 'text="Edit \\"A\\""', 'Edit &quot;A&quot;</b> <span class="muted">text<'],
+    ['Click', '[id="menu"] >> text="Log out"', 'Log out</b> <span class="muted">text<'],
+    ['Click', 'text="a >> b"', 'a &gt;&gt; b</b> <span class="muted">text<'],
+    ['Click', 'main >> text=/Ward 3 \\(North\\)/i', 'Ward 3 (North)</b> <span class="muted">text<'],
+    ['Click', 'text=/Left: 7[12]h/', '<code>text=/Left: 7[12]h/</code>'],
     ['Click', 'tr >> nth=1', '<code>tr &gt;&gt; nth=1</code>'],
     ['Click', 'label=/mail/i', '<code>label=/mail/i</code>'],
   ];

@@ -10,7 +10,7 @@ const stepsOf = (checks: Check[]) =>
   checks.map(([index, status], position) => ({
     number: position + 1,
     action: 'Verify expectation',
-    expectation: { index, status, detail: '' },
+    expectation: { index, status, assertion: 'visible' as const, detail: '' },
   }));
 
 const flowOf = (checks: Check[], said: Partial<ReportFlow> = {}): ReportFlow => ({

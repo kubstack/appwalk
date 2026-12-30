@@ -10,6 +10,7 @@ import type {
   ReportStep,
   ReportStepExpectation,
 } from '../report/contract.js';
+import { type CheckStep, decidingChecks, expectationLabel, isCheck } from '../report/expectation-results.js';
 import { flowState } from '../report/html-report-model.js';
 
 const SHOWN_ERRORS = 5;
@@ -20,7 +21,7 @@ export const FILES_FOR_THE_USER =
 
 const TELLING_THE_USER = `The walk is over. Tell the user in their own language and in plain words, without field names or locators:
 - First the problems. Say what is wrong, why it matters to someone using the site, and how to repeat it. Keep the confirmed ones apart from the ones to check: the first showed again when Appwalk repeated them by itself, the second are what you saw but Appwalk could not confirm, each with the reason, and may not be bugs.
-- Then in a sentence or two what was tried and works, and what stayed untested.
+- Then in a sentence or two what was tried and works, and what stayed untested. A check that passed shows only what it looked at: where the user wanted more than that verified, say what was not checked.
 - ${FILES_FOR_THE_USER}`;
 
 /** What a walk came to, with the problems first: the assistant tells its user from this, and answers what they ask next. */
@@ -93,27 +94,29 @@ const CHECK_RESULT: Record<ReportStepExpectation['status'], string> = {
   unknown: 'it could not be decided',
 };
 
-function describeStep({ action, target, value, expectation, dialogs = [] }: ReportStep): string {
-  const detail = value === undefined ? undefined : JSON.stringify(value);
-  if (expectation) {
-    // Only a check of the address has a value but no element. One without both is about the page as a whole.
-    const looked = ['Look at', target ?? (detail ? 'the address' : 'the page'), detail && `for ${detail}`]
-      .filter(Boolean)
-      .join(' ');
-    return `${looked} (${CHECK_RESULT[expectation.status]}: ${expectation.detail})`;
-  }
+/** What a check looked at. Only a check of the address has a value but no element; one without both is about the page as
+ * a whole. */
+function describeCheck({ target, value, expectation }: CheckStep): string {
+  const wanted = value === undefined ? undefined : JSON.stringify(value);
+  const looked = ['Look at', target ?? (wanted ? 'the address' : 'the page'), wanted && `for ${wanted}`]
+    .filter(Boolean)
+    .join(' ');
+  return `${looked} (${CHECK_RESULT[expectation.status]}: ${expectation.detail})`;
+}
+
+function describeStep(step: ReportStep): string {
+  if (isCheck(step)) return describeCheck(step);
+  const { action, target, value, dialogs = [] } = step;
   const said = dialogs.map((message) => `(browser dialog: ${JSON.stringify(message)})`);
-  return [action, target, detail && `with ${detail}`, ...said].filter(Boolean).join(' ');
+  return [action, target, value !== undefined && `with ${JSON.stringify(value)}`, ...said].filter(Boolean).join(' ');
 }
 
 function describeExpectations(run: ReportRun): string[] {
-  const words = {
-    met: 'holds',
-    violated: 'does not hold',
-    unknown: 'could not be decided',
-    unchecked: 'was not reached',
-  } as const;
-  return run.expectationResults.map(({ text, status }) => `- ${text}: ${words[status]} (${run.name})`);
+  return run.expectationResults.map((result) => {
+    const checks = decidingChecks(run, result);
+    const looked = result.status === 'met' ? `. ${[...new Set(checks.map(describeCheck))].join('; ')}` : '';
+    return `- ${result.text}: ${expectationLabel(result, checks)} (${run.name})${looked}`;
+  });
 }
 
 function describeRun(run: ReportRun): string {
