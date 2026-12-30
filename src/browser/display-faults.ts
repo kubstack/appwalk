@@ -2,9 +2,10 @@ import type { Locator, Page } from 'playwright';
 
 /**
  * What can be measured to be wrong with how one element is shown: its text hardly differs from what is behind it
- * (`low-contrast`), is cut by the edge of a box (`cut-off`) or lies under something else (`covered`), a control is too
- * small to hit (`too-small`), or a picture did not load (`broken-image`). Whether one has to scroll to see the element
- * (`out-of-view`) is only a fault where it should be seen at once, so nothing but a question about it brings it up.
+ * (`low-contrast`) or is cut by the edge of a box (`cut-off`), the element lies under something else (`covered`), a
+ * control is too small to hit (`too-small`), or a picture did not load (`broken-image`). Whether one has to scroll to
+ * see the element (`out-of-view`) is only a fault where it should be seen at once, so nothing but a question about it
+ * brings it up.
  */
 export const DISPLAY_FAULTS = [
   'low-contrast',
@@ -35,6 +36,8 @@ export const DISPLAY_FAULTS_NAME = 'displayFaults';
  * about is scrolled to, as a person would, and has a fault when nothing of it can be seen even then. On a look around
  * that says nothing: a closed menu or the next slide waits out of sight on purpose.
  *
+ * What shows no text, such as a button with an icon or a field, is covered when at least half of its box is.
+ *
  * It is kept as source text for the reasons given at `SCROLL_ONE_SCREEN_SOURCE`, and follows the same rules. The
  * parameters have default values because those give them a type in a TypeScript test and mean nothing else.
  */
@@ -49,12 +52,13 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
 
   const unseen = asked ? viewFault() : '';
   const scrolled = asked ? scrollToElement() : [];
+  const boxCovered = boxCoverFault();
   // What lets the pointer through is painted all the same, so it has to be found at its place too.
   const allHit = new CSSStyleSheet();
   allHit.replaceSync('* { pointer-events: auto !important }');
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, allHit];
   try {
-    return [unseen, ...textFaults(), sizeFault(), pictureFault()].filter(Boolean).join('; ');
+    return [unseen, ...textFaults(), boxCovered, sizeFault(), pictureFault()].filter(Boolean).join('; ');
   } finally {
     for (const { box, left, top } of scrolled) box.scrollTo({ left, top, behavior: 'instant' });
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== allHit);
@@ -272,14 +276,34 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
   }
 
   function coverFault(owner = element, line = new DOMRect()) {
-    const covers = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((share) => {
-      const [x, y] = [line.x + line.width * share, line.y + line.height / 2];
-      const stack = elementsAt(x, y);
-      const cover = stack.slice(0, Math.max(0, stack.indexOf(owner))).find((item) => hides(item, owner, x, y));
-      return cover ? [cover] : [];
-    });
-    const part = covers[0];
-    if (!part || covers.length < 2) return '';
+    const y = line.y + line.height / 2;
+    const covers = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((share) => coverAt(owner, line.x + line.width * share, y));
+    return covers.length < 2 ? '' : describeCover(covers[0]);
+  }
+
+  /**
+   * The cover of an element without a text, which has no line to look at. This runs while what lets the pointer through
+   * is still not found at its place: such a layer is how an application draws its own look of a select or a checkbox.
+   */
+  function boxCoverFault() {
+    // A picture often lies under its caption on purpose, so only a question brings it up.
+    if ((!asked && element !== control) || !shown(element) || textLines().length > 0) return '';
+    const { x, y, width, height } = element.getBoundingClientRect();
+    const shares = [0.1, 0.3, 0.5, 0.7, 0.9];
+    const points = shares.flatMap((down) => shares.map((across) => ({ left: x + width * across, top: y + height * down })));
+    const covers = points
+      .flatMap(({ left, top }) => coverAt(element, left, top))
+      .filter((cover) => !control || cover.closest('label')?.control !== control);
+    return covers.length < points.length / 2 ? '' : 'covered (' + describeCover(covers[0]) + ')';
+  }
+
+  /** What hides an element at a point: one element, or none. */
+  function coverAt(owner = element, x = 0, y = 0) {
+    const stack = elementsAt(x, y);
+    return stack.slice(0, Math.max(0, stack.indexOf(owner))).filter((item) => hides(item, owner, x, y)).slice(0, 1);
+  }
+
+  function describeCover(part = element) {
     const cover = part.closest(CONTROLS) ?? part;
     const name = cover.getAttribute('aria-label') || cover.textContent?.trim().slice(0, 40);
     return 'by <' + cover.localName + '>' + (name ? ' ' + JSON.stringify(name) : '');
