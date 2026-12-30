@@ -4,6 +4,7 @@ import type { DiscoveryManifest, DiscoveryManifestFlow, DiscoveryManifestRun } f
 import { resolveAuthMethod } from '../auth-method.js';
 import { runOutcome } from './run-summaries.js';
 import type { ExplorationBatch, ExplorationRun } from './orchestrate.js';
+import { toPersistedAddress } from './persisted-entry.js';
 import type { FlowFinding } from './run-types.js';
 
 /** A flow's finding as the manifest records it: on the flow it belongs to, so without the run's flow index. */
@@ -43,7 +44,10 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
         replayConfirmed: run.replayConfirmedIds.includes(runFlowIndex + 1),
         startIndex: flow.startIndex,
         endIndex: flow.endIndex,
-        startUrl: flow.startUrl,
+        startUrl: toPersistedAddress(flow.startAddress, batch.redactor, {
+          username: run.args.email,
+          password: run.args.password,
+        }),
         ownNames: confirmed?.ownNames,
         responseFixtures: confirmed?.responseFixtures,
         origin: 'discovered',

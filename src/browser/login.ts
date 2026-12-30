@@ -1,10 +1,20 @@
-import type { Locator, Page } from 'playwright';
+import type { Locator, Page, Response } from 'playwright';
 import { toStepResult } from './snapshot.js';
 import type { StepResult } from '../types.js';
 import type { Logger } from '../logging/logger.js';
 import { LOGIN_CONTRACT } from './login-contract.js';
 import { dismissKnownConsentBanner } from './consent.js';
-import { openStartPage } from './open-page.js';
+import { arrive, openStartPage } from './open-page.js';
+
+/** The site turned the login away without asking for the password again, as it does after too many of them. */
+export class LoginRefusedError extends Error {
+  constructor() {
+    super(LOGIN_CONTRACT.errors.refused);
+  }
+}
+
+/** Sites that limit logins mostly count them by the minute. */
+const REFUSED_LOGIN_RETRY_MS = 60_000;
 
 async function findByLabelOrRole(root: Page | Locator, ...patterns: RegExp[]): Promise<Locator | null> {
   for (const pattern of patterns) {
@@ -30,6 +40,26 @@ async function findByLabelOrRole(root: Page | Locator, ...patterns: RegExp[]): P
  * The generated tests do the same by themselves (`codegen/templates/auth-template.ts`): keep both in step.
  */
 export async function login(
+  page: Page,
+  url: string,
+  username: string,
+  password: string,
+  logger?: Logger,
+  refusedRetryMs = REFUSED_LOGIN_RETRY_MS,
+): Promise<StepResult> {
+  try {
+    return await loginOnce(page, url, username, password, logger);
+  } catch (error) {
+    // Every persona and every first replay signs in, which can be more than a site allows in a short time. After
+    // wrong credentials a site asks for the password again, which is another error and is not tried twice.
+    if (!(error instanceof LoginRefusedError)) throw error;
+    logger?.info(`The site refused the login. Trying once more in ${Math.round(refusedRetryMs / 1000)} seconds.`);
+    await page.waitForTimeout(refusedRetryMs);
+    return loginOnce(page, url, username, password, logger);
+  }
+}
+
+async function loginOnce(
   page: Page,
   url: string,
   username: string,
@@ -130,8 +160,31 @@ async function submitPassword(page: Page, username: string | undefined, password
   await passwordField.fill(password);
   const passwordPageUrl = page.url();
   const name = new RegExp(LOGIN_CONTRACT.triggerPattern, 'i');
-  await submit(passwordField, page.getByRole('button', { name }).last());
-  await assertSignedIn(page, passwordField, passwordPageUrl);
+  const answer = watchFormAnswer(page);
+  try {
+    await submit(passwordField, page.getByRole('button', { name }).last());
+    await assertSignedIn(page, passwordField, passwordPageUrl, answer);
+  } finally {
+    answer.stop();
+  }
+}
+
+/** What the server answered to a form that was sent as a page of its own, not by a script and without a redirect. */
+interface FormAnswer {
+  status(): number | undefined;
+  stop(): void;
+}
+
+function watchFormAnswer(page: Page): FormAnswer {
+  let status: number | undefined;
+  const note = (response: Response): void => {
+    const request = response.request();
+    if (!request.isNavigationRequest() || response.frame() !== page.mainFrame()) return;
+    const redirects = response.status() >= 300 && response.status() < 400;
+    status = request.method() === 'GET' || redirects ? undefined : response.status();
+  };
+  page.on('response', note);
+  return { status: () => status, stop: () => page.off('response', note) };
 }
 
 async function fillUsername(form: Locator, username: string): Promise<void> {
@@ -169,7 +222,12 @@ async function submit(field: Locator, other: Locator): Promise<void> {
  * until the login has at least left the login route and hidden the password field. A modal login keeps the address, so
  * an unchanged URL is not a failure by itself.
  */
-async function assertSignedIn(page: Page, passwordField: Locator, passwordPageUrl: string): Promise<void> {
+async function assertSignedIn(
+  page: Page,
+  passwordField: Locator,
+  passwordPageUrl: string,
+  answer: FormAnswer,
+): Promise<void> {
   // SPA redirects can leave the login form mounted briefly after the submit succeeds. Wait for
   // either the URL or the password field to settle before the caller starts exploring or replaying.
   await Promise.race([
@@ -186,7 +244,20 @@ async function assertSignedIn(page: Page, passwordField: Locator, passwordPageUr
   if ((await page.locator(LOGIN_CONTRACT.codeSelector).count()) > 0) {
     throw new Error(LOGIN_CONTRACT.errors.codeNeeded);
   }
+  await assertNotRefused(page, passwordPageUrl, answer.status());
   if (new RegExp(LOGIN_CONTRACT.loginRoutePattern).test(new URL(page.url()).pathname.toLowerCase())) {
     throw new Error(LOGIN_CONTRACT.errors.notVerified);
   }
+}
+
+/**
+ * A page that does not ask for the password can still say no: "Too many attempts. Try again later." A login that went
+ * through nearly always leads to another page. When the server answers the form itself, an error says no by its status,
+ * and otherwise the page of the login tells once it is opened again: it asks only those who are not signed in.
+ */
+async function assertNotRefused(page: Page, passwordPageUrl: string, answeredWith: number | undefined): Promise<void> {
+  if (answeredWith === undefined) return;
+  if (answeredWith >= 400) throw new LoginRefusedError();
+  await arrive(page, (options) => page.goto(passwordPageUrl, options));
+  if (await passwordFieldOf(page).isVisible()) throw new LoginRefusedError();
 }

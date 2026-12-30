@@ -20,8 +20,8 @@ export interface Credentials {
 /** Shorter values cannot be told apart from ordinary text; the redactor ignores them for the same reason. */
 const MIN_CREDENTIAL_LENGTH = 3;
 
-/** The plain form, and the percent-encoded form a URL redactor leaves behind when a reference sits in a URL. */
-const REFERENCE_SOURCE = String.raw`(?:\{\{|%7B%7B)credential:(username|password)(?:\}\}|%7D%7D)`;
+/** The plain form, and the percent-encoded form of a reference that sits in an address. */
+export const REFERENCE_SOURCE = String.raw`(?:\{\{|%7B%7B)credential(?::|%3A)(username|password)(?:\}\}|%7D%7D)`;
 
 /** Matches a reference in either form. Stateful (`g`): create a fresh one per scan with `credentialReferencePattern()`. */
 export function credentialReferencePattern(): RegExp {
@@ -39,22 +39,36 @@ export function findCredentialReferences(text: string): CredentialKind[] {
   return [...kinds];
 }
 
-/**
- * Replaces every occurrence of a credential value, anywhere in nested data, with its reference. One pass over
- * each string with the longer value tried first, so a credential contained in another is not split, and text
- * that is already a reference is never rewritten.
- */
-export function referenceCredentials<T>(value: T, credentials: Credentials): T {
-  const known = CREDENTIAL_KINDS.flatMap((kind) => {
+interface KnownCredential {
+  kind: CredentialKind;
+  secret: string;
+}
+
+function knownCredentials(credentials: Credentials): KnownCredential[] {
+  return CREDENTIAL_KINDS.flatMap((kind) => {
     const secret = credentials[kind];
     return typeof secret === 'string' && secret.length >= MIN_CREDENTIAL_LENGTH ? [{ kind, secret }] : [];
-  }).sort((left, right) => right.secret.length - left.secret.length);
-  if (known.length === 0) return value;
+  });
+}
 
-  const byValue = new Map(known.map(({ kind, secret }) => [secret, kind]));
-  const pattern = new RegExp(known.map(({ secret }) => escapeRegExp(secret)).join('|'), 'g');
+/** Replaces the credentials in a text in one pass, with the longer one tried first, so a credential contained in another
+ * is not split, and a reference just written is never rewritten. */
+function replacerOf(
+  known: readonly KnownCredential[],
+  referenceTo: (kind: CredentialKind) => string,
+): (text: string) => string {
+  if (known.length === 0) return (text) => text;
+  const kinds = new Map(known.map(({ kind, secret }) => [secret, kind]));
+  const secrets = [...kinds.keys()].sort((left, right) => right.length - left.length);
+  const pattern = new RegExp(secrets.map(escapeRegExp).join('|'), 'g');
+  return (text) => text.replace(pattern, (match) => referenceTo(kinds.get(match)!));
+}
+
+/** Replaces every occurrence of a credential value, anywhere in nested data, with its reference. */
+export function referenceCredentials<T>(value: T, credentials: Credentials): T {
+  const replace = replacerOf(knownCredentials(credentials), credentialReference);
   const visit = (node: unknown): unknown => {
-    if (typeof node === 'string') return node.replace(pattern, (match) => credentialReference(byValue.get(match)!));
+    if (typeof node === 'string') return replace(node);
     if (Array.isArray(node)) return node.map(visit);
     if (node && typeof node === 'object') {
       return Object.fromEntries(
@@ -64,4 +78,14 @@ export function referenceCredentials<T>(value: T, credentials: Credentials): T {
     return node;
   };
   return visit(value) as T;
+}
+
+/** The same for an address, where a credential can stand as it is or percent-encoded (an e-mail mostly is). Its
+ * reference is encoded too, which says that the value has to be encoded when it is put back. */
+export function referenceCredentialsInAddress(address: string, credentials: Credentials): string {
+  const forms = knownCredentials(credentials).flatMap(({ kind, secret }) => [
+    { kind, secret },
+    { kind, secret: encodeURIComponent(secret) },
+  ]);
+  return replacerOf(forms, (kind) => `%7B%7Bcredential:${kind}%7D%7D`)(address);
 }

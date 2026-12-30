@@ -675,6 +675,7 @@ function lastPageAssertion(entries: EvidenceEntry[]): string | null {
 function referencedCredentials(flows: FlowEntries[]): CredentialKind[] {
   const kinds = new Set<CredentialKind>();
   for (const flow of flows) {
+    for (const kind of findCredentialReferences(flow.startUrl ?? '')) kinds.add(kind);
     for (const entry of flow.entries) {
       if (!entry.toolCall || entry.error) continue;
       const text = JSON.stringify([entry.toolCall.input, entry.result?.expectation ?? null]);
@@ -690,6 +691,7 @@ function referencedCredentials(flows: FlowEntries[]): CredentialKind[] {
  * emitted as a test that types the placeholder.
  */
 function usesRedactedValue(flow: FlowEntries): boolean {
+  if (flow.startUrl !== undefined && containsRedactedValue(flow.startUrl)) return true;
   return flow.entries.some(
     (entry) =>
       entry.toolCall &&
@@ -837,7 +839,7 @@ function flowToTest(
   const needsOwnContext = emulation.length > 0;
   const fixtureParams =
     needsOwnContext || needsBrowserFixture ? (needsOwnContext ? '{ browser }' : '{ page, browser }') : '{ page }';
-  const setupNavigationLines = usesCredentialLogin(account)
+  const navigationLines = usesCredentialLogin(account)
     ? [
         `await page.goto('${escapeJsString(options.url)}');`,
         // A consent banner can cover the login form itself, so it must clear before login looks for one.
@@ -848,6 +850,7 @@ function flowToTest(
           : []),
       ]
     : [`await page.goto('${escapeJsString(flow.startUrl ?? options.url)}');`, 'await dismissConsentBanner(page);'];
+  const setupNavigationLines = navigationLines.map((line) => resolveCredentialReferences(line, accountName));
   if (needsOwnContext) {
     const contextOptionEntries = [
       ...emulation,

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toPersistedEntry } from '../../src/cli/persisted-entry.js';
+import { toPersistedAddress, toPersistedEntry } from '../../src/cli/persisted-entry.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
+import { findCredentialReferences } from '../../src/security/credential-references.js';
 import { Redactor } from '../../src/security/redaction.js';
 
 const credentials = { username: 'qa.tester@example.com', password: 's3cretpass-9X' };
@@ -114,4 +115,20 @@ test('no credentials configured means no references', () => {
     {},
   );
   assert.equal(persisted.toolCall!.input.value, 'qa.tester@example.com');
+});
+
+const REFERENCE = '%7B%7Bcredential:username%7D%7D';
+
+test('an address keeps the login in it as a reference, also when the login is a word of the reference', () => {
+  const persist = (address: string, username: string) =>
+    toPersistedAddress(address, new Redactor([username]), { username });
+
+  assert.equal(persist('https://app.test/shop/', 'marta'), 'https://app.test/shop/');
+  assert.equal(persist('https://app.test/marta/', 'marta'), `https://app.test/${REFERENCE}/`);
+  assert.equal(persist('https://app.test/user/', 'user'), `https://app.test/${REFERENCE}/`);
+  for (const written of ['a%40b.test', 'a@b.test'])
+    assert.equal(persist(`https://app.test/${written}/`, 'a@b.test'), `https://app.test/${REFERENCE}/`);
+  const query = persist('https://app.test/?who=marta&token=abc', 'marta');
+  assert.deepEqual(findCredentialReferences(query), ['username'], 'also when the query is written anew');
+  assert.doesNotMatch(query, /marta|abc/);
 });

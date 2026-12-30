@@ -107,6 +107,7 @@ export function exploredBatch(directory: string, options: ExploredBatchOptions):
           startIndex: flowIndex,
           endIndex: flowIndex,
           startUrl: FLOW_START_URL,
+          startAddress: FLOW_START_URL,
         })),
       } as unknown as LoopResult,
       confirmedFlows,

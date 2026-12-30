@@ -147,14 +147,8 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
   let replayBrowser = initialBrowser;
   try {
     try {
-      await navigateOrLogin(
-        replayPage,
-        args,
-        !signsIn,
-        !signsIn && flow.startUrl ? flow.startUrl : args.url,
-        flowLogger,
-      );
-      if (signsIn && flowIndex > 0 && flow.startUrl) await openStartPage(replayPage, flow.startUrl);
+      await navigateOrLogin(replayPage, args, !signsIn, signsIn ? args.url : flow.startAddress, flowLogger);
+      if (signsIn && flowIndex > 0) await openStartPage(replayPage, flow.startAddress);
     } catch (error) {
       throw new SessionStartError((error as Error).message, { cause: error });
     }

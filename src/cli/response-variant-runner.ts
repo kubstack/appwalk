@@ -239,13 +239,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
       trackedContexts.add(variantContext);
       const variantPage = await browserLifecycle.createPage(variantContext);
       await browserLifecycle.preparePage(variantPage);
-      await navigateOrLogin(
-        variantPage,
-        args,
-        flowIndex > 0,
-        flowIndex > 0 && flow.startUrl ? flow.startUrl : args.url,
-        flowLogger,
-      );
+      await navigateOrLogin(variantPage, args, flowIndex > 0, flowIndex > 0 ? flow.startAddress : args.url, flowLogger);
       variantRecorder = new EvidenceRecorder(variantContext, flowLogger, {
         redactor,
       });

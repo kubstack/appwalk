@@ -25,6 +25,7 @@ import { pageFaultSightings, samePage, type PageFaultSighting } from '../verify/
 import type { ExpectationObservation, StepResult } from '../types.js';
 import type { RunRecord } from './application-exploration.js';
 import { closeBrowserWithTimeout, closeTrackedContexts, type FlowBaselineState } from './browser-lifecycle.js';
+import { toPersistedAddress } from './persisted-entry.js';
 import { endsSession, executeReplay, SessionStartError } from './replay-execution.js';
 import { runResponseVariants } from './response-variant-runner.js';
 import { navigateOrLogin, type RunSession } from './run-session.js';
@@ -357,13 +358,13 @@ export class FlowVerification {
   }
 
   private confirmedFlow({ flow, index, entries, renamed }: FlowReplay): ConfirmedFlow {
-    const { args, guardOptions, persona, redactor, runId } = this.session;
+    const { args, credentials, guardOptions, persona, redactor, runId } = this.session;
     return {
       name: flow.finalText || 'Flow ' + (index + 1),
       title: flow.title,
       entries,
       ownNames: renamed.ownNames.length > 0 ? renamed.ownNames : undefined,
-      startUrl: codegenStartUrl(index, flow.startUrl),
+      startUrl: codegenStartUrl(index, toPersistedAddress(flow.startAddress, redactor, credentials)),
       responseFixtures: extractResponseFixtures(
         entries,
         guardOptions.originPolicy.allowed,

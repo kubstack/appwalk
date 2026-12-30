@@ -3,7 +3,7 @@ import { faultLabelOf } from '../browser/page-faults.js';
 import { openStartPage } from '../browser/open-page.js';
 import { captureScreenshot, toStepResult } from '../browser/snapshot.js';
 import type { LlmProvider, ProviderTurn, ToolCall, ToolDefinition } from '../providers/provider.js';
-import { defaultRedactor, type Redactor } from '../security/redaction.js';
+import { containsRedactedValue, defaultRedactor, REDACTED_VALUE, type Redactor } from '../security/redaction.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
 import { actionLabel } from './action-labels.js';
 import { ActiveFlow, finalStateOf, markRecords, type FlowEnding, type RecordMarks } from './active-flow.js';
@@ -253,7 +253,7 @@ export class Exploration {
    * never sees a tab left open by a previous, independent flow. */
   private beginFlow(index: number, start: StepResult): ActiveFlow {
     this.tabs.tabs = new Map([['tab-0', this.page]]);
-    return new ActiveFlow(index, start, this.history.length, this.actionCount, this.options.recorder);
+    return new ActiveFlow(index, start, this.page.url(), this.history.length, this.actionCount, this.options.recorder);
   }
 
   /**
@@ -432,6 +432,7 @@ export class Exploration {
       ...completion,
       verified,
       startUrl: flow.startUrl,
+      startAddress: flow.startAddress,
       startSnapshot: flow.startSnapshot,
     });
     this.emptyFlowEndings = this.actionCount === flow.actionsBefore ? this.emptyFlowEndings + 1 : 0;
@@ -535,6 +536,9 @@ export class Exploration {
     const cost = actionBudgetCost(toolCall);
     if (toolCall.name === 'burst' && cost > this.stepsRemaining)
       return `burst: count ${cost} exceeds the remaining action budget of ${this.stepsRemaining}.`;
+    // The model only repeats what it was shown. In the browser the placeholder would open or look for something else.
+    if (toolCall.name !== FLOW_COMPLETE.name && containsRedactedValue(JSON.stringify(toolCall.input)))
+      return `${REDACTED_VALUE} stands for a value that is kept from you, so it matches nothing on the page and opens no address. Name the element another way, such as by its text, or go there through the page.`;
     return undefined;
   }
 

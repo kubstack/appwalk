@@ -73,6 +73,12 @@ A step in the stored evidence typed or checked the login username or password, s
 
 Do not pass dummy credentials to a public application. Omit `--email` and `--password` for anonymous exploration. A login form is filled in whether it asks for the username and the password together or one after the other. For SSO, MFA, CAPTCHA, a code by e-mail, or another login, [capture a Playwright storage state](getting-started.md#3-run-a-first-exploration) and pass `--storage-state`.
 
+## The site answered the login with a refusal
+
+The site showed no password field any more, but did not sign in either, as it does after too many logins in a short time. Every persona signs in, and so does the replay of its first flow and every generated test, so a site that allows only a few logins a minute can turn some of them away. Appwalk waits a minute and tries once more; a generated test fails with this message instead of going on signed out. Allow more logins in the test environment, or [capture a storage state](getting-started.md#3-run-a-first-exploration), which needs no login at all.
+
+A site whose login page shows the form also to those who are signed in, and which answers the login without leading to another page, looks the same. Use a storage state there too.
+
 ## A mutation is blocked
 
 This is the default safety behavior for `POST`, `DELETE`, `PUT`, and `PATCH`. First decide whether the mutation is required for the test. If it is, use a disposable environment and explicitly choose either:

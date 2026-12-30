@@ -80,7 +80,9 @@ able to reproduce them:
   when it runs, for the account the flow signed in as, from the same local `.secrets.json` its login uses (or
   `APPWALK_<ACCOUNT>_USERNAME` and `APPWALK_<ACCOUNT>_PASSWORD`, for CI: `APPWALK_DEFAULT_USERNAME` for the default
   account). Generating from stored evidence therefore needs that account's credentials.
-- **What actually ran.** Replay is given the steps exactly as the agent performed them. They are held in
+  The address a flow starts on is stored the same way when it contains the login (`/users/<username>/`). A login name
+  that the address you gave Appwalk already shows is not replaced anywhere: that address is written out as it is.
+- **What actually ran.** Replay is given the steps, and the address they start on, exactly as they were. They are held in
   memory for the length of the run and never written to disk. Stored evidence has had secrets taken out of
   it, so it describes a step without being able to reproduce it.
 

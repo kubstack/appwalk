@@ -12,20 +12,22 @@ function closingQuote(statement: string, start: number): number {
   throw new Error(`Cannot generate a credential reference: unterminated string literal in: ${statement.slice(0, 120)}`);
 }
 
-function credentialExpression(kind: string, account: string): string {
-  return `credentials('${account}').${kind.toLowerCase() as CredentialKind}`;
+/** The code for one reference: an encoded one sits in an address, so its value is encoded too. */
+function credentialExpression(reference: string, kind: string, account: string): string {
+  const value = `credentials('${account}').${kind.toLowerCase() as CredentialKind}`;
+  return reference.startsWith('%') ? `encodeURIComponent(${value})` : value;
 }
 
 /** Rewrites one string literal so each reference inside it becomes the credential, leaving the text around it. */
 function rewriteLiteral(quote: string, body: string, account: string): string {
   if (quote === '`') {
-    return `\`${body.replace(credentialReferencePattern(), (_match, kind: string) => `\${${credentialExpression(kind, account)}}`)}\``;
+    return `\`${body.replace(credentialReferencePattern(), (match, kind: string) => `\${${credentialExpression(match, kind, account)}}`)}\``;
   }
   const pieces: string[] = [];
   let last = 0;
   for (const match of body.matchAll(credentialReferencePattern())) {
     if (match.index > last) pieces.push(`${quote}${body.slice(last, match.index)}${quote}`);
-    pieces.push(credentialExpression(match[1]!, account));
+    pieces.push(credentialExpression(match[0], match[1]!, account));
     last = match.index + match[0].length;
   }
   if (last < body.length) pieces.push(`${quote}${body.slice(last)}${quote}`);
