@@ -31,7 +31,7 @@ Test only apps you own or have permission to test. By default Appwalk only reads
 ## What it needs
 
 - An assistant that can run code. In Claude, turn on code execution in the settings.
-- A way to reach your app. In a Claude chat, allow the address of your app under Settings > Capabilities, which needs a paid plan, and start a new chat. An app on `localhost` works where the assistant runs on your own computer, such as in Claude Code.
+- A way to reach your app. In a Claude chat, allow the address of your app under Settings > Capabilities, which needs a paid plan, and start a new chat. In ChatGPT, if it cannot open your app, turn on **Allow public internet access** under Settings > Data controls > Work network access. An app on `localhost` works where the assistant runs on your own computer, such as in Claude Code.
 - Node.js 24 or newer, when it runs on your own computer.
 
 ## What it runs and where your data goes
