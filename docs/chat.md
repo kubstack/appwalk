@@ -12,7 +12,7 @@ Use the npm package @kubstack/appwalk (npx -y @kubstack/appwalk chat) and test h
 
 It reads from the package how to go on, offers personas, shows the whole setup and waits for your yes. Then it explores in one long answer.
 
-At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file, `report.html`, also when nothing was found. If the file is missing, ask for it. If Appwalk wrote tests, the assistant offers them. The [other files](reports.md) of the walk, such as `report.json`, you get when you ask for them.
+At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file, `report.html`, also when nothing was found, unless the application [did not open](#when-a-persona-fails) at all. If the file is missing, ask for it. If Appwalk wrote tests, the assistant offers them. The [other files](reports.md) of the walk, such as `report.json`, you get when you ask for them.
 
 - **Claude**: allow the domain of your site under Settings > Capabilities first, which needs a paid plan, and start a new chat.
 - **ChatGPT**: use Work, which on the web and on a phone needs the Plus plan or higher. No other setting was needed when this was tried.
@@ -77,7 +77,7 @@ When a check of such an expectation fails, the assistant reports it as a problem
 
 ## When a persona fails
 
-A connection that breaks, or gets no answer, while Appwalk opens the start page is tried twice more. If a persona still ends by an error, the assistant is told so and which persona goes on, and the report lists it under **Problems**.
+When a connection breaks or gets no answer while Appwalk opens the start page, or the answer is HTTP 502, 503 or 504, it is tried twice more. If a persona still ends by an error, the assistant is told so and which persona goes on, and the report lists it under **Problems**. If the application opened for none of them, there is [no report](reports.md#when-the-application-does-not-open), only a message that says why.
 
 ## Signing in
 

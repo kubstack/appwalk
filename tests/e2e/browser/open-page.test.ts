@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { arrive, openStartPage } from '../../../src/browser/open-page.js';
+import { arrive, openStartPage, StartPageNotOpenedError } from '../../../src/browser/open-page.js';
 import { listen } from '../scripted-model.js';
 
 test('a start page is opened again after a broken connection, but not without end', async () => {
@@ -57,6 +57,40 @@ test('a page opens although a part of it never answers, and a start page that do
     assert.equal(await page.locator('h1').textContent(), 'Shop');
     toIgnore = Infinity;
     await assert.rejects(openStartPage(page, url, [10]), /Timeout 1000ms exceeded/);
+  } finally {
+    await browser.close();
+    app.closeAllConnections();
+    app.close();
+  }
+});
+
+test('a start page behind a gateway that does not reach it is tried again and did not open, one that crashed did', async () => {
+  let failing = { status: 503, times: 1 };
+  const app = createServer((req, res) => {
+    const failed = req.url === '/' && failing.times-- > 0;
+    res.writeHead(failed ? failing.status : 200, { 'content-type': 'text/html' });
+    res.end(failed ? 'upstream connect error' : '<h1>Shop</h1>');
+  });
+  const url = `http://127.0.0.1:${await listen(app)}/`;
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await openStartPage(page, url, [10]);
+    assert.equal(await page.locator('h1').textContent(), 'Shop');
+
+    for (const status of [502, 503, 504]) {
+      failing = { status, times: 2 };
+      await assert.rejects(openStartPage(page, url, [10]), (error: Error) => {
+        assert.ok(error instanceof StartPageNotOpenedError);
+        assert.match(error.message, new RegExp(`^${url} did not open\\. The answer was HTTP ${status}, `));
+        return true;
+      });
+      assert.equal(failing.times, 0, 'both attempts were made');
+    }
+
+    failing = { status: 500, times: 1 };
+    await openStartPage(page, url, [10]);
+    assert.equal(await page.locator('body').textContent(), 'upstream connect error');
   } finally {
     await browser.close();
     app.closeAllConnections();

@@ -87,6 +87,7 @@ async function withChat(use: (chat: Chat) => Promise<void>): Promise<void> {
     if (request.method === 'POST') writes.push(request.url ?? '');
     if (request.headers.host?.startsWith('localhost')) fromOtherSite.push(request.url ?? '');
     response.setHeader('content-type', 'text/html');
+    if (request.url === '/unreachable') return response.writeHead(503).end('upstream connect error');
     // Counts its visitors on its own address, and shows the size whether that is sent or not.
     if (request.url === '/lamp') {
       return response.end(`<main><h1>Lamp</h1><button>Size</button><p role="status"></p><script>
@@ -228,6 +229,17 @@ describe('appwalk chat', { concurrency: true }, () => {
       const { text } = await run('stop');
       assert.match(text, /Mia, the Mobile Baseline\n\s+- Open an order/);
       assert.doesNotMatch(text, /Phone size/);
+    });
+  });
+
+  test('a walk to an application that does not open says so, and has no problem and no report', async () => {
+    await withChat(async ({ site, run }) => {
+      await run('prepare', JSON.stringify({ url: `${site}/unreachable`, runs: [{ persona: 'noah' }] }));
+      const { text, failed } = await run('start');
+      assert.equal(failed, true);
+      assert.match(text, /could not be opened, so nothing was tested and there is no report\.[\s\S]*HTTP 503/);
+      assert.doesNotMatch(text, /Confirmed problems|report\.html/);
+      assert.equal((await run('look')).text, text);
     });
   });
 
