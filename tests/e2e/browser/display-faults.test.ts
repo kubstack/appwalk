@@ -78,7 +78,7 @@ const ELEMENTS: Array<{ what: string; html: string; faults: Fault[] }> = [
   {
     what: 'a text only for screen readers',
     html: '<span id="it" style="position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap">Background</span>',
-    faults: [],
+    faults: ['out-of-view'],
   },
   {
     what: 'a text under a button',
@@ -122,7 +122,81 @@ test('an element has exactly the display faults a person would see', async () =>
 
 test('an element below the screen is measured where it is', async () => {
   const faults = await faultsOf('<div style="height: 3000px"></div><p id="it" style="color: #eee">Axe</p>');
-  assert.deepEqual(faults, ['low-contrast']);
+  assert.deepEqual(faults, ['low-contrast', 'out-of-view']);
+});
+
+const LINES = '<p>A line</p>'.repeat(30);
+const PLACES: Array<{ what: string; html: string; faults: Fault[] }> = [
+  {
+    what: 'the newest answer, scrolled out of a chat',
+    html: `<div style="height: 200px; overflow: auto">${LINES}<p id="it">Answer</p></div>`,
+    faults: ['out-of-view'],
+  },
+  {
+    what: 'a pale answer, scrolled out of a chat',
+    html: `<div style="height: 200px; overflow: auto">${LINES}<p id="it" style="color: #eee">Answer</p></div>`,
+    faults: ['low-contrast', 'out-of-view'],
+  },
+  {
+    what: 'a button at the end of a table that scrolls sideways',
+    html: `<div style="width: 200px; overflow: auto"><table style="width: 700px"><tr><td>Name<td align="right">
+      <button id="it">Open</button></table></div>`,
+    faults: ['out-of-view'],
+  },
+  {
+    what: 'a button beyond the edge of a box that does not scroll',
+    html: `<div style="width: 200px; overflow: hidden"><div style="width: 700px; text-align: right">
+      <button id="it">Open</button></div></div>`,
+    faults: ['cut-off', 'out-of-view'],
+  },
+  {
+    what: 'a name that has no width left',
+    html: `<div style="display: grid; grid-template-columns: minmax(0, 1fr) 100%">
+      <span id="it" style="overflow: hidden; white-space: nowrap; text-overflow: ellipsis">Budget</span><b>Due</b></div>`,
+    faults: ['cut-off', 'out-of-view'],
+  },
+  {
+    what: 'a link without a box of its own around a visible text',
+    html: '<a id="it" href="#" style="display: contents"><b>Orders</b></a>',
+    faults: [],
+  },
+  {
+    what: 'a button with an icon and a name for screen readers',
+    html: `<button id="it" style="width: 40px; height: 40px">×<span style="position: absolute; width: 1px; height: 1px;
+      overflow: hidden">Close</span></button>`,
+    faults: [],
+  },
+  {
+    what: 'an article longer than the screen that starts on it',
+    html: `<article id="it">${LINES.repeat(5)}</article>`,
+    faults: [],
+  },
+  {
+    what: 'a text on a page that scrolls in its body',
+    html: `<style>html { height: 100%; overflow: hidden } body { height: 100%; margin: 0; overflow: auto }</style>
+      ${LINES.repeat(3)}<p id="it">Last</p>`,
+    faults: ['out-of-view'],
+  },
+];
+
+test('what has to be scrolled to is told from what cannot be seen at all', async () => {
+  for (const { what, html, faults } of PLACES) assert.deepEqual(await faultsOf(html), faults, what);
+});
+
+test('a button that only shows under the mouse is not seen, but nothing cuts it either', async () => {
+  await page.setContent('<button id="it" style="opacity: 0">Done</button>');
+  assert.equal(await displayFaultsOf(page.locator('#it')), 'out-of-view (it is not shown)');
+});
+
+test('measuring leaves every box where it was', async () => {
+  const html = `<div id="box" style="height: 200px; overflow: auto">${LINES}<p id="it">Answer</p></div>`;
+  await faultsOf(`<div style="height: 3000px"></div>${html}`);
+  assert.deepEqual(await page.evaluate(() => [scrollY, document.querySelector('#box')!.scrollTop]), [0, 0]);
+});
+
+test('what waits out of sight is not listed among the faults on the screen', async () => {
+  await page.setContent(PLACES.map(({ html }) => html.replace('id="it"', '')).join(''));
+  assert.deepEqual(await shownDisplayFaults(page), []);
 });
 
 test('measuring leaves no style behind', async () => {

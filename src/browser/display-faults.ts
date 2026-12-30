@@ -3,9 +3,17 @@ import type { Locator, Page } from 'playwright';
 /**
  * What can be measured to be wrong with how one element is shown: its text hardly differs from what is behind it
  * (`low-contrast`), is cut by the edge of a box (`cut-off`) or lies under something else (`covered`), a control is too
- * small to hit (`too-small`), or a picture did not load (`broken-image`).
+ * small to hit (`too-small`), or a picture did not load (`broken-image`). Whether one has to scroll to see the element
+ * (`out-of-view`) is only a fault where it should be seen at once, so nothing but a question about it brings it up.
  */
-export const DISPLAY_FAULTS = ['low-contrast', 'cut-off', 'covered', 'too-small', 'broken-image'] as const;
+export const DISPLAY_FAULTS = [
+  'low-contrast',
+  'cut-off',
+  'covered',
+  'too-small',
+  'broken-image',
+  'out-of-view',
+] as const;
 
 export function isDisplayFault(value: string): boolean {
   return DISPLAY_FAULTS.some((fault) => fault === value);
@@ -23,10 +31,14 @@ export const DISPLAY_FAULTS_NAME = 'displayFaults';
  * empty when nothing is wrong, and also when a measure cannot be sure, such as the contrast of a text on a picture: a
  * wrong fault would be a false alarm. Contrast and size follow WCAG 2.2, level AA (1.4.3 and 2.5.8).
  *
+ * `asked` tells a question about this very element from a look at everything on the screen. An element that was asked
+ * about is scrolled to, as a person would, and has a fault when nothing of it can be seen even then. On a look around
+ * that says nothing: a closed menu or the next slide waits out of sight on purpose.
+ *
  * It is kept as source text for the reasons given at `SCROLL_ONE_SCREEN_SOURCE`, and follows the same rules. The
  * parameters have default values because those give them a type in a TypeScript test and mean nothing else.
  */
-export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = document.children[0]) {
+export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = document.children[0], asked = true) {
   const CONTROLS = '${CONTROLS}';
   const FLOATING = 'dialog, [popover], [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [role="alert"], [role="status"]';
   const PICTURES = 'img, video, canvas, iframe, object, embed';
@@ -35,22 +47,22 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
   const pen = canvas.getContext('2d', { willReadFrequently: true });
   const control = element.closest(CONTROLS);
 
-  const { left, right, top, bottom } = element.getBoundingClientRect();
-  const [middleX, middleY] = [(left + right) / 2, (top + bottom) / 2];
-  if (middleX < 0 || middleY < 0 || middleX > innerWidth || middleY > innerHeight)
-    element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  const unseen = asked ? viewFault() : '';
+  const scrolled = asked ? scrollToElement() : [];
   // What lets the pointer through is painted all the same, so it has to be found at its place too.
   const allHit = new CSSStyleSheet();
   allHit.replaceSync('* { pointer-events: auto !important }');
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, allHit];
   try {
-    return [...textFaults(), sizeFault(), pictureFault()].filter(Boolean).join('; ');
+    return [unseen, ...textFaults(), sizeFault(), pictureFault()].filter(Boolean).join('; ');
   } finally {
+    for (const { box, left, top } of scrolled) box.scrollTo({ left, top, behavior: 'instant' });
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== allHit);
   }
 
   function textFaults() {
     const found = new Map();
+    if (asked && isCutWhole()) found.set('cut-off', 'cut-off (no part of it can be seen)');
     for (const { owner, line } of textLines()) {
       for (const [fault, measure] of [
         ['low-contrast', contrastFault(owner, line)],
@@ -76,6 +88,118 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
       for (const line of range.getClientRects()) if (line.width > 1 && line.height > 1) lines.push({ owner, line });
     }
     return lines;
+  }
+
+  /** The areas an element takes: its own box, or without one what is in it, each with the boxes that can cut it. */
+  function areas() {
+    if (shown(element)) return [{ area: element.getBoundingClientRect(), boxes: boxesAround(element) }];
+    const parts = Array.from(element.querySelectorAll('*'))
+      .filter((part) => shown(part))
+      .map((part) => ({ area: part.getBoundingClientRect(), boxes: boxesAround(part) }));
+    return [...parts, ...textLines().map(({ owner, line }) => ({ area: line, boxes: boxesAround(owner, true) }))];
+  }
+
+  /** The boxes that scroll or cut what is in them, from the inside out. */
+  function boxesAround(item = element, withItself = false) {
+    const { position } = getComputedStyle(item);
+    if (!withItself && position === 'fixed') return [];
+    const boxes = [];
+    const pageScrollsInBody = getComputedStyle(document.documentElement).overflowY !== 'visible';
+    let absolute = !withItself && position === 'absolute';
+    for (const box of parentsOf(item).slice(withItself ? 0 : 1)) {
+      if (box === document.documentElement || (box === document.body && !pageScrollsInBody)) break;
+      const style = getComputedStyle(box);
+      // A box without a position of its own does not cut what is placed absolutely inside it.
+      if (absolute && style.position === 'static') continue;
+      absolute = style.position === 'absolute';
+      if (style.overflowX !== 'visible' || style.overflowY !== 'visible') boxes.push(box);
+      if (style.position === 'fixed') break;
+    }
+    return boxes;
+  }
+
+  /** The part of the screen in which something in these boxes can be seen. */
+  function windowOf(boxes = [element]) {
+    const view = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    for (const box of boxes) {
+      const { left, top, right, bottom } = box.getBoundingClientRect();
+      view.left = Math.max(view.left, left);
+      view.top = Math.max(view.top, top);
+      view.right = Math.min(view.right, right);
+      view.bottom = Math.min(view.bottom, bottom);
+    }
+    return view;
+  }
+
+  /** The share of an area that is on the screen. One that is larger than the room for it cannot show more than that. */
+  function seenShare({ area, boxes } = { area: new DOMRect(), boxes: [element] }) {
+    const view = windowOf(boxes);
+    const width = Math.min(area.right, view.right) - Math.max(area.left, view.left);
+    const height = Math.min(area.bottom, view.bottom) - Math.max(area.top, view.top);
+    if (width <= 1 || height <= 1) return 0;
+    const room = Math.min(area.width, view.right - view.left) * Math.min(area.height, view.bottom - view.top);
+    return (width * height) / room;
+  }
+
+  function viewFault() {
+    const MIN_SEEN_SHARE = 0.5;
+    const parts = areas();
+    if (parts.length === 0) return 'out-of-view (it is not shown)';
+    const share = Math.max(...parts.map(seenShare));
+    if (share >= MIN_SEEN_SHARE) return '';
+    return 'out-of-view (' + Math.floor(share * 100) + ' % of it can be seen without scrolling)';
+  }
+
+  /** Whether nothing of the element is on the screen after it was scrolled to. */
+  function isCutWhole() {
+    if (isMoving(element)) return false;
+    const parts = areas();
+    // A text in a box of one pixel is meant for screen readers only.
+    const forReaders = [element, ...parts.flatMap(({ boxes }) => boxes)].some((box) => {
+      const { width, height } = box.getBoundingClientRect();
+      return width > 0 && width <= 1 && height > 0 && height <= 1;
+    });
+    return !forReaders && parts.length > 0 && parts.every((part) => seenShare(part) === 0);
+  }
+
+  /** Brings the element into view the way a person can, so not in a box that only cuts, and returns where each box was. */
+  function scrollToElement() {
+    const [part] = areas();
+    if (!part) return [];
+    // The page scrolls by the overflow of the root element, or by that of the body when the root sets none.
+    const page = document.scrollingElement ?? document.documentElement;
+    const [root, body] = [document.documentElement, document.body].map((box) => getComputedStyle(box));
+    const pageStyle = root.overflowY === 'visible' ? body : root;
+    const moved = [];
+    for (const box of [...part.boxes.filter((around) => around !== page), page]) {
+      const { overflowX, overflowY } = box === page ? pageStyle : getComputedStyle(box);
+      const view = box === page ? windowOf([]) : box.getBoundingClientRect();
+      const { area } = areas()[0];
+      const left = canScroll(overflowX, box) ? distance(area.left, area.right, view.left, view.right) : 0;
+      const top = canScroll(overflowY, box) ? distance(area.top, area.bottom, view.top, view.bottom) : 0;
+      if (left === 0 && top === 0) continue;
+      moved.push({ box, left: box.scrollLeft, top: box.scrollTop });
+      box.scrollBy({ left, top, behavior: 'instant' });
+    }
+    return moved;
+
+    function canScroll(overflow = '', box = element) {
+      return /auto|scroll/.test(overflow) || (box === page && overflow === 'visible');
+    }
+
+    /** How far the middle of the element is from the middle of the view, or nothing while it is in it. */
+    function distance(start = 0, end = 0, viewStart = 0, viewEnd = 0) {
+      const middle = (start + end) / 2;
+      return middle >= viewStart && middle <= viewEnd ? 0 : middle - (viewStart + viewEnd) / 2;
+    }
+  }
+
+  function isMoving(item = element) {
+    const parents = parentsOf(item);
+    return document.getAnimations().some(
+      ({ playState, effect }) =>
+        playState === 'running' && effect instanceof KeyframeEffect && parents.some((parent) => effect.target === parent),
+    );
   }
 
   function contrastFault(owner = element, line = new DOMRect()) {
@@ -121,10 +245,9 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
   /** How much of a line the edge of a box cuts, when the rest of the line is there to be read. */
   function cutFault(owner = element, line = new DOMRect()) {
     const [MIN_CUT_PX, MIN_SHOWN_PX, MIN_CUT_HEIGHT, MIN_SHOWN_HEIGHT] = [3, 8, 0.35, 0.2];
-    const parents = parentsOf(owner);
-    if (document.getAnimations().some((animation) => animation.playState === 'running' && parents.some((parent) => animation.effect instanceof KeyframeEffect && animation.effect.target === parent))) return '';
+    if (isMoving(owner)) return '';
     let absolute = false;
-    for (const box of parents) {
+    for (const box of parentsOf(owner)) {
       const style = getComputedStyle(box);
       if (box === document.body) return '';
       // A box without a position of its own does not cut what is placed absolutely inside it.
@@ -282,7 +405,10 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
 }`;
 
 /** The source as a function, which Playwright sends to the page by its text. */
-const displayFaults = new Function(`return ${DISPLAY_FAULTS_SOURCE}`)() as (element: Element) => string;
+const displayFaults = new Function(`return ${DISPLAY_FAULTS_SOURCE}`)() as (
+  element: Element,
+  asked?: boolean,
+) => string;
 
 /** The display faults of the one element a locator finds, as the `lacksFault` check and its generated test read them. */
 export function displayFaultsOf(locator: Locator, timeout?: number): Promise<string> {
@@ -310,7 +436,7 @@ export async function shownDisplayFaults(page: Page): Promise<string[]> {
       const [x, y] = [left + width / 2, top + height / 2];
       if (width <= 1 || height <= 1 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return [];
       if (moving.some((target) => target.contains(element))) return [];
-      const faults = ${DISPLAY_FAULTS_NAME}(element);
+      const faults = ${DISPLAY_FAULTS_NAME}(element, false);
       if (!faults) return [];
       const name = element.getAttribute('aria-label') || element.getAttribute('alt') || element.innerText || element.title || element.id;
       return ['<' + element.localName + '> ' + JSON.stringify((name || '').trim().replace(/\\s+/g, ' ').slice(0, 60)) + ': ' + faults];
