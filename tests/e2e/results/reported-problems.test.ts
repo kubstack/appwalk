@@ -170,6 +170,29 @@ test('a failed check of what the user expects that looked in the wrong place sta
   assert.match(denied.tests!, /Mistaken \$347[^]*Fare \$347/);
 });
 
+test('a check on a wrong page that a later one settled neither confirms a problem nor breaks an expectation', async () => {
+  const check = () => call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'text="Fare"' });
+  // The agent names the check that held, twice: the one that failed looked at the start page.
+  const complete = () =>
+    call('flowComplete', {
+      title: 'Open the fare',
+      summary: 'Opened the fare.',
+      outcome: 'problem',
+      problem: 'The heading of the fare is wrong.',
+      failedChecks: [2],
+      brokenExpectations: [],
+    });
+  const { json, html, log } = await report(
+    'noah',
+    (base) => [check(), call('navigate', { url: `${base}/fare` }), check(), complete(), complete()],
+    3,
+    ['--scope', 'Check the fare', '--expect', 'The fare opens'],
+  );
+  assert.equal(json.findings[0].status, 'suspected', log);
+  assert.equal(json.runs[0].expectationResults[0].status, 'met', log);
+  assert.match(html, /The fare opens <span class="chip success">met<\/span>/);
+});
+
 test('a status checked after it was gone is no failed expectation, and its test looks for it where it was shown', async () => {
   const check = (assertion: string, locator: string) =>
     call('verifyExpectation', { expectationIndex: 1, assertion, locator });

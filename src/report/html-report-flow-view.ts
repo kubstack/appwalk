@@ -33,10 +33,15 @@ export function renderFlowRow(view: FlowView, owner?: string): string {
   return `<a class="row" data-state="${state}" href="#${escapeHtml(flow.id)}">${dot(state)}<b>${escapeHtml(flow.title)}</b><span class="facts">${owner === undefined ? '' : `<span class="owner">${escapeHtml(owner)}</span>`}<span class="has">${has.join(', ')}</span><span class="state ${state}">${flowLabel(view)}</span></span><span class="arrow" aria-hidden="true">›</span></a>`;
 }
 
-/** On a flow that reports a problem, a check that holds shows the problem, not that the expectation is fine. */
-function renderExpectation({ index, status, detail }: ReportStepExpectation, isProblem: boolean): string {
-  if (isProblem && status === 'met') return `<div class="step-note muted">check for expectation ${index} passed</div>`;
-  return `<div class="step-note ${expectationTone(status)}">expectation ${index} ${escapeHtml(status)}${status === 'met' ? '' : `: ${escapeHtml(detail)}`}</div>`;
+const CHECK_LABEL: Record<ReportStepExpectation['status'], string> = {
+  met: 'passed',
+  violated: 'failed',
+  unknown: 'was not decided',
+};
+
+/** What the check itself came to. Whether the expectation holds is for the whole flow to say (`expectationResults`). */
+function renderExpectation({ index, status, detail }: ReportStepExpectation): string {
+  return `<div class="step-note ${status === 'met' ? 'muted' : expectationTone(status)}">check for expectation ${index} ${CHECK_LABEL[status]}${status === 'met' ? '' : `: ${escapeHtml(detail)}`}</div>`;
 }
 
 /** The actions that only a form field takes. */
@@ -44,7 +49,7 @@ const FIELD_ACTIONS: ReadonlySet<string> = new Set(
   ['fill', 'select', 'check', 'uncheck', 'uploadFile'].map(actionLabel),
 );
 
-function renderStep(step: ReportStep, isProblem: boolean): string {
+function renderStep(step: ReportStep): string {
   const parts = [`<span class="verb">${escapeHtml(step.action)}</span>`];
   if (step.target) parts.push(renderTarget(step.target, FIELD_ACTIONS.has(step.action) ? 'field' : undefined));
   if (step.value !== undefined) parts.push(`<span class="value">${escapeHtml(step.value)}</span>`);
@@ -52,7 +57,7 @@ function renderStep(step: ReportStep, isProblem: boolean): string {
     step.error
       ? `<div class="step-note critical">${escapeHtml(step.errorLabel ?? 'Action failed')}: ${escapeHtml(summarizeReason(step.error))}</div>`
       : '',
-    step.expectation ? renderExpectation(step.expectation, isProblem) : '',
+    step.expectation ? renderExpectation(step.expectation) : '',
     step.safetyBlocked
       ? `<div class="step-note warning">Safety policy blocked ${plural(step.safetyBlocked, 'request')}</div>`
       : '',
@@ -209,8 +214,8 @@ function renderReplayFailure(failure: ReplayFailure, heading: string): string {
   return `<h4>${heading}</h4>${ending}${advice ?? ''}${lastPage && renderFold('Page when replay stopped', lastPage)}`;
 }
 
-export function renderSteps(steps: ReportStep[], isProblem = false): string {
-  return `<ol class="steps">${steps.map((step) => renderStep(step, isProblem)).join('')}</ol>`;
+export function renderSteps(steps: ReportStep[]): string {
+  return `<ol class="steps">${steps.map(renderStep).join('')}</ol>`;
 }
 
 /** What was not sent in a flow that otherwise repeated, and what the reader can do about it. */
@@ -301,7 +306,7 @@ export function renderFlowPage(view: FlowView, report: ReportView): string {
       <p class="muted">${isProblem ? 'Found by' : 'Tried by'} <a href="#${escapeHtml(run.anchor)}">${escapeHtml(run.name)}</a>${run.role ? `, ${escapeHtml(run.role)}` : ''}${facts.map((fact) => ` · ${fact}`).join('')}${similar ? ` · similar to <a href="#${escapeHtml(similar.flow.id)}">${escapeHtml(similar.flow.title)}</a>` : ''}</p></header>
     ${renderProblems(view)}
     ${renderProof(view, report)}
-    <div class="columns">${story ? `<div class="story">${story}</div>` : ''}<div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? renderSteps(flow.steps, isProblem) : '<p class="muted">No recorded steps.</p>'}</div></div>
+    <div class="columns">${story ? `<div class="story">${story}</div>` : ''}<div><h4>${isProblem ? 'Steps to repeat it' : 'Steps'}</h4>${flow.steps.length > 0 ? renderSteps(flow.steps) : '<p class="muted">No recorded steps.</p>'}</div></div>
     ${renderVariants(view)}
     ${flow.test ? `<h3>Generated test</h3>${flow.test.skipped ? `<p class="muted">${SKIPPED_TEST_NOTE}</p>` : ''}${renderCode(flow.test.code)}` : ''}
     ${renderNeighbours(isProblem ? [...new Set(report.problems.map((problem) => problem.flow))] : parent ? [] : run.flows, view)}

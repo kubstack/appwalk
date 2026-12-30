@@ -1,7 +1,9 @@
+import type { FlowOutcome } from '../agent/loop-types.js';
 import type { ExpectationStatus } from '../types.js';
 import { EXIT_CODES } from '../exit-codes.js';
 import { isApplicationError } from '../evidence/application-error.js';
 import type { ReportCoverage } from './coverage.js';
+import { expectationResults } from './expectation-results.js';
 
 type ExecutionOutcome = 'passed' | 'findings' | 'inconclusive' | 'failed' | 'cancelled';
 
@@ -122,9 +124,10 @@ export interface ReportStepExpectation {
 export interface ReportExpectationResult {
   index: number;
   text: string;
-  /** `violated` when any check failed it, else `met` when one passed, else `unknown`; `unchecked` without a check. */
+  /** `violated` when a flow showed that it does not hold, else `met` when one showed that it does, else `unknown`;
+   * `unchecked` when no flow came to it (see `expectationResults`). */
   status: ExpectationStatus | 'unchecked';
-  /** Ids of the flows whose checks decided the status. */
+  /** Ids of the flows that decided the status. */
   flows: string[];
 }
 
@@ -141,6 +144,14 @@ export interface ReportFlow {
   replayConfirmed: boolean;
   runtimeIssues: ReportRuntimeError[];
   steps: ReportStep[];
+  /** What the persona said about the application when it completed the flow. Not set for a derived flow. */
+  outcome?: FlowOutcome;
+  /** With the outcome `problem`: the failed checks that show it, by their number among the checks of the flow. Not set
+   * when the persona did not say. */
+  problemChecks?: number[];
+  /** With the outcome `problem`: the expectations it breaks, by their number in the run's `expectations`. Not set when
+   * the persona did not say. */
+  brokenExpectations?: number[];
   replayFailure?: {
     reason: string;
     cause?: 'action' | 'authentication' | 'loading' | 'request' | 'safety' | 'expectation' | 'verification';
@@ -387,31 +398,6 @@ export interface ExecutionReportInput {
     responseVariants: ReportResponseVariantAudit[];
     error?: string;
   }>;
-}
-
-function expectationResults({
-  expectations,
-  flows,
-  unrecordedSteps,
-}: ExecutionReportInput['runs'][number]): ReportExpectationResult[] {
-  const explored: Array<{ id?: string; steps: ReportStep[] }> = [
-    ...flows.filter((flow) => flow.origin === 'discovered'),
-    { steps: unrecordedSteps },
-  ];
-  return expectations.map((text, position) => {
-    const index = position + 1;
-    const checks = explored.flatMap(({ id, steps }) =>
-      steps.flatMap((step) => (step.expectation?.index === index ? [{ flow: id, ...step.expectation }] : [])),
-    );
-    const status =
-      checks.length === 0
-        ? 'unchecked'
-        : (['violated', 'met', 'unknown'] as const).find((candidate) =>
-            checks.some((check) => check.status === candidate),
-          )!;
-    const deciding = checks.filter((check) => check.status === status);
-    return { index, text, status, flows: [...new Set(deciding.flatMap((check) => check.flow ?? []))] };
-  });
 }
 
 export function buildExecutionReport(input: ExecutionReportInput): ExecutionReport {
