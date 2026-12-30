@@ -10,7 +10,7 @@ import { DEFAULT_ACCOUNT } from '../accounts.js';
 import { assertOriginAllowed, createOriginPolicy } from '../safety/origin-policy.js';
 import { resolveAuthMethod } from '../auth-method.js';
 import { assertValidWebUrl, isValidWebUrl } from '../url.js';
-import { TOOL_DEFINITIONS } from '../agent/tools.js';
+import { PREPARES_NEXT_ACTION, TOOL_DEFINITIONS } from '../agent/tools.js';
 import { validateToolInput } from '../agent/validation.js';
 import type { ExpectationObservation } from '../types.js';
 import {
@@ -22,6 +22,7 @@ import { findCredentialReferences, type CredentialKind } from '../security/crede
 import { ENCODED_REDACTED_VALUE, REDACTED_VALUE, containsRedactedValue } from '../security/redaction.js';
 import { assertRelativeUploadPath, type UploadInputPolicy } from '../security/upload-inputs.js';
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
+import { GENERATED_DIALOGS_HELPER } from './templates/dialogs-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
@@ -188,12 +189,18 @@ function usesCredentialLogin(account: CodegenAccount): boolean {
   );
 }
 
+/** What the statements of a test can rely on, and have to carry over to a context they open. */
+interface TestSetup {
+  fixtureScenario?: string;
+  trackPopups: boolean;
+  watchesDialogs: boolean;
+  emulation: readonly string[];
+}
+
 function actionToStatement(
   name: string,
   input: Record<string, unknown>,
-  fixtureScenario?: string,
-  trackPopups = false,
-  emulation: readonly string[] = [],
+  { fixtureScenario, trackPopups, watchesDialogs, emulation }: TestSetup,
 ): string | null {
   const locatorExpr = () => toLocatorExpression(input.locator as string);
   const sourceLocatorExpr = () => toLocatorExpression(input.source as string);
@@ -259,7 +266,7 @@ function actionToStatement(
     // `page.context().newPage()` — Playwright rejects a second page on the implicit context every page
     // in this codebase is created with ("Please use browser.newContext()").
     case 'openInNewTab':
-      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
+      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext);${watchesDialogs ? ' dialogs.watch(newContext);' : ''} ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
     // A genuine second page of the *same* context — real, live-shared cookies/localStorage, like two
     // real browser tabs — rather than a storageState clone into a fresh context. `tabs` maps every tab
     // id ever opened to its page, mirroring the runtime tab registry: the id formula
@@ -275,7 +282,7 @@ function actionToStatement(
     // Closes just the context, not the shared `browser` fixture the test runner owns — closing that
     // would break the runner, not just this one test's simulated "browser restart".
     case 'reopenBrowser':
-      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); await page.context().close(); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext); ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
+      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); await page.context().close(); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext);${watchesDialogs ? ' dialogs.watch(newContext);' : ''} ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
     case 'scroll':
       return input.locator
         ? `await ${locatorExpr()}.scrollIntoViewIfNeeded();`
@@ -298,10 +305,7 @@ function actionToStatement(
       // broken/empty one).
       return `{ const [download] = await Promise.all([page.waitForEvent('download'), ${locatorExpr()}.click()]); expect(await download.failure()).toBeNull(); const downloadPath = await download.path(); expect(downloadPath).toBeTruthy(); if (downloadPath) { const downloadStats = await stat(downloadPath); expect(downloadStats.size).toBeGreaterThan(0); } }`;
     case 'handleDialog':
-      if (input.behavior !== 'accept' && input.behavior !== 'dismiss') {
-        throw new Error('Cannot generate handleDialog: behavior must be accept or dismiss.');
-      }
-      return `page.once('dialog', (dialog) => dialog.${input.behavior}());`;
+      return `dialogs.prepare({ accept: ${input.behavior === 'accept'}${typeof input.text === 'string' ? `, text: '${escapeJsString(input.text)}'` : ''} });`;
     case 'burst': {
       // Short on purpose, matching the real `burst()` — a repetition whose target is already gone
       // (an earlier one navigated away) should fail fast, not wait out Playwright's much longer default.
@@ -439,6 +443,7 @@ function expectationToStatement(observation: ExpectationObservation): string | n
   if (matcher.subject === 'page') subject = 'expect(page)';
   else if (matcher.subject === 'width') subject = `expect.poll(() => page.evaluate(${PAGE_FITS_WIDTH_NAME}))`;
   else if (matcher.subject === 'focus') subject = `expect.poll(() => page.evaluate(${HAS_KEYBOARD_FOCUS_NAME}))`;
+  else if (matcher.subject === 'dialog') subject = 'expect.poll(() => dialogs.said())';
   else if (!observation.locator) return null;
   else if (matcher.subject === 'display')
     subject = `expect.poll(() => ${toLocatorExpression(observation.locator)}.evaluate(${DISPLAY_FAULTS_NAME}))`;
@@ -507,6 +512,7 @@ function validateCodegenExpectation(value: unknown): ExpectationObservation | nu
     'fitsWidth',
     'lacksFault',
     'keepsFocus',
+    'dialogSaid',
     'unknown',
   ]);
   if (typeof observation.assertion !== 'string' || !assertions.has(observation.assertion)) {
@@ -548,6 +554,25 @@ function usesLocatorlessScroll(entries: EvidenceEntry[]): boolean {
   return entries.some(
     (entry) => entry.toolCall?.name === 'scroll' && !entry.error && typeof entry.toolCall.input.locator !== 'string',
   );
+}
+
+/** Whether a flow answers dialogs of the browser or checks what they said. Otherwise its test needs no answers of its own:
+ * Playwright then answers them as a run does. */
+function usesDialogs(entries: readonly EvidenceEntry[]): boolean {
+  return entries.some(
+    ({ toolCall, error, result }) =>
+      !error && (toolCall?.name === 'handleDialog' || result?.expectation?.assertion === 'dialogSaid'),
+  );
+}
+
+/** For the action an answer was prepared for: a test is faster than a run, so it waits for the dialogs of the action. */
+function dialogsAnswered(toolCalls: readonly EvidenceEntry[], index: number): string | null {
+  if (PREPARES_NEXT_ACTION.has(toolCalls[index]!.toolCall!.name)) return null;
+  const actionBefore = toolCalls.findLastIndex(
+    ({ toolCall }, at) => at < index && !PREPARES_NEXT_ACTION.has(toolCall!.name),
+  );
+  const isPrepared = toolCalls.slice(actionBefore + 1, index).some(({ toolCall }) => toolCall!.name === 'handleDialog');
+  return isPrepared ? `await dialogs.answered(${toolCalls[index]!.result?.dialogs?.length ?? 0});` : null;
 }
 
 /** Whether a flow's test opens browser contexts of its own (`openInNewTab`, `reopenBrowser`). */
@@ -776,6 +801,8 @@ function flowToTest(
         'registerPopupPage(page);',
       ]
     : [];
+  const watchesDialogs = usesDialogs(toolCalls);
+  const dialogSetup = watchesDialogs ? ['const dialogs = new Dialogs(page.context());'] : [];
   const problemChecks = problemChecksIn(entries, flow);
   // Preserve the original timeline: an expectation may describe an intermediate state (e.g. an
   // item is present in the cart) and must run before later actions navigate away from that state.
@@ -787,15 +814,15 @@ function flowToTest(
     fixtureScenario === undefined &&
     onlyOpenedPages(toolCalls.slice(0, at), flow.startUrl ?? options.url);
   const emulation = emulationOf(flow);
+  const setup: TestSetup = { fixtureScenario, trackPopups: needsTabRegistry, watchesDialogs, emulation };
   const bodyLines = toolCalls
     .flatMap((entry, index) => [
       actionToStatement(
         entry.toolCall!.name,
         validateCodegenToolInput(entry.toolCall!.name, entry.toolCall!.input),
-        fixtureScenario,
-        needsTabRegistry,
-        emulation,
+        setup,
       ),
+      dialogsAnswered(toolCalls, index),
       ...(checksAt.get(index) ?? []).flatMap((at) =>
         checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, numbersMayChange(at)),
       ),
@@ -865,6 +892,7 @@ function flowToTest(
       ...patienceSetup,
       ...uniqueSetup,
       ...tabRegistrySetup,
+      ...dialogSetup,
       ...(fixtureScenario
         ? [`await installFixtures(page.context(), loadScenario('${escapeJsString(fixtureScenario)}'));`]
         : []),
@@ -884,10 +912,11 @@ ${indentedBody}
 });`;
   }
 
-  const setup = [
+  const setupStatements = [
     ...patienceSetup,
     ...uniqueSetup,
     ...tabRegistrySetup,
+    ...dialogSetup,
     ...(fixtureScenario
       ? [
           `const responseFixtures = loadScenario('${escapeJsString(fixtureScenario)}');`,
@@ -905,7 +934,7 @@ ${indentedBody}
       .join('\n');
     return `${testHeader}('${escapeJsString(testTitle)}', async (${fixtureParams}) => {
   const ownedContexts: BrowserContext[] = [];
-${setup}
+${setupStatements}
   try {
 ${indentedBody}
   } finally {
@@ -913,7 +942,7 @@ ${indentedBody}
   }
 });`;
   }
-  return `${testHeader}('${escapeJsString(testTitle)}', async (${fixtureParams}) => {\n${setup}\n${body}\n});`;
+  return `${testHeader}('${escapeJsString(testTitle)}', async (${fixtureParams}) => {\n${setupStatements}\n${body}\n});`;
 }
 
 function validateCodegenToolInput(name: string, input: Record<string, unknown>): Record<string, unknown> {
@@ -1072,6 +1101,8 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   ];
   if (authImports.length > 0) parts.push(`import { ${authImports.join(', ')} } from './auth.js';`);
   if (hasFixtures) parts.push("import { installFixtures, loadScenario } from './fixtures.js';");
+  const hasDialogs = flows.some((flow) => usesDialogs(flow.entries));
+  if (hasDialogs) parts.push("import { Dialogs } from './dialogs.js';");
   if (hasDownload) parts.push("import { stat } from 'node:fs/promises';");
   if (flows.some((flow) => usesLocatorlessScroll(flow.entries))) {
     parts.push(
@@ -1149,6 +1180,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     spec: parts.join('\n\n') + '\n',
     artifacts: [
       { relativePath: 'consent.ts', content: GENERATED_CONSENT_HELPER },
+      ...(hasDialogs ? [{ relativePath: 'dialogs.ts', content: GENERATED_DIALOGS_HELPER }] : []),
       ...(needsCredentialFiles
         ? [
             { relativePath: 'auth.ts', content: GENERATED_AUTH_HELPER },

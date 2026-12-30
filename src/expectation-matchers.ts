@@ -6,9 +6,9 @@ export type MatcherArgument = 'true' | 'none' | 'value' | 'count' | 'urlSubstrin
 
 export interface ExpectationMatcher {
   /** The Playwright assertion target: the check's locator, or the page (for its URL), or what Playwright has no
-   * assertion for and is measured: whether the page fits the width of the screen, whether an element has the keyboard focus, or
-   * the display faults of the locator's element. */
-  subject: 'locator' | 'page' | 'width' | 'focus' | 'display';
+   * assertion for and is measured: whether the page fits the width of the screen, whether an element has the keyboard focus,
+   * the display faults of the locator's element, or what the dialogs of the browser said. */
+  subject: 'locator' | 'page' | 'width' | 'focus' | 'display' | 'dialog';
   /** Whether the matcher runs under `.not`. */
   negated: boolean;
   matcher:
@@ -49,6 +49,7 @@ export const EXPECTATION_MATCHERS: Record<Exclude<ExpectationAssertion, 'unknown
   urlEquals: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'value', oneElement: false },
   fitsWidth: { subject: 'width', negated: false, matcher: 'toBe', argument: 'true', oneElement: false },
   keepsFocus: { subject: 'focus', negated: false, matcher: 'toBe', argument: 'true', oneElement: false },
+  dialogSaid: { subject: 'dialog', negated: false, matcher: 'toContain', argument: 'value', oneElement: false },
   lacksFault: { subject: 'display', negated: true, matcher: 'toContain', argument: 'value', oneElement: true },
 };
 

@@ -19,6 +19,8 @@ export type ExpectationAssertion =
   | 'fitsWidth'
   | 'lacksFault'
   | 'keepsFocus'
+  /** A dialog of the browser said it at some point in the flow. */
+  | 'dialogSaid'
   | 'unknown';
 
 export interface ExpectationObservation {
@@ -35,10 +37,21 @@ export interface ExpectationObservation {
   detail: string;
 }
 
+/** A dialog the browser itself opened over the page, and the answer it got. */
+export interface BrowserDialog {
+  type: 'alert' | 'confirm' | 'prompt' | 'beforeunload';
+  message: string;
+  accepted: boolean;
+  /** What an accepted prompt was given. */
+  text?: string;
+}
+
 export interface StepResult {
   url: string;
   snapshot: string;
   expectation?: ExpectationObservation;
   /** Set by a download that finished with a file of a known, non-zero size. */
   download?: { bytes: number };
+  /** The dialogs since the step before, if there were any. */
+  dialogs?: BrowserDialog[];
 }

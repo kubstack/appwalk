@@ -108,5 +108,7 @@ When an observation opens with a "Content:" line, the page shows nothing. It may
 
 A "Browser message:" line is what the browser itself shows the user at a field when it refuses to send a form. It is an answer to your action although the rest of the page stays as it was: the user sees why the form was not sent, and the refusal is recorded without a check of yours.
 
+A "Browser dialog:" line is a window the browser itself opened over the page (alert, confirm, prompt, or the question about unsaved changes) and how it was answered. The user sees it, so what it said is an answer to your action although the page stays as it was: an application that explains a refusal that way did explain it. To answer another way, call \`handleDialog\` and repeat the action. To record what a dialog said, or that one is missing, check it with \`dialogSaid\`.
+
 Never end your turn with plain text while budget remains; only stop early if the app itself is completely broken or unreachable.`;
 }

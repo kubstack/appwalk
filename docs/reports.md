@@ -16,6 +16,7 @@ appwalk-output/
     auth.ts                   # shared credential login helper, when credentials are used
     .secrets.json             # local credentials sidecar for every account, when credential login is used
     .storage-state.<account>.json  # copied pre-authenticated browser state of an account that uses --storage-state
+    dialogs.ts                # answers the dialogs of the browser, when a flow prepared answers or checked what they said
     fixtures.ts               # shared response fixture loader, when response mocking is used
     fixtures/                 # baseline JSON and compact variant patch descriptors
     uploads/                  # copies of the files the generated tests upload, when a flow uses uploadFile
@@ -35,6 +36,7 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | `auth.ts`                       | Playwright users              | Shared credential login helper used by generated tests when email/password login is configured.                                                                                                     |
 | `.storage-state.<account>.json` | Local generated suite         | Copy of the pre-authenticated state of an account that signs in with a stored session; sensitive; add it to your `.gitignore` and never commit it.                                                  |
 | `.secrets.json`                 | Local generated suite         | `{ "accounts": { "<account>": { "username": …, "password": … } } }`, read by `auth.ts`; add it to your `.gitignore` and never commit it.                                                            |
+| `dialogs.ts`                    | Playwright users              | Answers the dialogs of the browser (alert, confirm, prompt) as the run did and keeps what they said for the checks.                                                                                 |
 | `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                      |
 
 ## Where your data goes

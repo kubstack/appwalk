@@ -25,6 +25,17 @@ test('a name typed for a record the application then shows is the flow’s own',
   assert.deepEqual(findOwnNames([fill('Water plants '), add('- link "Water plants"')], start), ['Water plants']);
 });
 
+test('a name typed into a dialog of the browser is the flow’s own too', () => {
+  const answer = step('handleDialog', { behavior: 'accept', text: 'Water plants' });
+  assert.deepEqual(findOwnNames([answer, add('- link "Water plants"')], start), ['Water plants']);
+  const [renamed] = renameForReplay(
+    [answer, add('- link "Water plants"')],
+    [answer, add('- link "Water plants"')],
+    start,
+  ).steps;
+  assert.match(String(renamed!.toolCall!.input.text), /^Water plants \w+$/);
+});
+
 test('a value is left alone when nothing shows that the flow created a record with it', () => {
   const cases: Array<[string, NamedStep[]]> = [
     ['nothing was written', [fill('Water plants'), add('- link "Water plants"', [])]],
