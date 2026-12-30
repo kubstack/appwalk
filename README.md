@@ -77,7 +77,7 @@ Logins, safety rules and everything else are in [Configuration](https://github.c
 
 ## What a run leaves behind
 
-<img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/report.png" width="900" alt="An Appwalk report: one confirmed problem, a booking that another user can open, and one problem to check by hand, a fare held twice after a double click.">
+<img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/report.png" width="900" alt="An Appwalk report: two confirmed problems, a booking that another user can open and a fare held twice after a double click.">
 
 A report to read, and Playwright tests that run without AI.
 
