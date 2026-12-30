@@ -138,7 +138,7 @@ function outcomeDetail(check: ExpectationCheck, met: boolean, received: unknown)
         : `No browser dialog of this flow said the expected text. ${received ? `They said: ${JSON.stringify(received)}.` : 'There was none.'}`;
     case 'lacksFault':
       return met
-        ? `Locator ${locator} is shown without the fault ${check.value}.`
+        ? `Locator ${locator} is shown without the fault ${check.value}.${received ? ` Something else is wrong with it: ${String(received)}.` : ''}`
         : `Locator ${locator} is shown with a fault: ${String(received)}.`;
     case 'appeared':
     case 'stayed':
@@ -308,25 +308,26 @@ async function evaluateCheck(
 
   // A Playwright timeout of 0 means no limit; the shortest real one still reads the page once.
   const timeout = Math.max(1, timeoutMs);
-  const metOutcome = async (): Promise<CheckOutcome> => {
+  const metOutcome = async (received?: unknown): Promise<CheckOutcome> => {
     const present = await countNow();
     return {
       status: 'met',
-      detail: outcomeDetail(check, true, undefined),
+      detail: outcomeDetail(check, true, received),
       ...(locator && present > 0 ? { matchedText: await textOf(locator, present) } : {}),
     };
   };
 
   const measure = measurementOf(page, locator, matcher);
   if (measure) {
-    const poll = expect.poll(() => measure(timeout), { timeout });
-    if (await holds(poll, check, matcher).catch(() => false)) return metOutcome();
+    let latest: unknown;
+    const poll = expect.poll(async () => (latest = await measure(timeout)), { timeout });
+    if (await holds(poll, check, matcher).catch(() => false)) return metOutcome(latest);
     if (locator && (await countNow()) === 0)
       return { status: 'unknown', detail: `Locator ${locatorInput} matched nothing, so there is nothing to measure.` };
     // The wait also ends when the page was too slow to be measured in time, which says nothing about what is on it. So
     // one more reading decides, and is given the time it needs.
     const reading = await measure(ACTION_TIMEOUT_MS);
-    if (await holds(expect(reading), check, matcher)) return metOutcome();
+    if (await holds(expect(reading), check, matcher)) return metOutcome(reading);
     return { status: 'violated', detail: outcomeDetail(check, false, reading) };
   }
 

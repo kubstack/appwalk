@@ -149,6 +149,16 @@ test('the faults of an element are measured in the run and in the generated test
   });
 });
 
+test('a check of one fault also tells the others, so that an element nobody can see does not pass for a good one', async () => {
+  await withPage(async (page) => {
+    await page.setContent('<div style="width: 0; overflow: hidden"><h1>Orders</h1></div>');
+    const check = { expectationIndex: 1, assertion: 'lacksFault', locator: 'h1', value: 'covered' } as const;
+    const { status, detail } = (await verifyExpectation(page, check, 300)).expectation!;
+    assert.equal(status, 'met');
+    assert.match(detail, /Something else is wrong with it: .*cut-off \(no part of it can be seen\)/);
+  });
+});
+
 test('a page too slow to be measured in the given time is judged by what is on it', async () => {
   // Something each measurement reads, made to take longer than the check is given to wait.
   const SLOW_MS = 200;

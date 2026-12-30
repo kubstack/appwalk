@@ -16,6 +16,16 @@ function narrow(text: string, style = ''): string {
   return `<div style="width: 60px; font: 16px Arial; overflow-wrap: anywhere; ${style}">${text}</div>`;
 }
 
+const ROWS = '<p>A row</p>'.repeat(200);
+const WIDE_ROW = '<p style="width: 3000px">A row that is too wide, with a button at its end</p>';
+const WIDE_TABLE = `<table style="width: 3000px">${'<tr><td>Name<td>Status</tr>'.repeat(200)}</table>`;
+
+/** An application whose header stays in view, with a main area that has a box of its own. */
+function shell(main: string, style: string): string {
+  return `<style>body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden }</style>
+    <header>Shop</header><main style="flex: 1; min-height: 0; ${style}">${main}</main>`;
+}
+
 // A fault counts as a confirmed bug, so a page that is fine must never have one.
 const PAGES: Array<{ what: string; html: string; faults: PageFault[] }> = [
   { what: 'an ordinary page', html: '<nav>Menu</nav><main><h1>Labels</h1></main>', faults: [] },
@@ -40,6 +50,47 @@ const PAGES: Array<{ what: string; html: string; faults: PageFault[] }> = [
   {
     what: 'a wide table that scrolls in its own box',
     html: '<div style="overflow-x: auto"><p style="width: 3000px">Wide</p></div>',
+    faults: [],
+  },
+  { what: 'a main area that scrolls sideways', html: shell(WIDE_ROW + ROWS, 'overflow: auto'), faults: ['wide'] },
+  {
+    what: 'a main area that scrolls sideways while the page scrolls down',
+    html: `<main style="overflow: auto">${WIDE_ROW}${ROWS}</main>`,
+    faults: ['wide'],
+  },
+  {
+    what: 'a box around the title that scrolls sideways',
+    html: shell(`<div style="height: 100%; overflow: auto"><h1>Rows</h1>${WIDE_ROW}${ROWS}</div>`, 'overflow: hidden'),
+    faults: ['wide'],
+  },
+  {
+    what: 'a long name cut off by a main area that only scrolls down',
+    html: shell(`<p>${'long'.repeat(900)}</p>${ROWS}`, 'overflow: hidden auto'),
+    faults: ['wide'],
+  },
+  {
+    what: 'a closed menu beyond the edge of a main area that only scrolls down',
+    html: shell(
+      `<h1>Shop</h1>${ROWS}<nav style="position: absolute; left: 100%; top: 0; width: 300px">Menu</nav>`,
+      'position: relative; overflow: hidden auto',
+    ),
+    faults: [],
+  },
+  {
+    what: 'a wide table and a carousel in boxes of their own in a main area that scrolls',
+    html: shell(
+      `<h1>Shop</h1><div style="overflow: auto">${WIDE_TABLE}</div><div style="overflow: auto">${WIDE_ROW}</div>`,
+      'overflow: auto',
+    ),
+    faults: [],
+  },
+  { what: 'a main area that is a wide table', html: shell(WIDE_TABLE, 'overflow: auto'), faults: [] },
+  {
+    what: 'a board whose columns scroll by themselves',
+    html: shell(
+      `<div style="display: flex; height: 100%">${`<section style="flex: none; width: 600px; overflow: auto">${ROWS}</section>`.repeat(4)}</div>`,
+      'overflow: auto hidden',
+    ),
     faults: [],
   },
   {
