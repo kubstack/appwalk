@@ -17,10 +17,11 @@ import {
   contradictionIn,
   DEFAULT_CONTEXT_CHECKPOINT_ACTIONS,
   hasCheckOf,
-  MAX_EMPTY_FLOW_ENDINGS,
   MAX_INVALID_FLOW_COMPLETES,
   MAX_CHECK_STEPS_BEYOND_BUDGET,
   MISSING_CHECK,
+  NOTHING_DONE,
+  unknownExpectation,
   uncheckedExpectationsNote,
   nextFlowInput,
   openQuestionsAbout,
@@ -74,7 +75,6 @@ export class Exploration {
   private actionCount = 0;
   /** Action count when the provider conversation was last started fresh: at the start, at a checkpoint, at a new flow. */
   private lastContextResetAt = 0;
-  private emptyFlowEndings = 0;
   private invalidFlowCompletes = 0;
   /** The model has ended the exploration, and at most completes the flow it is in. */
   private ending = false;
@@ -117,7 +117,7 @@ export class Exploration {
       let droppedAction: ToolCall | undefined;
       if (turn.type === 'tool_call' && turn.toolCall.name === FLOW_COMPLETE.name) {
         const { toolCall } = turn;
-        const input = this.completionInput(toolCall);
+        const input = this.completionInput(flow, toolCall);
         if ('error' in input) {
           if (this.invalidFlowCompletes >= MAX_INVALID_FLOW_COMPLETES) return this.result('no_progress');
           turn = await this.answer(toolCall, `Error: ${input.error}`);
@@ -140,7 +140,6 @@ export class Exploration {
       }
       if (ending) {
         await this.completeFlow(flow, ending);
-        if (this.emptyFlowEndings >= MAX_EMPTY_FLOW_ENDINGS) return this.result('no_progress');
         if (this.stepsRemaining <= 0) return this.result('completed');
         if (this.ending) return this.result('agent_stopped');
         // Leftover budget after a flow ending must not just go unused.
@@ -379,10 +378,14 @@ export class Exploration {
   }
 
   /** The checked input of a `flowComplete` call. Invalid ones in a row are counted, as nothing else bounds them. */
-  private completionInput(toolCall: ToolCall): { valid: Record<string, unknown> } | { error: string } {
+  private completionInput(
+    flow: ActiveFlow,
+    toolCall: ToolCall,
+  ): { valid: Record<string, unknown> } | { error: string } {
     const { logger } = this.options;
     try {
       const valid = validateToolInput(FLOW_COMPLETE, toolCall.input);
+      if (this.history.length === flow.startIndex) throw new Error(NOTHING_DONE);
       this.invalidFlowCompletes = 0;
       return { valid };
     } catch (failure) {
@@ -468,7 +471,6 @@ export class Exploration {
       problemPicture,
       pageFaultPictures: flow.pictures.ofPageFaults,
     });
-    this.emptyFlowEndings = this.actionCount === flow.actionsBefore ? this.emptyFlowEndings + 1 : 0;
     if (problem) logger?.warn(`Flow ${this.flows.length}: possible problem — ${problem}`);
     logger?.success(`Flow ${this.flows.length} discovered${title ? `: ${title}` : ''}`);
     logger?.debug('flow.completed', 'Agent completed a flow', {
@@ -567,7 +569,9 @@ export class Exploration {
     // The model only repeats what it was shown. In the browser the placeholder would open or look for something else.
     if (toolCall.name !== FLOW_COMPLETE.name && containsRedactedValue(JSON.stringify(toolCall.input)))
       return `${REDACTED_VALUE} stands for a value that is kept from you, so it matches nothing on the page and opens no address. Name the element another way, such as by its text, or go there through the page.`;
-    return undefined;
+    return toolCall.name === 'verifyExpectation'
+      ? unknownExpectation(toolCall.input, this.options.expectations)
+      : undefined;
   }
 
   private async runTool(toolCall: ToolCall): Promise<{ result: StepResult; activePage?: Page }> {
