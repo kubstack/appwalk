@@ -23,6 +23,12 @@ async function faultsOf(html: string): Promise<Fault[]> {
 const TWO_BUTTONS = (style: string) =>
   `<style>button { all: unset; ${style} }</style><button id="it">x</button><button>y</button>`;
 
+const ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>';
+
+/** An element with a box laid over it. */
+const over = (html: string, style: string, content = '') =>
+  `<div style="position: relative; width: 60px">${html}<div style="position: absolute; ${style}">${content}</div></div>`;
+
 // A measured fault confirms a problem, so what is fine or cannot be measured must never have one.
 const ELEMENTS: Array<{ what: string; html: string; faults: Fault[] }> = [
   { what: 'an ordinary text', html: '<p id="it">Order</p>', faults: [] },
@@ -95,6 +101,58 @@ const ELEMENTS: Array<{ what: string; html: string; faults: Fault[] }> = [
   {
     what: 'a text under a header that stays in view',
     html: '<header style="position: fixed; inset: 0 0 auto; height: 60px; background: #fff"></header><p id="it">Bulk</p>',
+    faults: [],
+  },
+  ...Object.entries({
+    'a button with an icon': `<button id="it" aria-label="Next" style="width: 60px; height: 40px">${ICON}</button>`,
+    'a filled field': '<input id="it" value="Next" style="width: 60px; height: 40px">',
+    'a select': '<select id="it" style="width: 60px; height: 40px"><option>Next</option></select>',
+    'a checkbox': '<input type="checkbox" id="it" style="width: 60px; height: 40px">',
+    'a picture': `<img id="it" src="data:image/svg+xml,${encodeURIComponent(ICON)}" width="60" height="40">`,
+  }).map(([what, html]) => ({
+    what: `${what} under another box`,
+    html: over(html, 'left: 6px; top: 6px; width: 60px; height: 40px; background: #fff'),
+    faults: ['covered'] satisfies Fault[],
+  })),
+  {
+    what: 'a button with an icon and a badge in its corner',
+    html: over(
+      `<button id="it" style="width: 40px; height: 40px">${ICON}</button>`,
+      'left: 26px; top: -4px; background: red',
+      '12',
+    ),
+    faults: [],
+  },
+  {
+    what: 'a field with an icon at its end',
+    html: over('<input id="it" style="width: 60px; height: 40px">', 'left: 40px; top: 10px', ICON),
+    faults: [],
+  },
+  {
+    what: 'an empty field under its floating label',
+    html: `<div style="position: relative"><input id="it" style="width: 100px; height: 20px">
+      <label for="it" style="position: absolute; left: 0; top: 0; width: 100px; height: 20px; background: #fff">Name</label></div>`,
+    faults: [],
+  },
+  {
+    what: 'a checkbox under the look its label draws over it',
+    html: `<label style="position: relative"><input type="checkbox" id="it">
+      <span style="position: absolute; inset: 0; background: #06c"></span></label>`,
+    faults: [],
+  },
+  {
+    what: 'a select under a look that lets the pointer through',
+    html: over(
+      '<select id="it"><option>One</option></select>',
+      'inset: 0; background: #eee; pointer-events: none',
+      'One',
+    ),
+    faults: [],
+  },
+  {
+    what: 'a button with an icon under an open menu',
+    html: `<div style="position: relative"><button id="it" style="width: 40px; height: 40px">${ICON}</button>
+      <div role="menu" style="position: absolute; inset: 0; background: #fff">Copy</div></div>`,
     faults: [],
   },
   { what: 'two tiny buttons side by side', html: TWO_BUTTONS('width: 14px; height: 14px'), faults: ['too-small'] },
@@ -197,6 +255,16 @@ test('measuring leaves every box where it was', async () => {
 test('what waits out of sight is not listed among the faults on the screen', async () => {
   await page.setContent(PLACES.map(({ html }) => html.replace('id="it"', '')).join(''));
   assert.deepEqual(await shownDisplayFaults(page), []);
+});
+
+test('a covered button with an icon is listed once, a picture under its caption is not', async () => {
+  const cover = 'inset: 0; background: #fff';
+  const picture = `<img src="data:image/svg+xml,${encodeURIComponent(ICON)}" width="60" height="40">`;
+  await page.setContent(
+    over(`<button aria-label="Next" style="width: 60px; height: 40px">${picture}</button>`, cover) +
+      over(picture, cover),
+  );
+  assert.deepEqual(await shownDisplayFaults(page), ['<button> "Next": covered (by <div>)']);
 });
 
 test('measuring leaves no style behind', async () => {

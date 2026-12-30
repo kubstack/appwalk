@@ -112,7 +112,7 @@ The persona list is intentionally finite and explicit. A target application does
 
 `clara` does not judge taste, and it does not guess numbers. After an action Appwalk tells it what it measured, when there is something new:
 
-- **On the screen, element by element**: a text whose contrast is below WCAG 2.2 AA (4.5:1, or 3:1 for large text), a text cut off by the edge of a box or lying under something else, a control below 24 by 24 pixels right next to another one, and a picture that did not load. Where a measure cannot be sure, such as the contrast of a text on a photo, it reports nothing.
+- **On the screen, element by element**: a text whose contrast is below WCAG 2.2 AA (4.5:1, or 3:1 for large text), a text cut off by the edge of a box or lying under something else, a control without a text, such as a button with an icon or a field, of which at least half lies under something else, a control below 24 by 24 pixels right next to another one, and a picture that did not load. Where a measure cannot be sure, such as the contrast of a text on a photo, it reports nothing.
 - **On the page**: rows and columns of like elements that are not evenly spaced or not aligned, and, in Chromium, what moved by itself while the page was loading.
 - **Over all pages of the run**: the fonts, the text sizes and the looks of buttons (height, corners, colors), each with examples. Sizes are compared only between pages seen at the same screen width.
 
