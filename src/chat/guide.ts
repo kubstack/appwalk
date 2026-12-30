@@ -40,6 +40,7 @@ What start, act and look print is the page, the task of the current persona and 
 
 # If something does not work
 - Use only this browser for the walk, not another browser tool.
+- npm may warn that Appwalk is meant for a newer version of Node. Go on, and tell the user about it only if a command then fails.
 - If the site cannot be opened because the network where you run does not allow it, say so and do not look for a way around it. In Claude the user can allow the site under Settings > Capabilities on a paid plan, and then has to start a new chat.
 - If where you run has to approve the sites a program contacts: a page also loads from sites of others by itself, such as statistics, fonts or styles. Say so to the user before the start. With \`safety.loadOnlyFrom\` set to [] the pages load only from the application, and the answer to start names the sites that were left out. If the page needs one of them, for its styles for example, stop, tell the user which sites and what for, and add only those they approve to the list. A refusal of such a check is final: do not look for a way around it.
 - If a command says that the walk is gone, the browser was ended together with the terminal session. Use \`start walk-3f9a1c here\`, in a terminal session that you keep open: it does not return until the walk is over. Type the other commands into it, one on each line, such as act walk-3f9a1c click {"locator":"text=\\"Buy\\""}, or run them in another session as before.
