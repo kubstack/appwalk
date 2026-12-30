@@ -5,7 +5,7 @@ import { text as readText } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { EXIT_CODES } from '../exit-codes.js';
 import { findWalk, newWalk, readSetup, removeOldWalks, removeSessions, saveSetup, type WalkFiles } from './files.js';
-import { guideText } from './guide.js';
+import { ASK_FOR_CONSENT, guideText } from './guide.js';
 import { sameLogins } from './login-settings.js';
 import { askWalk, isWalkRunning } from './mailbox.js';
 import { describeSetup, planWalk } from './setup.js';
@@ -116,7 +116,7 @@ function prepare(settings: Record<string, unknown>, prepared?: WalkFiles): Answe
   if (prepared && !sameLogins(readSetup(prepared), settings)) removeSessions(prepared);
   saveSetup(files, settings);
   return {
-    text: `This walk is called ${files.name}. Every further command needs that name, because other chats may have walks on this computer too. Nothing has started. Show the user this whole setup in their language, say that all of it can be changed, and wait for their yes. Then use \`start ${files.name}\`, or \`prepare ${files.name}\` with all settings again to change them.\n\n${setup}`,
+    text: `This walk is called ${files.name}. Every further command needs that name, because other chats may have walks on this computer too. Nothing has started. Show the user this whole setup in their language, ${ASK_FOR_CONSENT} Then use \`start ${files.name}\`, or \`prepare ${files.name}\` with all settings again to change them.\n\n${setup}`,
   };
 }
 

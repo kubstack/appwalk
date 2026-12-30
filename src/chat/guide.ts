@@ -4,6 +4,10 @@ import { SETTINGS, UNAVAILABLE_SETTINGS } from './setup.js';
 
 const list = (entries: Array<[string, string]>) => entries.map(([key, text]) => `- ${key}: ${text}`).join('\n');
 
+/** How the assistant gets the consent of the user to a setup. The guide says it, and `prepare` again with the setup. */
+export const ASK_FOR_CONSENT =
+  'say that all of it can be changed, end your answer there, and wait for their yes. What they wrote before they saw it is not that yes, however detailed it is, unless they told you to start without asking.';
+
 /**
  * What `appwalk chat` tells an assistant that has never heard of Appwalk, and what the plugin has as its skill
  * (scripts/build-plugin.ts). The assistant gets Appwalk from npm as `appwalkPackage`.
@@ -34,7 +38,7 @@ What start, act and look print is the page, the task of the current persona and 
 2. Find out what they want to test. Ask only about what you cannot tell from what they wrote, a question or two at a time. Where the site calculates something, put the exact right results into \`expect\`, from the user or an official source, never from the site itself: a wrong number shows only against the right one.
 3. Offer personas that fit, each with what it does. They are grouped by the question they answer about the site, which helps to choose. Say that there are others, and list all of them, or all settings, whenever they ask.
 4. Do not decide for them silently: a setting they did not mention stays at its default, and prepare shows it.
-5. Show them the whole setup that prepare returns, say that all of it can be changed, and wait for their yes. If they want something else, use \`prepare walk-3f9a1c\` with all settings again.
+5. Show them the whole setup that prepare returns, ${ASK_FOR_CONSENT} If they want something else, use \`prepare walk-3f9a1c\` with all settings again.
 6. After their yes, do the whole walk in one answer, from start to the result, without asking in between. Where you run may end the browser soon after you answer.
 7. Tell them about the problems first, in plain words with the steps to repeat them. ${FILES_FOR_THE_USER}
 
