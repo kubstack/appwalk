@@ -35,6 +35,8 @@ interface InteractiveElementObservation {
   href?: string;
   options?: string[];
   multiple?: boolean;
+  /** How many of the elements in it a bar stands for in the list. */
+  folded?: number;
 }
 
 interface AttributeLocator {
@@ -333,17 +335,65 @@ async function observeDocument(frame: Frame): Promise<DocumentObservation> {
         });
       }
 
-      const listed = nearestToScreen(interactiveNodes, 80);
+      const inBars = foldIntoBars();
+      const candidates = interactiveNodes.flatMap((_, index) => (inBars.has(index) ? [] : [index]));
+      const listed = nearestToScreen(
+        candidates.map((index) => interactiveNodes[index]!),
+        80,
+      ).map((position) => candidates[position]!);
       return {
         observation: {
           interactiveElements: listed.map((index) => interactiveElements[index]!),
-          interactiveOmitted: interactiveNodes.length - listed.length,
+          interactiveOmitted: candidates.length - listed.length,
         },
         nodes: listed.map((index) => interactiveNodes[index]!),
       };
 
       // Helpers are declared below the return, like the ones after it: the TypeScript loader marks each named
       // function with a call to a helper the page does not have, and a call placed after the return never runs.
+      /** The elements that a long bar, such as the toolbar of a text editor, stands for in the list, so that they do
+       * not take the place of the rest of the page. The bar is told how many they are. */
+      function foldIntoBars(): Set<number> {
+        const LONGEST_LISTED_BAR = 10;
+        const insideOf = new Map<number, number[]>();
+        interactiveNodes.forEach((node, index) => {
+          const bar = barAround(node);
+          if (bar >= 0) insideOf.set(bar, [...(insideOf.get(bar) ?? []), index]);
+        });
+        const folded = new Set<number>();
+        for (const [bar, inside] of insideOf) {
+          const told = inside.filter((index) => isToldByTree(index, inside));
+          if (told.length <= LONGEST_LISTED_BAR) continue;
+          interactiveElements[bar]!.folded = told.length;
+          for (const index of told) folded.add(index);
+        }
+        return folded;
+      }
+
+      /** The listed bar an element is in, or -1. An element that holds nothing but toolbars is one bar, made of parts. */
+      function barAround(node: HTMLElement): number {
+        const BARS = '[role=toolbar], [role=menubar]';
+        const bar = node.closest<HTMLElement>(BARS);
+        const parts = Array.from(bar?.parentElement?.children ?? []);
+        const whole = parts.length > 1 && parts.every((part) => part.matches(BARS)) ? bar!.parentElement : bar;
+        const listed = [whole, bar].find((element) => element && interactiveNodes.includes(element));
+        return listed && listed !== node ? interactiveNodes.indexOf(listed) : -1;
+      }
+
+      /** Whether the accessibility tree says all that the list would of an element in a bar: a role and a name that
+       * nothing else in the bar has, and no more than that. A group or a toolbar in it only holds the controls. */
+      function isToldByTree(index: number, inside: readonly number[]): boolean {
+        const { role, name, href, placeholder, options, state } = interactiveElements[index]!;
+        if (role === 'group' || role === 'toolbar') return true;
+        const onlyInList = href ?? placeholder ?? options;
+        if (!role || !name || onlyInList !== undefined || state.includes(contentOverflows)) return false;
+        if (interactiveNodes[index]!.closest('[aria-hidden="true"]')) return false;
+        return !inside.some(
+          (other) =>
+            other !== index && interactiveElements[other]!.role === role && interactiveElements[other]!.name === name,
+        );
+      }
+
       /** The positions of the elements to list, in the order of the page: what the screen shows, then what is closest to
        * it, so on a long page the list moves along as the page is scrolled. */
       function nearestToScreen(nodes: readonly HTMLElement[], limit: number): number[] {
@@ -527,6 +577,10 @@ async function ownLocator(
   return shared ? `${shared.candidate} >> nth=${shared.position}` : candidates[0];
 }
 
+function foldedNote(count: number): string {
+  return `${count} elements in it are not listed here: take their role and name from the accessibility tree and write them after this locator, as in ... >> role=button[name="..."]`;
+}
+
 function formatInteractiveElements({
   interactiveElements,
   interactiveOmitted,
@@ -543,7 +597,8 @@ function formatInteractiveElements({
           const href = element.href ? ` | href: ${element.href}` : '';
           const options = element.options?.length ? ` | options: ${element.options.join(', ')}` : '';
           const multiple = element.multiple ? ' | multiple' : '';
-          return `- ${identity || element.tag}${locator}${state}${placeholder}${href}${multiple}${options}`;
+          const folded = element.folded ? ` | ${foldedNote(element.folded)}` : '';
+          return `- ${identity || element.tag}${locator}${state}${placeholder}${href}${multiple}${options}${folded}`;
         })
         .join('\n')
     : '(none detected)';
