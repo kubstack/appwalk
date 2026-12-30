@@ -69,6 +69,12 @@ The flow used a value Appwalk had to redact and cannot store, for example text t
 
 A step in the stored evidence typed or checked the login username or password, so the generated test needs them to run. Pass `--email` and `--password` for that account when generating (or have `APPWALK_<ACCOUNT>_USERNAME` and `APPWALK_<ACCOUNT>_PASSWORD` set when you run the suite, for example `APPWALK_DEFAULT_USERNAME` for the default account).
 
+## The login form is not found
+
+Appwalk says "Login form not found" or "The site did not ask for a password after the username" and the persona ends before its first step. The form is not on the start page, and nothing there is named "log in" or "sign in"; or Appwalk filled in another form that asks for an e-mail address, such as for a newsletter.
+
+Open the login page in your browser, copy its address, and add it as `--login-url` or as `loginUrl` beside `email` and `password` in the config. In a chat, give the address to the assistant. The personas still start at the address of the run. If the login has no address of its own, or it still does not work, see [Signing in](configuration.md#signing-in) for the other ways.
+
 ## Login is not available
 
 Do not pass dummy credentials to a public application. Omit `--email` and `--password` for anonymous exploration. A login form is filled in whether it asks for the username and the password together or one after the other. For SSO, MFA, CAPTCHA, a code by e-mail, or another login, [capture a Playwright storage state](getting-started.md#3-run-a-first-exploration) and pass `--storage-state`.
@@ -115,7 +121,7 @@ Screenshots are sent only where the provider integration supports them, and a te
 
 ## `generate` says the discovery used login
 
-Generation needs an explicit authentication setup for every account a run signed in as. Appwalk does not reuse auth tokens from discovery artifacts, so pass the original credentials or a storage state. The error names the run and the account. A named account is declared under `accounts` in a config passed with `--config`; the default account takes the options below (or `auth` in the config):
+Generation needs an explicit authentication setup for every account a run signed in as. Appwalk does not reuse auth tokens from discovery artifacts, so pass the original credentials (with the same `--login-url`, if the run had one) or a storage state. The error names the run and the account. A named account is declared under `accounts` in a config passed with `--config`; the default account takes the options below (or `auth` in the config):
 
 ```bash
 npx @kubstack/appwalk generate ./appwalk-output/<execution-id> \

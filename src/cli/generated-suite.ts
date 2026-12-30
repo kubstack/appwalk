@@ -90,7 +90,12 @@ export function toCodegenAccounts(accounts: Accounts): Record<string, CodegenAcc
   return Object.fromEntries(
     Object.entries(accounts).map(([name, account]) => [
       name,
-      { username: account.email, password: account.password, storageStatePath: account.storageState },
+      {
+        username: account.email,
+        password: account.password,
+        loginUrl: account.loginUrl,
+        storageStatePath: account.storageState,
+      },
     ]),
   );
 }

@@ -148,7 +148,7 @@ function fillFromConfig(args: CliArgs, config: AppwalkConfig, only?: ReadonlyArr
 
 /** What a config gives the `generate` command: the accounts it declares and the origins it allows. */
 export function applyConfigGenerationInputs(args: CliArgs, config: AppwalkConfig): void {
-  fillFromConfig(args, config, ['allowOrigins', 'email', 'password', 'storageStatePath', 'accounts']);
+  fillFromConfig(args, config, ['allowOrigins', 'email', 'password', 'loginUrl', 'storageStatePath', 'accounts']);
 }
 
 export function applyConfig(args: CliArgs): CliArgs {

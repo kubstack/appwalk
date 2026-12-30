@@ -85,7 +85,7 @@ Rosa, Iris and Gail explore as a signed-in user, Owen and Logan always start sig
 
 There are three ways in, and the assistant picks the one that fits:
 
-- **User name and password** (`auth.email`, `auth.password`): Appwalk fills in the form by itself, also when the site asks for one after the other.
+- **User name and password** (`auth.email`, `auth.password`): Appwalk fills in the form by itself, also when the site asks for one after the other. When the login is on a page of its own, give the assistant its address too (`auth.loginUrl`), above all when the site is not in English. The personas still start at the address you want to test. See [where the login form is](configuration.md#where-the-login-form-is).
 - **Step by step** (`auth: {"signIn": true}`): before the first persona the assistant signs in in Appwalk's browser with what you give it, such as a password alone, a phrase, a code or a link from an e-mail. Appwalk then opens the page in two new browsers, one with the session and one without it, and goes on only if they differ in what the assistant named. The session is stored once and used by every persona, the replay and the tests. The safety rules start with the first persona, because they would stop the login itself.
 - **A stored Playwright session** (`auth.storageState`), for sign-in with Google and the like or a confirmation on a phone, where the assistant runs on your own computer: see [how to capture one](getting-started.md#3-run-a-first-exploration).
 

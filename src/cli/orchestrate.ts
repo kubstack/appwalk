@@ -197,6 +197,7 @@ export function createPersonaRuns(args: CliArgs): Array<{ id: string; name: stri
         accountName,
         email: account.email,
         password: account.password,
+        loginUrl: account.loginUrl,
         storageStatePath: account.storageState,
       },
     };

@@ -29,6 +29,8 @@ export interface RunConfig {
 export interface AccountConfig {
   email?: string;
   password?: string;
+  /** The page with the login form, where the way to it from `url` is not found. The run still starts at `url`. */
+  loginUrl?: string;
   storageState?: string;
 }
 
@@ -161,12 +163,17 @@ export function validateNonNegativeInteger(value: unknown, label: string, path: 
   }
 }
 
-export function validateCredentialPair(email: unknown, password: unknown, path: string): void {
+/** Checks that the parts of a login make one: the name and the password, and the page they belong to, if it is given. */
+export function validateLogin({ email, password, loginUrl }: Record<string, unknown>, path: string): void {
   const hasEmail = email !== undefined;
   const hasPassword = password !== undefined;
   if (hasEmail !== hasPassword) {
     throw new Error(`email and password must be provided together in ${path}.`);
   }
+  if (loginUrl === undefined) return;
+  const problem = webUrlProblem(loginUrl);
+  if (problem) throw new Error(`loginUrl ${problem} in ${path}.`);
+  if (!hasEmail) throw new Error(`loginUrl needs an email and a password to sign in with in ${path}.`);
 }
 
 function assertConfigUrl(url: unknown, path: string): void {
@@ -207,7 +214,7 @@ export function validateResolvedOptions(options: Record<string, unknown>, path =
       throw new Error(`${key} must be a non-empty string in ${path}.`);
     }
   }
-  validateCredentialPair(options.email, options.password, path);
+  validateLogin(options, path);
   if (options.responseVariantMax !== undefined) {
     validateNonNegativeInteger(options.responseVariantMax, 'responseVariantMax', path);
   }
@@ -255,13 +262,13 @@ function validateKnownKeys(
 /** One account's sign-in settings: the same rules for the default `auth` and for every named account. */
 function validateAccount(value: unknown, label: string, path: string): void {
   const account = validateObject(value, label, path);
-  validateKnownKeys(account, ['email', 'password', 'storageState'], `${path}.${label}`);
+  validateKnownKeys(account, ['email', 'password', 'loginUrl', 'storageState'], `${path}.${label}`);
   for (const key of ['email', 'password', 'storageState']) {
     if (account[key] !== undefined && !isNonEmptyString(account[key])) {
       throw new Error(`${label}.${key} must be a non-empty string in ${path}.`);
     }
   }
-  validateCredentialPair(account.email, account.password, `${path} ${label}`);
+  validateLogin(account, `${path} ${label}`);
 }
 
 /** Everything a config file can set. */
@@ -392,7 +399,7 @@ export function validateConfig(value: unknown, path: string): AppwalkConfig {
         ['name', 'persona', 'maxSteps', 'scope', 'expect', 'account'],
         `${path}.runs[${index}]`,
         Object.fromEntries(
-          ['email', 'password', 'storageState'].map((key) => [
+          ['email', 'password', 'loginUrl', 'storageState'].map((key) => [
             key,
             'declare the login under accounts and name it in the run with "account".',
           ]),

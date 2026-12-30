@@ -29,9 +29,9 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
   screenshots: 'true: also save a picture of the page after each action, for layout and graphics. Default: false.',
   safety:
     'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "ignoreBlocked": [addresses that may stay stopped without a result being left open], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API], "loadOnlyFrom": [other origins its pages may load from]}. Default: change nothing, and let the pages load what they ask for.',
-  auth: 'The login for the tested site, see below: {"email": user name or e-mail, "password": password}, {"signIn": true} to sign in step by step together with the user, or {"storageState": file with a stored Playwright session}. Default: visit without signing in.',
+  auth: 'The login for the tested site, see below: {"email": user name or e-mail, "password": password, "loginUrl": address of the page with the login form, when it is not the start page}, {"signIn": true} to sign in step by step together with the user, or {"storageState": file with a stored Playwright session}. Default: visit without signing in.',
   accounts:
-    'More logins by name, {"seller": {"email": ..., "password": ...}}, for an entry of runs that names one as its "account".',
+    'More logins by name, {"seller": {"email": ..., "password": ..., "loginUrl": ...}}, for an entry of runs that names one as its "account".',
   responses:
     '{"maxVariants": number}: how many changed server responses to try for each thing that worked, such as an empty list or another status. You propose them when asked. Default: 0.',
   uploads:
@@ -149,7 +149,8 @@ function describeLogin(args: CliArgs, account: string): string {
   const login = accountsOf(args)[account] ?? {};
   const method = resolveAuthMethod(login);
   if (method === 'anonymous') return 'nobody';
-  return method === 'credentials' ? login.email! : `the session stored in ${login.storageState}`;
+  if (method === 'storageState') return `the session stored in ${login.storageState}`;
+  return login.loginUrl ? `${login.email}, on the page ${login.loginUrl}` : login.email!;
 }
 
 function describeLoading({ loadOnlyFrom }: CliArgs): string {

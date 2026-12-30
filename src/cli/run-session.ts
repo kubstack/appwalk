@@ -45,7 +45,12 @@ export async function navigateOrLogin(
     await dismissKnownConsentBanner(page);
   } else if (method === 'credentials' && args.email && args.password) {
     logger.debug('browser.navigation_started', 'Navigating with credential login', { startUrl });
-    await login(page, startUrl, args.email, args.password, logger);
+    await login(page, args.loginUrl ?? startUrl, args.email, args.password, logger);
+    if (args.loginUrl) {
+      // The login page only signs in. The run starts at its own address.
+      await openStartPage(page, startUrl);
+      await dismissKnownConsentBanner(page);
+    }
   } else {
     logger.debug('browser.navigation_started', 'Navigating as an anonymous session', { startUrl });
     await openStartPage(page, startUrl);

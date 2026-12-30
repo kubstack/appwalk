@@ -143,6 +143,25 @@ test('rejects partial credential login configuration', () => {
   );
 });
 
+test('a login page is a full address that belongs to a login', () => {
+  const login = { email: 'user@example.test', password: 'secret' };
+  assert.doesNotThrow(() =>
+    validateResolvedOptions({ ...validOptions, ...login, loginUrl: 'https://example.test/account' }),
+  );
+  assert.throws(
+    () => validateResolvedOptions({ ...validOptions, ...login, loginUrl: '/account' }),
+    /loginUrl must be a valid absolute http or https URL/,
+  );
+  assert.throws(
+    () => validateResolvedOptions({ ...validOptions, loginUrl: 'https://example.test/account' }),
+    /loginUrl needs an email and a password/,
+  );
+  assert.throws(
+    () => configLoadedFrom(['accounts:', '  alice:', '    loginUrl: https://example.test/account']),
+    /loginUrl needs an email and a password/,
+  );
+});
+
 function configLoadedFrom(lines: string[]): ReturnType<typeof loadAppwalkConfig> {
   const directory = mkdtempSync(join(tmpdir(), 'appwalk-config-'));
   try {

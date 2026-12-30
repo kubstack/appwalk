@@ -64,6 +64,18 @@ test('a login is used, taken from the environment when it is there, and never sh
   assert.throws(() => planWalk({ ...settings, auth: { email: 'x', password: '${NOT_SET_HERE}' } }), /is not set/);
 });
 
+test('the page an account signs in on is shown before the start', () => {
+  const settings = {
+    url: SHOP,
+    auth: { email: 'buyer@shop.test', password: 'hunter-two', loginUrl: 'https://shop.test/ucet' },
+    runs: [{ persona: 'rosa' }],
+  };
+  assert.match(
+    describeSetup(planWalk(settings), settings),
+    /Signs in as: buyer@shop\.test, on the page https:\/\/shop\.test\/ucet\n/,
+  );
+});
+
 test('an account the assistant signs in to has a stored session for the rest of Appwalk', () => {
   const settings = {
     url: SHOP,

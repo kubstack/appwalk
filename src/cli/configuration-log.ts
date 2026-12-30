@@ -29,7 +29,9 @@ function oneLine(value: string): string {
 /** How an account signs in. A stored session wins over credentials, exactly as it does when the run starts. */
 function describeAuthentication(auth: AuthInputs): string {
   const method = resolveAuthMethod(auth);
-  if (method === 'credentials') return `credentials (${oneLine(auth.email ?? '')})`;
+  if (method === 'credentials') {
+    return `credentials (${oneLine(auth.email ?? '')})${auth.loginUrl ? ` at ${auth.loginUrl}` : ''}`;
+  }
   return method === 'storageState' ? 'storage state' : 'anonymous';
 }
 
@@ -147,6 +149,7 @@ export function configurationDetails(args: CliArgs): Record<string, unknown> {
       }),
       email: args.email,
       passwordProvided: Boolean(args.password),
+      loginUrl: args.loginUrl,
     },
     accounts: Object.keys(args.accounts),
     safety: {

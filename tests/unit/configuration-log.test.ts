@@ -40,6 +40,11 @@ test('a run that signs in as a named account shows how that account signs in', (
   const panel = renderConfiguration(args, new Redactor(), false);
   assert.match(panel, /account\s+admin: storage state/);
   assert.match(panel, /account\s+buyer: credentials \(b@example.test\)/);
+  args.accounts.buyer!.loginUrl = 'https://app.test/account';
+  assert.match(
+    renderConfiguration(args, new Redactor(), false),
+    /account\s+buyer: credentials \(b@example.test\) at https:\/\/app\.test\/account/,
+  );
   assert.equal(panel.match(/account\s/g)?.length, 2, 'the default account is not repeated');
 });
 

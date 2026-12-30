@@ -43,6 +43,8 @@ export { GENERATED_CREDENTIALS_FILE, generatedStorageStateFile };
 export interface CodegenAccount {
   username?: string;
   password?: string;
+  /** The page with the login form, when it is not the page the tests start on. */
+  loginUrl?: string;
   storageStatePath?: string;
   /** Set by writeGeneratedSuite when the stored session has been copied beside the generated spec. */
   storageStateArtifactPath?: string;
@@ -866,17 +868,19 @@ function flowToTest(
   const needsOwnContext = emulation.length > 0;
   const fixtureParams =
     needsOwnContext || needsBrowserFixture ? (needsOwnContext ? '{ browser }' : '{ page, browser }') : '{ page }';
+  const signInUrl = account.loginUrl ?? options.url;
+  const startUrl = flow.startUrl ?? options.url;
   const navigationLines = usesCredentialLogin(account)
     ? [
-        `await page.goto('${escapeJsString(options.url)}');`,
+        `await page.goto('${escapeJsString(signInUrl)}');`,
         // A consent banner can cover the login form itself, so it must clear before login looks for one.
         'await dismissConsentBanner(page);',
         `await loginWithConfiguredCredentials(page, '${escapeJsString(accountName)}');`,
-        ...(flow.startUrl && flow.startUrl !== options.url
-          ? [`await page.goto('${escapeJsString(flow.startUrl)}');`, 'await dismissConsentBanner(page);']
+        ...(account.loginUrl || startUrl !== options.url
+          ? [`await page.goto('${escapeJsString(startUrl)}');`, 'await dismissConsentBanner(page);']
           : []),
       ]
-    : [`await page.goto('${escapeJsString(flow.startUrl ?? options.url)}');`, 'await dismissConsentBanner(page);'];
+    : [`await page.goto('${escapeJsString(startUrl)}');`, 'await dismissConsentBanner(page);'];
   const setupNavigationLines = navigationLines.map((line) => resolveCredentialReferences(line, accountName));
   if (needsOwnContext) {
     const contextOptionEntries = [
@@ -1051,6 +1055,9 @@ function planFixtureScenarios(flows: FlowEntries[]): FixtureScenarioPlan {
 /** One session can discover several distinct flows — each becomes its own independent `test()` with its own setup and response fixtures. */
 export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions): GeneratedSpecBundle {
   assertValidWebUrl(options.url, 'Codegen target URL');
+  for (const [name, { loginUrl }] of Object.entries(options.accounts ?? {})) {
+    if (loginUrl !== undefined) assertValidWebUrl(loginUrl, `Codegen login URL of account "${name}"`);
+  }
   for (const [index, flow] of flows.entries()) {
     if (flow.startUrl !== undefined) assertValidWebUrl(flow.startUrl, `Codegen flow ${index + 1} start URL`);
   }

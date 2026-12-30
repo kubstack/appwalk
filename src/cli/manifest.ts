@@ -13,7 +13,7 @@ import { codegenStartUrl, fixtureBaseId } from './run-types.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { accountsOf, DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
 import { applyConfigGenerationInputs } from './args.js';
-import { loadAppwalkConfig, validateCredentialPair } from '../config.js';
+import { loadAppwalkConfig, validateLogin } from '../config.js';
 import { createUploadInputPolicy } from '../security/upload-inputs.js';
 import { ignoredCredentialsNotice, resolveAuthMethod, type AuthMethod } from '../auth-method.js';
 import { skippedTestsNotice, toCodegenAccounts, writeGeneratedSuite } from './generated-suite.js';
@@ -205,7 +205,7 @@ export function generateFromManifest(args: CliArgs): void {
   const entries = evidence.entries;
   const selected = selectManifestFlows(manifest, args.flowSelection);
   if (args.configPath) applyConfigGenerationInputs(args, loadAppwalkConfig(args.configPath));
-  validateCredentialPair(args.email, args.password, 'CLI options');
+  validateLogin({ ...args }, 'CLI options');
   const runs = new Map(manifest.runs.map((run) => [run.id, run]));
   const accounts = accountsOf(args);
   requireAccounts(

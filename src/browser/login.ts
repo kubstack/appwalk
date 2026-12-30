@@ -5,6 +5,7 @@ import type { Logger } from '../logging/logger.js';
 import { LOGIN_CONTRACT } from './login-contract.js';
 import { dismissKnownConsentBanner } from './consent.js';
 import { arrive, openStartPage } from './open-page.js';
+import { settle } from './settle.js';
 
 /** The site turned the login away without asking for the password again, as it does after too many of them. */
 export class LoginRefusedError extends Error {
@@ -74,7 +75,9 @@ async function loginOnce(
     await openLoginForm(page);
     const usernameFirst = await usernameComesFirst(page);
     if (usernameFirst) await submitUsername(page, username);
-    await submitPassword(page, usernameFirst ? undefined : username, password);
+    // Some applications take the form away at once and only then wait for the server. Whoever leaves the page or saves
+    // its session before the answer is not signed in.
+    await settle(page, () => submitPassword(page, usernameFirst ? undefined : username, password));
   } catch (error) {
     logger?.warn((error as Error).message);
     logger?.debug('auth.login_failed', 'Login did not reach a signed-in page', { url: page.url() });
