@@ -22,7 +22,7 @@ The assistant knows from the plugin or the package how to go on, offers personas
 At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file, `report.html`, also when nothing was found, unless the application [did not open](#when-a-persona-fails) at all. If the file is missing, ask for it. If Appwalk wrote tests, the assistant offers them. The [other files](reports.md) of the walk, such as `report.json`, you get when you ask for them.
 
 - **Claude**: allow the domain of your site under Settings > Capabilities first, which needs a paid plan, and start a new chat.
-- **ChatGPT**: use Work, which on the web and on a phone needs the Plus plan or higher. No other setting was needed when this was tried.
+- **ChatGPT**: use Work, which on the web and on a phone needs the Plus plan or higher. If it cannot open your site, turn on **Allow public internet access** under Settings > Data controls > Work network access. It applies to every site, and in a company workspace an administrator may have to allow it.
 
 ## Only sites you may test
 
