@@ -20,6 +20,7 @@ appwalk-output/
     created-number.ts         # reads the number the application gives to a record, when a test works with one it created
     fixtures.ts               # shared response fixture loader, when response mocking is used
     fixtures/                 # baseline JSON and compact variant patch descriptors
+    screenshots/              # the page of each problem, only with --screenshots
     uploads/                  # copies of the files the generated tests upload, when a flow uses uploadFile
 ```
 
@@ -95,8 +96,14 @@ password, can be neither stored nor referenced. A flow that uses one is still re
 generated, as `test.fixme` with a note: it stays in the suite, skipped, and the CLI names it. Replace each
 `[REDACTED]` in that test (written `%5BREDACTED%5D` inside an address) with the real value and change `test.fixme` to `test`.
 
-Screenshots are sent to a provider only when `--screenshots` is enabled. Every field that holds typed text is
-covered in them, also inside an embedded frame; checkboxes, radio buttons, sliders, color pickers and buttons stay
+Screenshots are taken only when `--screenshots` is enabled. They are sent to the provider, and the report shows the page of
+each problem: at the failed check that shows it, or else where the persona reported it. These pictures are part of
+`report.html`, so whoever gets the report sees them. Look at them before you send it to somebody else: they show what the
+page showed, such as names of customers. A picture holds the visible part of the page, so it does not show a lost keyboard
+focus or what is wrong with a downloaded file.
+
+Every field that holds typed text is covered in screenshots, also inside an embedded frame, and so is a known secret, such
+as the login name, wherever the page writes it as text; checkboxes, radio buttons, sliders, color pickers and buttons stay
 visible, so the picture shows what is selected. A list of options and an editor that is not a form field (such as a
 rich text editor) are not covered. When a frame is replaced while the picture is taken, all frames in it are covered
 whole. A Playwright trace is a diagnostic artifact and can contain page content,

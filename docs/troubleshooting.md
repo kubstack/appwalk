@@ -122,7 +122,7 @@ Use a smaller action budget, avoid screenshots unless the selected model benefit
 
 ## `--screenshots` does not improve results
 
-Screenshots are sent only where the provider integration supports them, and a text-only local Ollama model cannot use visual input meaningfully. Screenshots also increase request size. Compare a short run with and without the flag before enabling it for a large coverage matrix.
+Screenshots are sent only where the provider integration supports them, and a text-only local Ollama model cannot use visual input meaningfully. Screenshots also increase request size. Compare a short run with and without the flag before enabling it for a large coverage matrix. The pictures of the problems in the report do not depend on the model.
 
 ## `generate` says the discovery used login
 

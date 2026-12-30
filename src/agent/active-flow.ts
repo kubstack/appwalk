@@ -5,6 +5,7 @@ import { pageFaultSightings, type PageFaultSighting } from '../verify/page-fault
 import { lastStepResult } from './loop-helpers.js';
 import type { FlowOutcome, LoopStep } from './loop-types.js';
 import type { Persona } from './personas.js';
+import type { ProblemPictures } from './problem-pictures.js';
 import {
   FinalPageMarks,
   performedAnyAction,
@@ -66,6 +67,7 @@ export class ActiveFlow {
     /** How much of the action budget was spent before this flow. */
     readonly actionsBefore: number,
     private readonly recorder: EvidenceRecorder | undefined,
+    readonly pictures: ProblemPictures,
   ) {
     this.startUrl = start.url;
     this.startSnapshot = start.snapshot;

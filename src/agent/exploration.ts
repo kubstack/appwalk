@@ -34,6 +34,7 @@ import type { FlowResult, LoopResult, LoopStep, LoopStopReason } from './loop-ty
 import { LookSurvey } from './look-survey.js';
 import { pageContent } from './page-content.js';
 import { pageRequestsNote } from './page-requests.js';
+import { ProblemPictures } from './problem-pictures.js';
 import { buildSystemPrompt } from './system-prompt.js';
 import { checksOf } from './flow-checks.js';
 import { executeToolCall, TOOL_DEFINITIONS, type TabRegistryHandle, type ToolRuntime } from './tools.js';
@@ -108,7 +109,7 @@ export class Exploration {
     const systemPrompt = this.systemPrompt();
     let turn = await this.startContext(systemPrompt, `Current page:\n${pageObservation(start)}`, screenshot);
     logger?.debug('agent.turn_started', 'Agent context started', { flowIndex: 0, actionCount: 0 });
-    let flow = this.beginFlow(0, start);
+    let flow = await this.beginFlow(0, start);
     logger?.phase('Exploring flow 1');
 
     while (true) {
@@ -201,7 +202,21 @@ export class Exploration {
   }
 
   private async screenshot(): Promise<string | undefined> {
-    return this.showsScreenshots() ? captureScreenshot(this.page) : undefined;
+    return this.showsScreenshots() ? captureScreenshot(this.page, this.redactor) : undefined;
+  }
+
+  /** A picture for the report. Without one a problem is still told, so a page that cannot be photographed costs no more
+   * than its picture. */
+  private async photograph(): Promise<string | undefined> {
+    if (!this.options.captureScreenshots) return undefined;
+    try {
+      return await captureScreenshot(this.page, this.redactor);
+    } catch (error) {
+      this.options.logger?.debug('report.picture_failed', 'Could not take a picture for the report', {
+        error: (error as Error).message,
+      });
+      return undefined;
+    }
   }
 
   private async startContext(
@@ -248,9 +263,21 @@ export class Exploration {
 
   /** The tabs are reset too, so their ids stay predictable ("tab-0" is always the flow's starting page) and a flow
    * never sees a tab left open by a previous, independent flow. */
-  private beginFlow(index: number, start: StepResult): ActiveFlow {
+  private async beginFlow(index: number, start: StepResult): Promise<ActiveFlow> {
     this.tabs.tabs = new Map([['tab-0', this.page]]);
-    return new ActiveFlow(index, start, this.page.url(), this.history.length, this.actionCount, this.options.recorder);
+    const { recorder } = this.options;
+    const pictures = new ProblemPictures(() => this.photograph());
+    const flow = new ActiveFlow(
+      index,
+      start,
+      this.page.url(),
+      this.history.length,
+      this.actionCount,
+      recorder,
+      pictures,
+    );
+    await pictures.stepDone([], flow.pageFaults([]));
+    return flow;
   }
 
   /**
@@ -269,7 +296,7 @@ export class Exploration {
     await openStartPage(this.page, initialUrl);
     const start = await toStepResult(this.page, this.redactor);
     const screenshot = await this.screenshot();
-    const flow = this.beginFlow(previous.index + 1, start);
+    const flow = await this.beginFlow(previous.index + 1, start);
     this.lastContextResetAt = this.actionCount;
     const input = nextFlowInput(this.flows, start, this.stepsRemaining, droppedAction);
     const turn = await this.startContext(systemPrompt, input, screenshot);
@@ -426,7 +453,8 @@ export class Exploration {
     const steps = this.history.slice(flow.startIndex);
     const finalState = finalStateOf(steps);
     const verified = flow.verify(steps, completion.outcome, persona, this.mode);
-    const { finalText, title, problem } = completion;
+    const { finalText, title, problem, problemChecks } = completion;
+    const problemPicture = problem === undefined ? undefined : await flow.pictures.ofProblem(steps, problemChecks);
     const result = await toStepResult(this.page, this.redactor);
     await this.record({ finalText, result, toolCall: { name: toolCall.name, input } }, flow);
     this.flows.push({
@@ -437,6 +465,8 @@ export class Exploration {
       startUrl: flow.startUrl,
       startAddress: flow.startAddress,
       startSnapshot: flow.startSnapshot,
+      problemPicture,
+      pageFaultPictures: flow.pictures.ofPageFaults,
     });
     this.emptyFlowEndings = this.actionCount === flow.actionsBefore ? this.emptyFlowEndings + 1 : 0;
     if (problem) logger?.warn(`Flow ${this.flows.length}: possible problem — ${problem}`);
@@ -510,7 +540,9 @@ export class Exploration {
       this.expectationObservations.push(result.expectation);
     }
     await this.record(step, flow);
-    const notes = [...notesOn(flow, this.history.slice(flow.startIndex), blocked, before), ...this.leftOutNotes()];
+    const steps = this.history.slice(flow.startIndex);
+    if (result) await flow.pictures.stepDone(steps, flow.pageFaults(steps));
+    const notes = [...notesOn(flow, steps, blocked, before), ...this.leftOutNotes()];
     if (this.stepsRemaining > 0) this.actionCount += cost;
     else flow.checkStepsBeyondBudget += 1;
     // The budget is not a note: a context checkpoint carries the notes over and states the budget itself.

@@ -103,11 +103,13 @@ export async function report(
     );
     const execution = join(output, readdirSync(output)[0]!);
     const spec = join(execution, 'discovered.spec.ts');
+    const screenshots = join(execution, 'screenshots');
     return {
       code,
       log,
       json: JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8')),
       html: readFileSync(join(execution, 'report.html'), 'utf8'),
+      screenshots: existsSync(screenshots) ? readdirSync(screenshots).sort() : [],
       tests: existsSync(spec) ? readFileSync(spec, 'utf8') : undefined,
     };
   } finally {

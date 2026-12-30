@@ -66,8 +66,10 @@ function renderTabs(view: ReportView): string {
   return `<nav class="tabs" aria-label="Report">${tabs.map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}</nav>`;
 }
 
-export function renderHtmlReport(report: ExecutionReport): string {
-  const view = buildReportView(report);
+/** `pictures` holds the JPEG data in base64 of the pictures the report names, by their path: a report that is sent on its
+ * own shows them too. */
+export function renderHtmlReport(report: ExecutionReport, pictures: ReadonlyMap<string, string> = new Map()): string {
+  const view = buildReportView(report, pictures);
   // Exit code 1 means confirmed findings and nothing else, which the headline already says.
   const stamp = describeOutcome(report);
   const pages = [
