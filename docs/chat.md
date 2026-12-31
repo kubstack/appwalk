@@ -26,7 +26,7 @@ At the end you get the problems it found, with the steps to repeat them, and the
 
 ## Only sites you may test
 
-Name only a site you own or have permission to test. Some personas try what a site should refuse, such as opening the records of another user, and with your permission a walk can change or delete data for real.
+Name only a site you own or have permission to test. Some personas try what a site should refuse, such as opening the records of another user, and with your permission a walk can change or delete data for real. The assistant asks you about it before a walk that may change something, and before personas that enter unusual data or try to open what should be closed.
 
 What Appwalk reads on the site becomes part of the conversation, so it goes to the provider of the assistant. The report and the evidence stay on the computer where the assistant runs its code, which on the web is one of the provider, until it hands them to you. More in [Where your data goes](reports.md#where-your-data-goes).
 
@@ -90,9 +90,9 @@ When a connection breaks or gets no answer while Appwalk opens the start page, o
 
 Rosa, Iris and Gail explore as a signed-in user, Owen and Logan always start signed out, and any other persona can do either. Give the assistant a login, best of an account made only for testing: **what you write into a conversation stays in it**.
 
-To keep the password out of the conversation, put it into an environment variable and tell the assistant only its name; it then writes `${NAME}` in the settings. That needs a place to set the variable: your own computer, or the settings of the environment in [Claude Code on the web](https://code.claude.com/docs/en/cloud-environments#set-environment-variables) and [Codex in the cloud](https://learn.chatgpt.com/docs/environments/cloud-environment), before you start the session. In Codex use a variable, not a "secret", which is gone before the assistant starts working. The assistant, and everyone who uses the same environment, can still read it.
+To keep the password out of the conversation, put it into an environment variable and tell the assistant only its name; it then writes `${NAME}` in the settings. That needs a place to set the variable: your own computer, or the settings of the environment in [Claude Code on the web](https://code.claude.com/docs/en/cloud-environments#set-environment-variables) and [Codex in the cloud](https://learn.chatgpt.com/docs/environments/cloud-environment), before you start the session. In Codex use a variable, not a "secret", which is gone before the assistant starts working. The guide tells the assistant to use only the variable you named, but the assistant, and everyone who uses the same environment, can still read it.
 
-An assistant may refuse to sign in for you, even to a test account: Claude in a chat on claude.ai has done so. That is its own rule and Appwalk does not change it. The guide asks the assistant to say so before the walk. You can then test without a login there, or use another assistant or the [command line](getting-started.md), where Appwalk signs in by itself.
+An assistant may refuse to sign in for you, even to a test account: Claude in a chat on claude.ai has done so. That is its own rule and Appwalk does not change it. The guide asks the assistant to say so before the walk and to offer one without a login. You can then test without a login there, or use another assistant or the [command line](getting-started.md), where Appwalk signs in by itself.
 
 There are three ways in, and the assistant picks the one that fits:
 
