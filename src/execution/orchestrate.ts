@@ -9,7 +9,7 @@ import { Redactor } from '../security/redaction.js';
 import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
 import { NotOpenedError } from '../browser/open-page.js';
 import { exploreApplication, RunRecord } from './application-exploration.js';
-import type { CliArgs } from '../cli/args.js';
+import type { RunOptions } from './run-options.js';
 import { FlowVerification, type ScenarioPlanner } from './flow-verification.js';
 import { appLogger, setAppLogger } from '../logging/logger-state.js';
 import { runWithConcurrencyLimit } from './concurrency.js';
@@ -37,7 +37,7 @@ export { writeDiscoveryArtifacts } from './discovery-manifest-writer.js';
 export interface ExplorationRun {
   runId: string;
   runName: string;
-  args: CliArgs;
+  args: RunOptions;
   evidencePath: string;
   allEntries: EvidenceEntry[];
   discovery?: LoopResult;
@@ -73,7 +73,7 @@ export interface RunDriver {
 
 export interface ExplorationBatch {
   executionId: string;
-  args: CliArgs;
+  args: RunOptions;
   evidencePath: string;
   runs: ExplorationRun[];
   allEntries: EvidenceEntry[];
@@ -92,7 +92,7 @@ export function hiddenLoginName(email: string | undefined, url: string): string 
   return email && (url.includes(email) || url.includes(encodeURIComponent(email))) ? undefined : email;
 }
 
-export function redactorForArgs(args: CliArgs): Redactor {
+export function redactorForArgs(args: RunOptions): Redactor {
   // Before the provider is resolved (arguments only) any provider's key may be the one in use.
   const providerKeys = args.provider
     ? [providerApiKey(args.provider)]
@@ -113,7 +113,7 @@ export function redactorForArgs(args: CliArgs): Redactor {
 }
 
 /** Creates the configured model, for the run and for each planning of response scenarios. */
-function configuredModel({ provider, model }: CliArgs, redactor: Redactor): (logger: Logger) => LlmProvider {
+function configuredModel({ provider, model }: RunOptions, redactor: Redactor): (logger: Logger) => LlmProvider {
   if (!provider || !model) throw new Error('Provider and model must be configured before starting an exploration run.');
   // Presence was checked once, before the execution started (`main`); here the key is only read.
   const apiKey = providerApiKey(provider);
@@ -121,7 +121,7 @@ function configuredModel({ provider, model }: CliArgs, redactor: Redactor): (log
 }
 
 async function exploreAndVerify(
-  args: CliArgs,
+  args: RunOptions,
   redactor: Redactor,
   evidenceLog: EvidenceLog,
   runId: string,
@@ -176,7 +176,7 @@ async function exploreAndVerify(
   }
 }
 
-export function createPersonaRuns(args: CliArgs): Array<{ id: string; name: string; args: CliArgs }> {
+export function createPersonaRuns(args: RunOptions): Array<{ id: string; name: string; args: RunOptions }> {
   const configuredRuns: RunConfig[] = args.runs?.length
     ? args.runs
     : [{ name: args.personaName ? `${args.personaName} baseline` : 'default' }];
@@ -250,7 +250,7 @@ function discardEmptyExecution(directory: string, evidencePath: string): void {
  * `redactor` is the one the rest of the execution (its log) uses too, so what a run learns, such as a session, is
  * known everywhere at once. */
 export async function exploreRuns(
-  args: CliArgs,
+  args: RunOptions,
   executionId: string,
   signal?: AbortSignal,
   redactor: Redactor = redactorForArgs(args),

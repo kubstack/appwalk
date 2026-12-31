@@ -1,25 +1,14 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { type FlowEntries } from '../codegen/spec.js';
-import { readEvidenceLog } from '../evidence/log.js';
-import type { ResponseFixture, ResponseVariant } from '../response/variants.js';
+import { readFileSync, statSync } from 'node:fs';
+import type { Accounts } from '../accounts.js';
 import type { PersonaIntent } from '../agent/personas.js';
-import type { ReportStopReason } from '../report/contract.js';
-import type { CliArgs } from '../cli/args.js';
-import { createExecutionDirectory } from './execution-directory.js';
-import { logCodegenCompleted, logCodegenPlan } from './codegen-log.js';
-import { appLogger } from '../logging/logger-state.js';
-import { codegenStartUrl, fixtureBaseId } from './run-types.js';
-import type { EvidenceEntry } from '../evidence/log.js';
-import { accountsOf, DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
-import type { CreatedNumberSource } from '../verify/created-numbers.js';
-import { applyConfigGenerationInputs } from '../cli/args.js';
-import { loadAppwalkConfig, validateLogin } from '../config.js';
-import { createUploadInputPolicy } from '../security/upload-inputs.js';
-import { ignoredCredentialsNotice, resolveAuthMethod, type AuthMethod } from '../auth-method.js';
-import { skippedTestsNotice, toCodegenAccounts, writeGeneratedSuite } from './generated-suite.js';
 import { formatArtifactIssues, MAX_ARTIFACT_FILE_BYTES, validateDiscoveryManifest } from '../artifacts/validation.js';
-import { renderArtifactPanel, type ArtifactRow } from '../report/terminal-summary.js';
+import type { AuthMethod } from '../auth-method.js';
+import type { FlowEntries } from '../codegen/spec.js';
+import type { EvidenceEntry } from '../evidence/log.js';
+import type { ReportStopReason } from '../report/contract.js';
+import type { ResponseFixture, ResponseVariant } from '../response/variants.js';
+import type { CreatedNumberSource } from '../verify/created-numbers.js';
+import { codegenStartUrl, fixtureBaseId } from './run-types.js';
 
 export interface DiscoveryManifestFlow {
   id: number;
@@ -85,14 +74,6 @@ export interface DiscoveryManifestRun {
   error?: string;
 }
 
-function resolveDiscoveryInput(input: string): { manifestPath: string; inputDir: string } {
-  const manifestPath = input.endsWith('.json') ? input : join(input, 'discovery.json');
-  if (!existsSync(manifestPath)) {
-    throw new Error('Discovery manifest not found: ' + manifestPath + ". Run 'explore <url>' first.");
-  }
-  return { manifestPath, inputDir: dirname(manifestPath) };
-}
-
 export function loadManifest(path: string): DiscoveryManifest {
   if (statSync(path).size > MAX_ARTIFACT_FILE_BYTES) {
     throw new Error(`Discovery manifest exceeds the ${MAX_ARTIFACT_FILE_BYTES} byte safety limit: ${path}`);
@@ -108,23 +89,6 @@ export function loadManifest(path: string): DiscoveryManifest {
   const issues = validateDiscoveryManifest(parsed);
   if (issues.length > 0) throw new Error(`Invalid discovery manifest ${path}: ${formatArtifactIssues(issues)}`);
   return parsed as DiscoveryManifest;
-}
-
-function selectManifestFlows(manifest: DiscoveryManifest, selection: number[] | undefined): DiscoveryManifestFlow[] {
-  const selectedIds = selection ?? manifest.flows.filter((flow) => flow.replayConfirmed).map((flow) => flow.id);
-  const knownIds = new Set(manifest.flows.map((flow) => flow.id));
-  const unknownIds = selectedIds.filter((id) => !knownIds.has(id));
-  if (unknownIds.length > 0) {
-    throw new Error('Unknown flow id(s): ' + unknownIds.join(', ') + '. Available: 1-' + manifest.flows.length + '.');
-  }
-
-  const selected = selectedIds.map((id) => manifest.flows.find((flow) => flow.id === id)!);
-  const unconfirmed = selected.filter((flow) => !flow.replayConfirmed).map((flow) => flow.id);
-  if (unconfirmed.length > 0) {
-    throw new Error('Flow(s) ' + unconfirmed.join(', ') + ' were not confirmed by replay and cannot be generated.');
-  }
-  if (selected.length === 0) throw new Error('No replay-confirmed flows available to generate.');
-  return selected;
 }
 
 /**
@@ -167,84 +131,4 @@ export function flowsFromManifest(
       account: run.account,
     };
   });
-}
-
-/**
- * Every account a selected flow signed in as during discovery must be given again: a manifest keeps no login and no
- * path to a session. A default account is given with `-e/-p` or `--storage-state`, a named one under `accounts` in
- * `--config`; the same account supplied by both is the config's concern, not this check's. An account that was
- * anonymous during discovery needs nothing.
- */
-function requireAccounts(runs: DiscoveryManifestRun[], supplied: Accounts): void {
-  const checked = new Set<string>();
-  for (const run of runs) {
-    if (checked.has(run.account)) continue;
-    checked.add(run.account);
-    const account = supplied[run.account] ?? {};
-    const notice = ignoredCredentialsNotice(account, run.account);
-    if (notice) appLogger.warn(notice);
-    if (run.auth !== 'anonymous' && resolveAuthMethod(account) === 'anonymous') {
-      const how =
-        run.account === DEFAULT_ACCOUNT
-          ? 'Pass -e/-p or --storage-state, or define auth in --config'
-          : `Define it under accounts in --config`;
-      throw new Error(
-        `Run "${run.name}" signed in as account "${run.account}" (${run.auth === 'storageState' ? 'a stored session' : 'credentials'}), and generating from it needs that account again. ${how}.`,
-      );
-    }
-  }
-}
-
-export function generateFromManifest(args: CliArgs): void {
-  const { manifestPath, inputDir } = resolveDiscoveryInput(args.url);
-  const manifest = loadManifest(manifestPath);
-  const evidence = readEvidenceLog(join(inputDir, 'evidence.jsonl'));
-  if (evidence.issues.length > 0) {
-    throw new Error(
-      `Invalid evidence log ${join(inputDir, 'evidence.jsonl')}: ${evidence.issues
-        .map((issue) => `line ${issue.line}: ${issue.reason}`)
-        .slice(0, 8)
-        .join('; ')}`,
-    );
-  }
-  const entries = evidence.entries;
-  const selected = selectManifestFlows(manifest, args.flowSelection);
-  if (args.configPath) applyConfigGenerationInputs(args, loadAppwalkConfig(args.configPath));
-  validateLogin({ ...args }, 'CLI options');
-  const runs = new Map(manifest.runs.map((run) => [run.id, run]));
-  const accounts = accountsOf(args);
-  requireAccounts(
-    selected.map((flow) => runs.get(flow.runId)!),
-    accounts,
-  );
-
-  const flows = flowsFromManifest(manifest, entries, selected, accounts);
-  const emptyFlows = flows.filter((flow) => flow.entries.length === 0).map((flow) => flow.name);
-  if (emptyFlows.length > 0) {
-    throw new Error('Discovery evidence is missing for selected flow(s): ' + emptyFlows.join(', '));
-  }
-  logCodegenPlan(appLogger, 'generate', flows);
-  const execution = createExecutionDirectory(args.output);
-  const generatedSuite = writeGeneratedSuite(execution.path, flows, {
-    url: manifest.url,
-    accounts: toCodegenAccounts(accounts),
-    allowedOrigins: args.allowOrigins,
-    uploadInputs: createUploadInputPolicy(args.uploadsDir),
-  });
-  const skippedIndexes = new Set(generatedSuite.skippedFlows.map((flow) => flow.index));
-  for (const flow of generatedSuite.skippedFlows) {
-    appLogger.warn(`Flow "${flow.name}" was not generated: ${flow.reason}`);
-  }
-  const generatedFlows = flows.filter((_, index) => !skippedIndexes.has(index));
-  logCodegenCompleted(appLogger, 'generate', generatedFlows);
-  const skippedNotice = skippedTestsNotice(generatedSuite.fixmeTests);
-  if (skippedNotice) appLogger.warn(skippedNotice);
-  const rows: ArtifactRow[] = [
-    { label: 'execution', value: execution.path },
-    { label: `test suite (${generatedFlows.length})`, value: generatedSuite.specPath },
-    ...(generatedSuite.fixtureHelperPath ? [{ label: 'fixtures', value: generatedSuite.fixtureHelperPath }] : []),
-    ...(generatedSuite.credentialsPath ? [{ label: 'local credentials', value: generatedSuite.credentialsPath }] : []),
-    ...generatedSuite.storageStatePaths.map((path) => ({ label: 'local storage state', value: path })),
-  ];
-  process.stdout.write(renderArtifactPanel('Generated', rows));
 }

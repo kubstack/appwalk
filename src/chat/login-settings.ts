@@ -1,6 +1,6 @@
 import { DEFAULT_ACCOUNT } from '../accounts.js';
 import { usualAccountOf } from '../agent/personas.js';
-import type { CliArgs } from '../cli/args.js';
+import type { RunOptions } from '../execution/run-options.js';
 
 /** Where the session of an account goes that the assistant signs in to. */
 export type SessionFile = (account: string) => string;
@@ -37,7 +37,7 @@ export function withStoredSessions(settings: Settings, sessionFile: SessionFile)
 }
 
 /** The accounts to sign in to before the first persona: those that some persona uses. */
-export function accountsToSignInTo(settings: Settings, { runs = [] }: CliArgs): string[] {
+export function accountsToSignInTo(settings: Settings, { runs = [] }: RunOptions): string[] {
   const used = new Set(runs.map(({ account, persona }) => account ?? usualAccountOf(persona)));
   return assistedAccounts(settings).filter((account) => used.has(account));
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { parseArgs } from '../../src/cli/args.js';
 import { writeDiscoveryArtifacts } from '../../src/execution/discovery-manifest-writer.js';
-import { generateFromManifest } from '../../src/execution/manifest.js';
+import { generateFromManifest } from '../../src/cli/generate.js';
 import { exploredBatch } from './explored-batch.js';
 
 test('generate refuses an e-mail without a password, as run does', () => {

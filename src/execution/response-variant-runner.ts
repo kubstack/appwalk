@@ -4,7 +4,7 @@ import type { FlowResult } from '../agent/loop.js';
 import type { Persona } from '../agent/personas.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import type { BrowserLifecycle } from '../browser/actions.js';
-import type { CliArgs } from '../cli/args.js';
+import type { RunOptions } from './run-options.js';
 import type { EvidenceEntry, EvidenceLog } from '../evidence/log.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import {
@@ -47,7 +47,7 @@ export interface ResponseVariantRunnerInput {
   expectedExpectations: ExpectationObservation[];
   baselineReplayResult: ReplayResult;
   responseVariantAudit: ReportResponseVariantAudit;
-  args: CliArgs;
+  args: RunOptions;
   persona?: Persona;
   createPlanner: Parameters<typeof proposeResponseVariants>[0];
   redactor: Redactor;
@@ -60,7 +60,7 @@ export interface ResponseVariantRunnerInput {
   getBlockedRequests: () => readonly BlockedRequest[];
   navigateOrLogin: (
     page: Page,
-    args: CliArgs,
+    args: RunOptions,
     hasPreloadedState?: boolean,
     startUrl?: string,
     logger?: Logger,

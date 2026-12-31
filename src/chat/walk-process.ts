@@ -26,7 +26,7 @@ export interface WalkRequest {
 export async function runWalkProcess(settings: Record<string, unknown>, files: WalkFiles): Promise<void> {
   const args = planWalk(settings, files.session);
   const redactor = redactorForArgs(args);
-  setAppLogger(new Logger(args.logLevel, undefined, {}, { redactor }));
+  setAppLogger(new Logger('normal', undefined, {}, { redactor }));
   // A walk that was ended after signing in still has the session.
   const signIns = accountsToSignInTo(settings, args)
     .map((account) => ({ account, file: files.session(account) }))

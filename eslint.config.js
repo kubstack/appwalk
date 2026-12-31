@@ -55,4 +55,27 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // The command line is one way to start an execution, a chat is another. What both use must know neither, or it
+    // starts to depend on something only one of them has.
+    files: ['src/**/*.ts'],
+    ignores: ['src/cli/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ group: ['**/cli/*'], message: 'Only the command line itself may use src/cli.' }] },
+      ],
+    },
+  },
+  {
+    files: ['src/execution/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [{ group: ['**/cli/*', '**/chat/*'], message: 'An execution must not depend on what started it.' }],
+        },
+      ],
+    },
+  },
 );

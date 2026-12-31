@@ -7,7 +7,7 @@ import type { BrowserLifecycle } from '../browser/actions.js';
 import { openStartPage } from '../browser/open-page.js';
 import { isEmptyFault } from '../browser/page-faults.js';
 import type { FlowResult } from '../agent/loop.js';
-import type { CliArgs } from '../cli/args.js';
+import type { RunOptions } from './run-options.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { ExpectationObservation } from '../types.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
@@ -39,7 +39,7 @@ export interface ReplayExecutionInput {
   runId: string;
   actions: ReplayAction[];
   expectedExpectations: ExpectationObservation[];
-  args: CliArgs;
+  args: RunOptions;
   persona?: Persona;
   redactor: Redactor;
   flowLogger: Logger;
@@ -54,7 +54,7 @@ export interface ReplayExecutionInput {
   getBlockedRequests: () => readonly BlockedRequest[];
   navigateOrLogin: (
     page: Page,
-    args: CliArgs,
+    args: RunOptions,
     hasPreloadedState?: boolean,
     startUrl?: string,
     logger?: Logger,
@@ -103,7 +103,7 @@ function repeatsSetup({ args, flowIndex, signInAgain }: ReplayStart): boolean {
   return flowIndex === 0 || (signInAgain === true && signsInWithPassword(args));
 }
 
-function signsInWithPassword({ storageStatePath: storageState, email, password }: CliArgs): boolean {
+function signsInWithPassword({ storageStatePath: storageState, email, password }: RunOptions): boolean {
   return resolveAuthMethod({ storageState, email, password }) === 'credentials';
 }
 
@@ -236,6 +236,6 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
   }
 }
 
-function joinTracePath(args: CliArgs, runId: string, flowIndex: number): string {
+function joinTracePath(args: RunOptions, runId: string, flowIndex: number): string {
   return join(args.output, 'traces', `${runId}-flow-${flowIndex + 1}.zip`);
 }

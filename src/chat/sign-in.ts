@@ -8,7 +8,7 @@ import { executeToolCall, TOOL_DEFINITIONS } from '../agent/tools.js';
 import { validateToolInput } from '../agent/validation.js';
 import { resolveLocator } from '../browser/locator.js';
 import { toStepResult } from '../browser/snapshot.js';
-import type { CliArgs } from '../cli/args.js';
+import type { RunOptions } from '../execution/run-options.js';
 import type { FlowBaselineState } from '../execution/browser-lifecycle.js';
 import { appLogger } from '../logging/logger-state.js';
 import { hiddenLoginName } from '../execution/orchestrate.js';
@@ -54,7 +54,7 @@ export interface SignInOptions {
   account: string;
   /** Where the session goes. */
   file: string;
-  args: CliArgs;
+  args: RunOptions;
   /** The assistant, which decides the steps. */
   assistant: Pick<LlmProvider, 'start' | 'continue'>;
   launchOptions: LaunchOptions;
@@ -70,7 +70,7 @@ export interface SignInOptions {
  */
 export async function signIn(options: SignInOptions): Promise<void> {
   const { account, args, launchOptions, redactor } = options;
-  const visitor: CliArgs = { ...args, email: undefined, password: undefined, storageStatePath: undefined };
+  const visitor: RunOptions = { ...args, email: undefined, password: undefined, storageStatePath: undefined };
   const session = new RunSession(`sign-in-${account}`, visitor, redactor, appLogger, launchOptions);
   try {
     const browser = await session.lifecycle.launchBrowser();
