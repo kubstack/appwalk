@@ -175,6 +175,67 @@ export function knownKeys(
   }
 }
 
+/** Checks one field of an object, whether it is there included. */
+export type FieldCheck = (
+  object: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: ArtifactValidationIssue[],
+) => void;
+
+/** How every field of `T` is checked. */
+export type FieldChecks<T> = { [Field in keyof Required<T>]: FieldCheck };
+
+/** Checks that a value is an object with the fields of `checks` and no other. */
+export function validateRecord<T>(
+  value: unknown,
+  checks: FieldChecks<T>,
+  path: string,
+  issues: ArtifactValidationIssue[],
+): void {
+  const object = recordAt(value, path, issues);
+  if (!object) return;
+  const fields = Object.entries<FieldCheck>(checks);
+  knownKeys(object, new Set(fields.map(([key]) => key)), path, issues);
+  for (const [key, check] of fields) check(object, key, path, issues);
+}
+
+export function recordOf<T>(checks: FieldChecks<T>): FieldCheck {
+  return (object, key, path, issues) => validateRecord(object[key], checks, `${path}.${key}`, issues);
+}
+
+export function arrayOf(
+  checkItem: (item: unknown, path: string, issues: ArtifactValidationIssue[]) => void,
+): FieldCheck {
+  return (object, key, path, issues) =>
+    arrayAt(object[key], `${path}.${key}`, issues)?.forEach((item, index) =>
+      checkItem(item, `${path}.${key}[${index}]`, issues),
+    );
+}
+
+export function optional(check: FieldCheck): FieldCheck {
+  return (object, key, path, issues) => {
+    if (has(object, key)) check(object, key, path, issues);
+  };
+}
+
+export function integerFrom(minimum: number): FieldCheck {
+  return (object, key, path, issues) => requiredInteger(object, key, path, issues, minimum);
+}
+
+export function oneOf(values: readonly string[]): FieldCheck {
+  const allowed = new Set(values);
+  return (object, key, path, issues) => enumValue(object, key, path, allowed, issues, true);
+}
+
+/** The members of a union type. All of them have to be named, or it does not compile. */
+export function keysOf<Member extends string>(members: Record<Member, true>): readonly string[] {
+  return Object.keys(members);
+}
+
+export const jsonValue: FieldCheck = (object, key, path, issues) =>
+  validateJsonValue(object[key], `${path}.${key}`, issues);
+
 export function validateJsonValue(value: unknown, path: string, issues: ArtifactValidationIssue[], depth = 0): void {
   if (typeof value === 'string') {
     if (value.length > MAX_JSON_STRING_LENGTH)

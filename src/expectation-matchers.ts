@@ -40,22 +40,28 @@ export const EXPECTATION_MATCHERS: Record<Exclude<ExpectationAssertion, 'unknown
   stayed: { subject: 'locator', negated: false, matcher: 'toBeVisible', argument: 'none', oneElement: true },
   hidden: { subject: 'locator', negated: true, matcher: 'toBeVisible', argument: 'none', oneElement: true },
   containsText: { subject: 'locator', negated: false, matcher: 'toContainText', argument: 'value', oneElement: true },
+  urlContains: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'urlSubstring', oneElement: false },
+  urlEquals: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'value', oneElement: false },
   value: { subject: 'locator', negated: false, matcher: 'toHaveValue', argument: 'value', oneElement: true },
   checked: { subject: 'locator', negated: false, matcher: 'toBeChecked', argument: 'none', oneElement: true },
   unchecked: { subject: 'locator', negated: true, matcher: 'toBeChecked', argument: 'none', oneElement: true },
   disabled: { subject: 'locator', negated: false, matcher: 'toBeDisabled', argument: 'none', oneElement: true },
   enabled: { subject: 'locator', negated: false, matcher: 'toBeEnabled', argument: 'none', oneElement: true },
   count: { subject: 'locator', negated: false, matcher: 'toHaveCount', argument: 'count', oneElement: false },
-  urlContains: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'urlSubstring', oneElement: false },
-  urlEquals: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'value', oneElement: false },
   fitsWidth: { subject: 'width', negated: false, matcher: 'toBe', argument: 'true', oneElement: false },
+  lacksFault: { subject: 'display', negated: true, matcher: 'toContain', argument: 'value', oneElement: true },
   keepsFocus: { subject: 'focus', negated: false, matcher: 'toBe', argument: 'true', oneElement: false },
   dialogSaid: { subject: 'dialog', negated: false, matcher: 'toContain', argument: 'value', oneElement: false },
   // Not found alone decides nothing, as a file can write a text another way: see `checkDownloadedFile`.
   fileContains: { subject: 'file', negated: false, matcher: 'toContain', argument: 'value', oneElement: false },
   fileLacks: { subject: 'file', negated: true, matcher: 'toContain', argument: 'value', oneElement: false },
-  lacksFault: { subject: 'display', negated: true, matcher: 'toContain', argument: 'value', oneElement: true },
 };
+
+/** Every kind of check, in the order the agent is told them. `unknown` is one that could not be decided. */
+export const EXPECTATION_ASSERTIONS: readonly ExpectationAssertion[] = [
+  ...(Object.keys(EXPECTATION_MATCHERS) as Array<keyof typeof EXPECTATION_MATCHERS>),
+  'unknown',
+];
 
 /** Whether a check looks into a downloaded file and not at the page. */
 export function isFileCheck(assertion: ExpectationAssertion | undefined): boolean {
