@@ -17,12 +17,17 @@ export async function listen(server: Server): Promise<number> {
  * real command can be run end to end against a model whose every move is known. Point the command at it with
  * `ANTHROPIC_BASE_URL`.
  */
-export function scriptedModel(script: ScriptedStep[], onRequest?: (headers: IncomingHttpHeaders) => void): Server {
+export function scriptedModel(
+  script: ScriptedStep[],
+  onRequest?: (headers: IncomingHttpHeaders, body: string) => void,
+): Server {
   let answered = 0;
   return createServer((req, res) => {
-    onRequest?.(req.headers);
-    req.resume();
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk: string) => (body += chunk));
     req.on('end', () => {
+      onRequest?.(req.headers, body);
       const step = script[Math.min(answered++, script.length - 1)]!;
       res.setHeader('content-type', 'application/json');
       res.end(

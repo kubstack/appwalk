@@ -94,6 +94,8 @@ export class Exploration {
   private ending = false;
   /** Why the last answer of the model ended before the model was done with it. It then did not decide to stop. */
   private brokenOff: string | undefined;
+  /** The pages that crashed or stopped responding so far, each with the action that did it. */
+  private readonly brokenPages = new Set<string>();
   /** What was measured about the look of the application, for a persona that judges it. */
   private readonly look: LookSurvey | undefined;
   /** How much of what was left out the model has been told in its current conversation. */
@@ -232,7 +234,8 @@ export class Exploration {
     const flow = this.flow!;
     const { brokenPage } = interruption;
     logger?.warn(`    ${this.redactor.text(interruption.tell())} Going on with the next flow.`);
-    if (!brokenPage) onBrowserLost?.(flow.index);
+    if (brokenPage) this.brokenPages.add(this.redactor.text(interruption.tell()));
+    else onBrowserLost?.(flow.index);
     const page = brokenPage ?? lastStepResult(this.history.slice(flow.startIndex));
     await this.keepFlow(
       flow,
@@ -315,6 +318,7 @@ export class Exploration {
     this.look?.forgetTold();
     const input = [
       initialInput,
+      ...this.brokenPageNotes(),
       ...this.openingNotes(),
       ...this.leftOutNotes(),
       ...this.sharedAddressNotes(),
@@ -342,6 +346,14 @@ export class Exploration {
     if (added.length === 0) return [];
     return [
       `Left out, because the setup does not allow pages to load from these sites:\n${pageContent(added.join('\n'))}\nWhat is missing or looks wrong only for that reason is not a problem of the application.`,
+    ];
+  }
+
+  /** Told in every new conversation: a model that only knows of the last one goes back to those before it. */
+  private brokenPageNotes(): string[] {
+    if (this.brokenPages.size === 0) return [];
+    return [
+      `These actions broke the page. Appwalk has recorded each of them as a problem:\n${pageContent([...this.brokenPages].join('\n'))}\nDo not do them again: the flow would only end there. Explore what does not need them.`,
     ];
   }
 

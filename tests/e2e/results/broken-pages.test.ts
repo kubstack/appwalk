@@ -56,7 +56,8 @@ async function walk(shop: Shop, script: ScriptedStep[], maxSteps: number, option
       <button id="export">Export</button></main>
       <script>document.querySelector('#export').onclick = () => { ${shop.onExport ?? ''} };</script>`);
   });
-  const model = scriptedModel(script);
+  const requests: string[] = [];
+  const model = scriptedModel(script, (_headers, body) => requests.push(body));
   try {
     const base = `http://127.0.0.1:${await listen(app)}/`;
     const output = join(directory, 'out');
@@ -69,7 +70,8 @@ async function walk(shop: Shop, script: ScriptedStep[], maxSteps: number, option
     );
     const execution = join(output, readdirSync(output)[0]!);
     const json = JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8'));
-    return { code, log, json, run: json.runs[0], html: readFileSync(join(execution, 'report.html'), 'utf8') };
+    const html = readFileSync(join(execution, 'report.html'), 'utf8');
+    return { code, log, json, run: json.runs[0], html, requests };
   } finally {
     app.closeAllConnections();
     model.closeAllConnections();
@@ -117,6 +119,20 @@ test('a page that crashes again is a confirmed problem with its action, and the 
   assert.equal(run.error, undefined);
   assert.equal(code, 1, log);
   assert.match(html, /<b>Reproduced<\/b>/);
+});
+
+test('every later flow is told what broke a page, not only the one right after it', async () => {
+  const { run, requests, log } = await walk(
+    { onExport: OUT_OF_MEMORY },
+    [exporting, ...buying('Buy a thing'), ...buying('Buy another thing')],
+    5,
+  );
+  assert.equal(run.flows.length, 3, log);
+  const starts = requests.filter((body) => (JSON.parse(body) as { messages: unknown[] }).messages.length === 1);
+  assert.deepEqual(
+    starts.map((body) => /broke the page.*Click role=button\[name=\\"Export\\"\].*Do not do them again/s.test(body)),
+    [false, true, true],
+  );
 });
 
 test('a page that froze only while it was explored is left to check', async () => {
