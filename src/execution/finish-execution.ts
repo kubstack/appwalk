@@ -1,9 +1,9 @@
 import type { ExecutionReport } from '../report/contract.js';
-import type { CliArgs } from './args.js';
-import type { createExecutionDirectory } from './execution.js';
+import type { CliArgs } from '../cli/args.js';
+import type { createExecutionDirectory } from './execution-directory.js';
 import { skippedTestsNotice, type GeneratedSuiteOutput } from './generated-suite.js';
 import { generateTestSuite } from './generation-step.js';
-import { appLogger } from './logger-state.js';
+import { appLogger } from '../logging/logger-state.js';
 import { runOutcome, writeDiscoveryArtifacts, type ExplorationBatch } from './orchestrate.js';
 import { writeExecutionReport } from './report.js';
 

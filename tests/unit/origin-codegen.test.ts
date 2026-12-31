@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { writeGeneratedSuite } from '../../src/cli/generated-suite.js';
+import { writeGeneratedSuite } from '../../src/execution/generated-suite.js';
 import { generateSpecBundle } from '../../src/codegen/spec.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import { generateBothWays } from './explored-batch.js';

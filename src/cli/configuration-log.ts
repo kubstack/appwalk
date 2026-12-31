@@ -5,7 +5,7 @@ import { renderRows, type ArtifactRow } from '../report/terminal-summary.js';
 import { SAFE_METHODS_TEXT } from '../safety/methods.js';
 import type { Redactor } from '../security/redaction.js';
 import type { CliArgs } from './args.js';
-import { createPersonaRuns } from './orchestrate.js';
+import { createPersonaRuns } from '../execution/orchestrate.js';
 
 interface ResolvedRunLog {
   name: string;

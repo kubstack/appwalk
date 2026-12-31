@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test, { after, before } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
-import { BrowserTracker, createBrowserLifecycle } from '../../../src/cli/browser-lifecycle.js';
+import { BrowserTracker, createBrowserLifecycle } from '../../../src/execution/browser-lifecycle.js';
 import {
   installDestructiveActionGuard,
   type BlockedRequest,

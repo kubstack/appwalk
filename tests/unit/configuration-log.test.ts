@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyConfig, parseArgs } from '../../src/cli/args.js';
 import { configurationDetails, renderConfiguration, resolvedRuns } from '../../src/cli/configuration-log.js';
-import { createPersonaRuns } from '../../src/cli/orchestrate.js';
+import { createPersonaRuns } from '../../src/execution/orchestrate.js';
 import { Redactor } from '../../src/security/redaction.js';
 
 const resolve = (...extra: string[]) =>

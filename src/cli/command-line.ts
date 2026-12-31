@@ -1,11 +1,11 @@
 import { applyConfig, parseArgs } from './args.js';
 import { loadProviderKeysFromDotenv } from './dotenv-keys.js';
 import { assertProviderApiKey } from '../config.js';
-import { createExecutionDirectory } from './execution.js';
-import { generateFromManifest } from './manifest.js';
-import { finishExecution } from './finish-execution.js';
-import { exploreRuns, redactorForArgs } from './orchestrate.js';
-import { appLogger, setAppLogger } from './logger-state.js';
+import { createExecutionDirectory } from '../execution/execution-directory.js';
+import { generateFromManifest } from '../execution/manifest.js';
+import { finishExecution } from '../execution/finish-execution.js';
+import { exploreRuns, redactorForArgs } from '../execution/orchestrate.js';
+import { appLogger, setAppLogger } from '../logging/logger-state.js';
 import { Logger, streamSupportsColor } from '../logging/logger.js';
 import { accountsOf } from '../accounts.js';
 import { ignoredCredentialsNotice } from '../auth-method.js';

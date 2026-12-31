@@ -15,7 +15,7 @@ import { platform, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { chromium, type LaunchOptions } from 'playwright';
-import { appLogger } from '../cli/logger-state.js';
+import { appLogger } from '../logging/logger-state.js';
 import { environmentProxy } from './proxy.js';
 
 const INSTALLED_BROWSERS = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];

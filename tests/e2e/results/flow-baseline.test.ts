@@ -5,7 +5,7 @@ import test from 'node:test';
 import { devices, type Browser, type BrowserContext, type Page } from 'playwright';
 import type { Persona } from '../../../src/agent/personas.js';
 import { runAgentLoop } from '../../../src/agent/loop.js';
-import { BrowserTracker, createBrowserLifecycle, createFlowStarter } from '../../../src/cli/browser-lifecycle.js';
+import { BrowserTracker, createBrowserLifecycle, createFlowStarter } from '../../../src/execution/browser-lifecycle.js';
 import { Logger } from '../../../src/logging/logger.js';
 import type { LlmProvider, ProviderTurn } from '../../../src/providers/provider.js';
 

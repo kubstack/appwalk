@@ -2,7 +2,7 @@ import { accountsOf, DEFAULT_ACCOUNT } from '../accounts.js';
 import { PERSONAS, usualAccountOf } from '../agent/personas.js';
 import { resolveAuthMethod } from '../auth-method.js';
 import type { CliArgs } from '../cli/args.js';
-import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../cli/run-options.js';
+import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../execution/run-options.js';
 import { CONFIG_KEYS, expandStrings, validateConfig, type AppwalkConfig } from '../config.js';
 import { assistedAccounts, withStoredSessions, type SessionFile } from './login-settings.js';
 

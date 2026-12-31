@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runWithConcurrencyLimit } from '../../src/cli/concurrency.js';
+import { runWithConcurrencyLimit } from '../../src/execution/concurrency.js';
 
 test('runWithConcurrencyLimit never runs more than `limit` workers at once', async () => {
   const items = Array.from({ length: 10 }, (_, index) => index);

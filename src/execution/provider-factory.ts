@@ -7,7 +7,7 @@ import { OpenAIProvider } from '../providers/openai.js';
 import { RedactingProvider } from '../providers/redacting.js';
 import type { LlmProvider } from '../providers/provider.js';
 import { Redactor } from '../security/redaction.js';
-import { appLogger } from './logger-state.js';
+import { appLogger } from '../logging/logger-state.js';
 import type { Logger } from '../logging/logger.js';
 
 export function createProvider(

@@ -4,8 +4,8 @@ import { createUploadInputPolicy } from '../security/upload-inputs.js';
 import { logCodegenCompleted, logCodegenPlan } from './codegen-log.js';
 import { toCodegenAccounts, writeGeneratedSuite, type GeneratedSuiteOutput } from './generated-suite.js';
 import { accountsOf } from '../accounts.js';
-import { appLogger } from './logger-state.js';
-import type { CliArgs } from './args.js';
+import { appLogger } from '../logging/logger-state.js';
+import type { CliArgs } from '../cli/args.js';
 import type { ExplorationBatch } from './orchestrate.js';
 import type { ReportGeneration } from './report.js';
 

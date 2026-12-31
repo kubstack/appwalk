@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { appLogger, setAppLogger } from '../cli/logger-state.js';
-import { redactorForArgs } from '../cli/orchestrate.js';
+import { appLogger, setAppLogger } from '../logging/logger-state.js';
+import { redactorForArgs } from '../execution/orchestrate.js';
 import { Logger } from '../logging/logger.js';
 import { findBrowser } from './browser.js';
 import { forgetLogin, type WalkFiles } from './files.js';

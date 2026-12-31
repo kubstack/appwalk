@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ExplorationRun } from '../../src/cli/orchestrate.js';
-import { pageFaultFindings } from '../../src/cli/page-fault-findings.js';
-import { problemChecksInScenario } from '../../src/cli/response-variant-support.js';
-import type { ConfirmedPageFault } from '../../src/cli/run-types.js';
+import type { ExplorationRun } from '../../src/execution/orchestrate.js';
+import { pageFaultFindings } from '../../src/execution/page-fault-findings.js';
+import { problemChecksInScenario } from '../../src/execution/response-variant-support.js';
+import type { ConfirmedPageFault } from '../../src/execution/run-types.js';
 
 const wide = (flowIndex: number, url: string, reported?: string): ConfirmedPageFault => ({
   flowIndex,

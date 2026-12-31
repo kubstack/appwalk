@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { replayFailureOf } from '../../src/cli/run-summaries.js';
+import { replayFailureOf } from '../../src/execution/run-summaries.js';
 import {
   buildExecutionReport,
   type ReportFlow,

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { chromium, type Page } from 'playwright';
 import { executeToolCall } from '../../../src/agent/tools.js';
-import { BrowserTracker, createBrowserLifecycle } from '../../../src/cli/browser-lifecycle.js';
+import { BrowserTracker, createBrowserLifecycle } from '../../../src/execution/browser-lifecycle.js';
 import { EvidenceRecorder } from '../../../src/evidence/recorder.js';
 import { replay } from '../../../src/verify/replay.js';
 

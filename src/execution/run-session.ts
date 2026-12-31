@@ -17,7 +17,7 @@ import type { Redactor } from '../security/redaction.js';
 import type { Credentials } from '../security/credential-references.js';
 import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import { createUploadInputPolicy, type UploadInputPolicy } from '../security/upload-inputs.js';
-import type { CliArgs } from './args.js';
+import type { CliArgs } from '../cli/args.js';
 import { BrowserTracker, createBrowserLifecycle, type FlowBaselineState } from './browser-lifecycle.js';
 import {
   attachCrashDetection,
@@ -26,7 +26,7 @@ import {
   createTraceSession,
   type TraceSession,
 } from './browser-observability.js';
-import { appLogger } from './logger-state.js';
+import { appLogger } from '../logging/logger-state.js';
 import { blockedRequestsThatCount, leftOutSites } from './run-summaries.js';
 import type { SafetyEvent } from './run-types.js';
 

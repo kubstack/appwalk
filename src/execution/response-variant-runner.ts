@@ -4,7 +4,7 @@ import type { FlowResult } from '../agent/loop.js';
 import type { Persona } from '../agent/personas.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import type { BrowserLifecycle } from '../browser/actions.js';
-import type { CliArgs } from './args.js';
+import type { CliArgs } from '../cli/args.js';
 import type { EvidenceEntry, EvidenceLog } from '../evidence/log.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import {

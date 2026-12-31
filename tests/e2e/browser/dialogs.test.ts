@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { executeToolCall, type ToolCallResult } from '../../../src/agent/tools.js';
-import { createBrowserLifecycle, BrowserTracker } from '../../../src/cli/browser-lifecycle.js';
+import { createBrowserLifecycle, BrowserTracker } from '../../../src/execution/browser-lifecycle.js';
 
 const PAGE = `
   <h1>Tasks</h1><ul id="list"></ul>

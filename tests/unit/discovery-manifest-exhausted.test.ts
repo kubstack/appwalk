@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { LoopResult } from '../../src/agent/loop.js';
-import { writeDiscoveryArtifacts } from '../../src/cli/discovery-manifest-writer.js';
+import { writeDiscoveryArtifacts } from '../../src/execution/discovery-manifest-writer.js';
 import { exploredBatch } from './explored-batch.js';
 
 function manifestExhausted(change: (batch: ReturnType<typeof exploredBatch>) => void): boolean {

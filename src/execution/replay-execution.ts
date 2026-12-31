@@ -7,7 +7,7 @@ import type { BrowserLifecycle } from '../browser/actions.js';
 import { openStartPage } from '../browser/open-page.js';
 import { isEmptyFault } from '../browser/page-faults.js';
 import type { FlowResult } from '../agent/loop.js';
-import type { CliArgs } from './args.js';
+import type { CliArgs } from '../cli/args.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { ExpectationObservation } from '../types.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';

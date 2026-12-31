@@ -17,8 +17,8 @@ import {
   personaContextOptions,
   startTracing,
   stopTracing,
-} from '../../../src/cli/orchestrate.js';
-import { BrowserTracker, createBrowserLifecycle } from '../../../src/cli/browser-lifecycle.js';
+} from '../../../src/execution/orchestrate.js';
+import { BrowserTracker, createBrowserLifecycle } from '../../../src/execution/browser-lifecycle.js';
 import type { Persona } from '../../../src/agent/personas.js';
 import { executeToolCall, type TabRegistryHandle } from '../../../src/agent/tools.js';
 import { EvidenceRecorder } from '../../../src/evidence/recorder.js';

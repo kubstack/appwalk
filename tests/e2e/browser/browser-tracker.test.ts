@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { reopenBrowser } from '../../../src/browser/actions.js';
-import { browserEnvironment, BrowserTracker, createBrowserLifecycle } from '../../../src/cli/browser-lifecycle.js';
+import { browserEnvironment, BrowserTracker, createBrowserLifecycle } from '../../../src/execution/browser-lifecycle.js';
 import { Logger } from '../../../src/logging/logger.js';
 
 const logger = new Logger('quiet');

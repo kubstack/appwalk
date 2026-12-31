@@ -7,7 +7,7 @@ import {
   signedInAccountOf,
   summarizeSafety,
   waitingForSharedAccounts,
-} from '../../src/cli/orchestrate.js';
+} from '../../src/execution/orchestrate.js';
 import type { CliArgs } from '../../src/cli/args.js';
 
 const APPLICATION_ORIGINS = new Set(['https://example.test']);
