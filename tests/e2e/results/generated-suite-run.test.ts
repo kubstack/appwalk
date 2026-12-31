@@ -35,6 +35,7 @@ type SuiteFlows = Array<{
   devicePreset?: string;
   timezone?: string;
   account?: string;
+  startUrl?: string;
   responseFixtures?: ResponseFixture[];
   origin?: 'discovered' | 'derived';
   reportsProblem?: boolean;
@@ -74,6 +75,7 @@ async function runGeneratedSuite(
     response.end(APP_PAGE);
   },
   codegenOptions: Partial<CodegenOptions> = {},
+  packageJson?: { type?: string },
 ): Promise<{ status: number | null; output: string; spec: string }> {
   const server = createServer(handler);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -81,6 +83,7 @@ async function runGeneratedSuite(
   // Below the repository so `playwright/test` resolves exactly as it does for a user with a local install.
   const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-run-'));
   try {
+    if (packageJson) writeFileSync(join(directory, 'package.json'), JSON.stringify(packageJson));
     const flows = typeof flowsOrBuilder === 'function' ? flowsOrBuilder(url) : flowsOrBuilder;
     const output = writeGeneratedSuite(directory, flows, { url, ...codegenOptions });
     writeFileSync(output.specPath, readFileSync(output.specPath, 'utf8') + '\n' + probe);
@@ -488,9 +491,9 @@ function welcomes(user: string, account: string, finalUrl: string): SuiteFlows[n
   };
 }
 
-test('flows of two accounts each run signed in as their own, by login and by stored session', async () => {
-  const sessionDirectory = mkdtempSync(join(tmpdir(), 'appwalk-two-accounts-'));
-  const sessionPath = join(sessionDirectory, 'bob.json');
+/** Writes the stored session that `twoUserApp` knows as bob. */
+function writeBobSession(directory: string): string {
+  const sessionPath = join(directory, 'bob.json');
   writeFileSync(
     sessionPath,
     JSON.stringify({
@@ -509,6 +512,12 @@ test('flows of two accounts each run signed in as their own, by login and by sto
       origins: [],
     }),
   );
+  return sessionPath;
+}
+
+test('flows of two accounts each run signed in as their own, by login and by stored session', async () => {
+  const sessionDirectory = mkdtempSync(join(tmpdir(), 'appwalk-two-accounts-'));
+  const sessionPath = writeBobSession(sessionDirectory);
   try {
     const run = await runGeneratedSuite(
       (url) => [welcomes('alice', 'alice', `${url}home`), welcomes('bob', 'bob', url)],
@@ -818,3 +827,68 @@ test('what a flow did in a frame is checked in that frame', async () => {
   assert.match(spec, /frameLocator\('iframe\[title="Payment"\]'\)\.locator\(':focus:invalid'\)/);
   assert.match(spec, /evaluateAll\(hasKeyboardFocus\)/);
 });
+
+// What a file may do to find its own folder differs between these: `npm init` writes the first, and a package.json
+// without a type counts as CommonJS too.
+for (const packageJson of [{ type: 'commonjs' }, {}, { type: 'module' }]) {
+  const kind = packageJson.type ?? 'no type';
+  test(`generated tests find the files next to them in a project with ${kind}`, async () => {
+    const inputs = mkdtempSync(join(tmpdir(), 'appwalk-project-kind-'));
+    try {
+      writeFileSync(join(inputs, 'orders.csv'), 'id');
+      const shows = (appUrl: string, value: string) => {
+        const input = { expectationIndex: 1, assertion: 'containsText' as const, locator: '#out', value };
+        const expectation = { ...input, status: 'met' as const, detail: 'ok' };
+        return { ...entry('verifyExpectation', input), result: { url: appUrl, snapshot: '-', expectation } };
+      };
+      const run = await runGeneratedSuite(
+        (appUrl) => [
+          welcomes('alice', 'alice', `${appUrl}home`),
+          welcomes('bob', 'bob', appUrl),
+          {
+            name: 'Uploads a file',
+            startUrl: `${appUrl}upload`,
+            entries: [
+              entry('uploadFile', { locator: '#file', filePaths: ['orders.csv'] }),
+              shows(appUrl, 'orders.csv'),
+            ],
+          },
+          {
+            ...replayingCaptured(
+              'Shows the stock',
+              [{ method: 'GET', url: `${appUrl}api/stock`, status: 200, body: 'captured' }],
+              [shows(appUrl, 'captured')],
+            ),
+            startUrl: `${appUrl}stock`,
+          },
+        ],
+        '',
+        (request, response) => {
+          if (request.url === '/api/stock') {
+            response.writeHead(200, { 'content-type': 'application/json' });
+            response.end('"server"');
+          } else if (request.url === '/stock' || request.url === '/upload') {
+            response.writeHead(200, { 'content-type': 'text/html' });
+            response.end(
+              request.url === '/stock'
+                ? `<output id="out"></output><script>fetch('/api/stock').then((r) => r.json()).then((stock) => { out.textContent = stock; });</script>`
+                : `<input id="file" type="file" onchange="out.textContent = this.files[0].name"><output id="out"></output>`,
+            );
+          } else twoUserApp(request, response);
+        },
+        {
+          accounts: {
+            alice: { username: 'alice', password: 'alice-pass' },
+            bob: { storageStatePath: writeBobSession(inputs) },
+          },
+          uploadInputs: new UploadInputPolicy(inputs),
+        },
+        packageJson,
+      );
+      assert.equal(run.status, 0, run.output);
+      assert.match(run.output, /4 passed/);
+    } finally {
+      rmSync(inputs, { recursive: true, force: true });
+    }
+  });
+}

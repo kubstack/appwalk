@@ -9,14 +9,13 @@ const text = (value: string): string => JSON.stringify(value);
 
 export const GENERATED_AUTH_HELPER = `import type { Locator, Page, Request, Response } from 'playwright/test';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { suiteFile } from './suite-file.js';
 
 export type Credentials = { username: string; password: string };
 
 /** The local file holds every account's login by name: { "accounts": { "<name>": { "username": …, "password": … } } }. */
 function readLocalCredentials(account: string): Credentials | null {
-  const credentialsPath = join(dirname(fileURLToPath(import.meta.url)), '${GENERATED_CREDENTIALS_FILE}');
+  const credentialsPath = suiteFile('${GENERATED_CREDENTIALS_FILE}');
   try {
     const parsed = JSON.parse(readFileSync(credentialsPath, 'utf8')) as { accounts?: Record<string, Partial<Credentials>> };
     const entry = parsed.accounts?.[account];
@@ -47,7 +46,7 @@ function readCredentials(account: string): Credentials {
   const password = process.env[passwordVariable];
   if (username && password) return { username, password };
   throw new Error(
-    'Credentials for account "' + account + '" not found. Keep ${GENERATED_CREDENTIALS_FILE} next to auth.ts with an entry for it, or set ' +
+    'Credentials for account "' + account + '" not found. Keep ${GENERATED_CREDENTIALS_FILE} next to the test with an entry for it, or set ' +
       usernameVariable + ' and ' + passwordVariable + '.',
   );
 }

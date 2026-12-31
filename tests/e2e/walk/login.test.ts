@@ -8,6 +8,7 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 import { login } from '../../../src/browser/login.js';
 import { writeGeneratedSuite } from '../../../src/cli/generated-suite.js';
+import { writeSuiteFileWithoutRunner } from '../../generated-suite-file.js';
 import { listen } from '../scripted-model.js';
 
 async function loginFixturePage(browser: import('playwright').Browser) {
@@ -85,6 +86,7 @@ test('runtime and generated login helpers pass the same login contract', async (
       url: 'https://app.test/',
       accounts: { default: { username: 'standard_user', password: 'secret' } },
     });
+    writeSuiteFileWithoutRunner(directory);
     const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?contract=${Date.now()}`)) as {
       loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
     };
@@ -162,6 +164,7 @@ for (const [name, body] of Object.entries(UNCHANGED_ADDRESS_PAGES)) {
         url: 'https://app.test/',
         accounts: { default: { username: 'standard_user', password: 'secret' } },
       });
+      writeSuiteFileWithoutRunner(directory);
       const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?modal=${Date.now()}`)) as {
         loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
       };
@@ -236,6 +239,7 @@ async function signInBothWays(
       url: 'https://app.test/',
       accounts: { default: { username: 'standard_user@app.test', password: 'secret' } },
     });
+    writeSuiteFileWithoutRunner(directory);
     const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?steps=${Date.now()}`)) as {
       loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
     };
@@ -300,6 +304,7 @@ async function withFormAnsweringApplication(
       url,
       accounts: { default: { username: 'standard_user', password: 'secret' } },
     });
+    writeSuiteFileWithoutRunner(directory);
     const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?refused=${Date.now()}`)) as {
       loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
     };

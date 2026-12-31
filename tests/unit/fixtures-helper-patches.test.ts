@@ -5,6 +5,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { GENERATED_FIXTURES_HELPER } from '../../src/codegen/templates/fixtures-template.js';
 import { applyResponseVariant } from '../../src/response/variants.js';
+import { writeSuiteFileWithoutRunner } from '../generated-suite-file.js';
 
 // The generated `fixtures.ts` carries its own copy of the patch-path logic. Both copies get the same paths
 // and must accept and reject the same ones.
@@ -28,6 +29,7 @@ test('the generated fixtures helper accepts and rejects the same patch paths as 
   try {
     mkdirSync(join(directory, 'fixtures'));
     writeFileSync(join(directory, 'fixtures.ts'), GENERATED_FIXTURES_HELPER);
+    writeSuiteFileWithoutRunner(directory);
     const fixture = { method: 'GET', url: URL_, occurrence: 1, status: 200, body: { items: [1, 2, 3], name: 'a' } };
     writeFileSync(join(directory, 'fixtures', 'base.json'), JSON.stringify([fixture]));
     const helper = (await import(pathToFileURL(join(directory, 'fixtures.ts')).href)) as {

@@ -143,7 +143,7 @@ test('an account that signs in with a stored session gets its own session file a
     for (const spec of [runSpec, generateSpec]) {
       assert.match(
         spec,
-        /test\.describe\('bob', \(\) => \{\n {2}test\.use\(\{ storageState: join\(generatedSuiteDirectory, '\.storage-state\.bob\.json'\) \}\);/,
+        /test\.describe\('bob', \(\) => \{\n {2}test\.use\(\{ storageState: \(\{\}, use\) => use\(suiteFile\('\.storage-state\.bob\.json'\)\) \}\);/,
       );
       assert.equal(spec.match(/test\.use\(\{ storageState/g)?.length, 1, 'only the account with a session sets one');
       assert.deepEqual(loginsByTest(spec), { 'run-1 flow 1': 'alice', 'run-2 flow 1': undefined });

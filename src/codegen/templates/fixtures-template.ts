@@ -1,9 +1,8 @@
 import { REDACTED_VALUE, SENSITIVE_QUERY } from '../../security/redaction.js';
 
 export const GENERATED_FIXTURES_HELPER = `import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { BrowserContext } from 'playwright/test';
+import { suiteFile } from './suite-file.js';
 
 type ResponseFixture = {
   method: string;
@@ -25,8 +24,6 @@ type FixtureSequence = { fixtures: ResponseFixture[]; requests: number };
 
 const REDACTED_VALUE = ${JSON.stringify(REDACTED_VALUE)};
 const SENSITIVE_QUERY = new RegExp(${JSON.stringify(SENSITIVE_QUERY.source)}, 'i');
-
-const fixtureDirectory = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
 function readJson<T>(path: string): T {
   return JSON.parse(readFileSync(path, 'utf8')) as T;
@@ -100,9 +97,9 @@ function setExistingJsonPath(root: unknown, path: string, value: unknown): boole
 }
 
 export function loadScenario(name: string): ResponseFixture[] {
-  const source = readJson<ResponseFixture[] | VariantScenario>(join(fixtureDirectory, name + '.json'));
+  const source = readJson<ResponseFixture[] | VariantScenario>(suiteFile('fixtures', name + '.json'));
   if (Array.isArray(source)) return source;
-  const fixtures = readJson<ResponseFixture[]>(join(fixtureDirectory, source.base)).map((fixture) => ({ ...fixture, body: clone(fixture.body) }));
+  const fixtures = readJson<ResponseFixture[]>(suiteFile('fixtures', source.base)).map((fixture) => ({ ...fixture, body: clone(fixture.body) }));
   const matches = fixtures.filter((fixture) => fixture.url === source.sourceUrl && (!source.sourceMethod || fixture.method === source.sourceMethod));
   const target = source.sourceOccurrence === undefined
     ? matches.length === 1 ? matches[0] : undefined
