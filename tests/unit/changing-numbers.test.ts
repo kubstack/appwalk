@@ -78,7 +78,10 @@ test('a number the flow can have brought about stays', () => {
 
 test('the numbers of a user expectation and of a check that shows a problem stay', () => {
   assert.match(specOf([OPENED, check(COUNTS)], { checksUserExpectations: true }), EXACT);
-  assert.match(specOf([OPENED, check(COUNTS, 'violated')], { reportsProblem: true }), EXACT);
+  assert.match(
+    specOf([OPENED, check(COUNTS, 'violated')], { reportsProblem: true }),
+    /toContainText\(new RegExp\('1\\\\s\*active\\\\s\*·\\\\s\*3\\\\s\*archived'\)\)/,
+  );
 });
 
 test('the other ways to check a number are left open too', () => {

@@ -43,6 +43,11 @@ const texts = arrayOf((item, path, issues) => {
   if (typeof item !== 'string') issue(issues, path, 'must be a string');
 });
 
+/** A mark that is there or not. */
+const onlyTrue: FieldCheck = (object, key, path, issues) => {
+  if (object[key] !== true) issue(issues, `${path}.${key}`, 'must be true');
+};
+
 const toolInput: FieldCheck = (object, key, path, issues) => {
   const input = recordAt(object[key], `${path}.${key}`, issues);
   if (input) validateJsonValue(input, `${path}.${key}`, issues);
@@ -63,6 +68,7 @@ const EXPECTATION: FieldChecks<ExpectationObservation> = {
   // An empty value is a real expectation: a cleared field.
   value: optionalText,
   expectedCount: optionalInteger,
+  acrossElements: optional(onlyTrue),
   shownAfter: optionalInteger,
   found: optional(recordOf(FOUND)),
   detail: requiredString,
@@ -81,9 +87,7 @@ const DIALOG: FieldChecks<BrowserDialog> = {
 const STEP_RESULT: FieldChecks<StepResult> = {
   url: requiredString,
   snapshot: requiredString,
-  throughFileWindow: optional((object, key, path, issues) => {
-    if (object[key] !== true) issue(issues, `${path}.${key}`, 'must be true');
-  }),
+  throughFileWindow: optional(onlyTrue),
   usedFrame: optional(requiredString),
   expectation: optional(recordOf(EXPECTATION)),
   dialogs: optional(arrayOf((dialog, path, issues) => validateRecord(dialog, DIALOG, path, issues))),

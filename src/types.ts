@@ -36,6 +36,8 @@ export interface ExpectationObservation {
   expectedCount?: number;
   /** What each element of a met check said, for a check that an element is there: which record it was about. */
   matchedText?: string[];
+  /** Set when a `containsText` check only holds with a space left out where one element ends and the next begins. */
+  acrossElements?: true;
   /** Set when the element is gone but was visible earlier in the flow: the number of actions done by then. */
   shownAfter?: number;
   /** How a check that failed found the page. A replay whose check fails too tells by it whether it failed the same way. */

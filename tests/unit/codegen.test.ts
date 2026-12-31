@@ -1377,10 +1377,10 @@ test('a failed check that does not show the problem stays out of the test', () =
     generateSpec([{ name: 'Total', entries, reportsProblem: true, problemChecks }], { url: 'https://example.test' });
 
   assert.doesNotMatch(specOf([3]), /mistaken/);
-  assert.match(specOf([3]), /found[^]*until the problem is fixed[^]*wrong total/);
-  assert.doesNotMatch(specOf([]), /mistaken|wrong total/);
+  assert.match(specOf([3]), /found[^]*until the problem is fixed[^]*wrong\S*total/);
+  assert.doesNotMatch(specOf([]), /mistaken|wrong\S*total/);
   assert.match(specOf([]), /no check failed/);
-  assert.match(specOf(), /mistaken[^]*wrong total/, 'nobody said which one it is');
+  assert.match(specOf(), /mistaken[^]*wrong\S*total/, 'nobody said which one it is');
 });
 
 test('a flow the browser ended by refusing the form is checked by where that leaves the user', () => {

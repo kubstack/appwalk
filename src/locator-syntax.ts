@@ -1,3 +1,5 @@
+import { acrossElements } from './regexp.js';
+
 /**
  * The part of Appwalk's locator syntax that has no Playwright selector engine behind it. `label=`, `placeholder=`, `alt=`
  * and `title=` exist in Playwright only as methods of a locator, so both what runs the agent's locator and what writes
@@ -33,6 +35,19 @@ export function parseTextLocator(locator: string): { method: TextLocatorMethod; 
     if (locator.startsWith(prefix)) return { method, text: parseLocatorText(locator.slice(prefix.length)) };
   }
   return undefined;
+}
+
+/**
+ * For a `text="..."` locator, one that finds the element whose whole text it is even when that goes over several elements
+ * inside it. Playwright compares the text of `text="..."` with what a single element says by itself.
+ */
+export function locatorAcrossElements(locator: string): string | undefined {
+  const { frames, inner } = parseFramePath(locator);
+  if (!inner.startsWith('text=')) return undefined;
+  const wanted = parseLocatorText(inner.slice('text='.length));
+  if (wanted.kind !== 'string' || !/\s/.test(wanted.text.trim())) return undefined;
+  const pattern = acrossElements(wanted.text).replaceAll('/', '\\/');
+  return inFrames(frames, `text=/^\\s*${pattern}\\s*$/`);
 }
 
 const TEXT_FILTER = ' >> has-text=';
