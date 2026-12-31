@@ -7,7 +7,7 @@ import { PROVIDER_API_KEY_ENV, providerApiKey, type ProviderName, type RunConfig
 import { EvidenceLog, readEvidenceLog, type EvidenceEntry, type EvidenceReadIssue } from '../evidence/log.js';
 import { Redactor } from '../security/redaction.js';
 import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
-import { StartPageNotOpenedError } from '../browser/open-page.js';
+import { NotOpenedError } from '../browser/open-page.js';
 import { exploreApplication, RunRecord } from './application-exploration.js';
 import type { CliArgs } from './args.js';
 import { FlowVerification, type ScenarioPlanner } from './flow-verification.js';
@@ -51,8 +51,8 @@ export interface ExplorationRun {
   replayFailures: Record<number, NonNullable<ReportFlow['replayFailure']>>;
   repeatedWithout: Record<number, NonNullable<ReportFlow['repeatedWithout']>>;
   error?: string;
-  /** The run ended by an error before it had anything of the application: its start page did not open. */
-  notOpened?: true;
+  /** The page that did not open, when the run ended by that before it had anything of the application. */
+  notOpened?: string;
   /** The user cancelled the execution while this run was in progress or before it started, so its work is partial. */
   cancelled?: true;
 }
@@ -244,7 +244,8 @@ function discardEmptyExecution(directory: string, evidencePath: string): void {
   if (readdirSync(directory).length === 0) rmdirSync(directory);
 }
 
-/** Lets every configured run explore. Throws when none of them got to open the application.
+/** Lets every configured run explore. Throws a NotOpenedError when none of them got to open the
+ * application.
  * `redactor` is the one the rest of the execution (its log) uses too, so what a run learns, such as a session, is
  * known everywhere at once. */
 export async function exploreRuns(
@@ -342,7 +343,7 @@ export async function exploreRuns(
         const message = error instanceof Error ? error.message : String(error);
         batchRunLogger.error(`Persona failed: ${message}`);
         driver?.runFailed?.(personaLabel, redactor.text(message));
-        const notOpened = error instanceof StartPageNotOpenedError;
+        const notOpened = error instanceof NotOpenedError ? error.url : undefined;
         return emptyRun({ error: redactor.text(message), ...(notOpened ? { notOpened } : {}) });
       }
     },
@@ -350,7 +351,7 @@ export async function exploreRuns(
   );
   if (runs.every(({ notOpened }) => notOpened)) {
     discardEmptyExecution(args.output, evidencePath);
-    throw new Error(nothingOpened(runs));
+    throw new NotOpenedError(nothingOpened(runs), runs[0]?.notOpened ?? args.url);
   }
 
   const evidence = readEvidenceLog(evidencePath);
