@@ -1,10 +1,12 @@
 import type { EvidenceEntry } from '../evidence/log.js';
 import { isFileCheck } from '../expectation-matchers.js';
 import { settlesPages } from './checks.js';
+import { checksNumberChanges } from './number-changes.js';
 import type { FlowEntries } from './suite-types.js';
 import { GENERATED_CREATED_NUMBER_HELPER } from './templates/created-number-template.js';
 import { GENERATED_DIALOGS_HELPER } from './templates/dialogs-template.js';
 import { GENERATED_DOWNLOADS_HELPER } from './templates/downloads-template.js';
+import { GENERATED_NUMBER_CHANGE_HELPER } from './templates/number-change-template.js';
 import { GENERATED_REQUESTS_HELPER } from './templates/requests-template.js';
 
 /** Code that a test needs besides Playwright, in a file next to the spec. All that is to be known about one is here, so
@@ -60,7 +62,16 @@ const CREATED_NUMBER: TestHelper = {
   watchNewContext: undefined,
 };
 
-const TEST_HELPERS: readonly TestHelper[] = [DOWNLOADS, DIALOGS, REQUESTS, CREATED_NUMBER];
+const NUMBER_CHANGE: TestHelper = {
+  file: 'number-change',
+  name: 'NumberChange',
+  content: GENERATED_NUMBER_CHANGE_HELPER,
+  isNeeded: checksNumberChanges,
+  setup: undefined,
+  watchNewContext: undefined,
+};
+
+const TEST_HELPERS: readonly TestHelper[] = [DOWNLOADS, DIALOGS, REQUESTS, CREATED_NUMBER, NUMBER_CHANGE];
 
 export function helpersOf(flows: readonly FlowEntries[]): TestHelper[] {
   return TEST_HELPERS.filter(({ isNeeded }) => flows.some(isNeeded));

@@ -16,6 +16,7 @@ import { findCredentialReferences } from '../security/credential-references.js';
 import type { ExpectationObservation } from '../types.js';
 import { withoutNumbers } from './changing-numbers.js';
 import { escapeJsString, toLocatorExpression } from './locator.js';
+import { checksNumberChanges } from './number-changes.js';
 import type { ExpectedTestResult, FlowEntries } from './suite-types.js';
 
 const PROBLEM_CHECK_COMMENT = '// Did not hold when Appwalk ran this flow: the test fails until the problem is fixed.';
@@ -36,12 +37,13 @@ export function checkStatements(
   entry: EvidenceEntry,
   earlier: readonly EvidenceEntry[],
   problemChecks: ProblemChecks,
-  numbersMayChange = false,
+  { numbersMayChange = false, change }: { numbersMayChange?: boolean; change?: string } = {},
 ): string[] {
   const observation = validateCodegenExpectation(entry.result?.expectation);
   if (!observation) return [];
   // A check that did not hold says what is right, numbers included.
   const statement =
+    change ??
     (numbersMayChange && observation.status === 'met' ? numberlessStatement(observation) : null) ??
     expectationToStatement(observation, framesOfLastKey(earlier));
   if (!statement) return [];
@@ -75,8 +77,10 @@ export function cutsOffAnswers(toolCalls: readonly EvidenceEntry[], index: numbe
   return before !== undefined && !leavesDocument(before.toolCall!.name);
 }
 
-/** Whether a flow has a check that waits for the page to settle. */
+/** Whether the test of a flow waits for a page to settle: before a check that needs it, or to read a number that the
+ * flow then changes, which can start as 0 on a page that is still loading. */
 export function settlesPages(flow: FlowEntries): boolean {
+  if (checksNumberChanges(flow)) return true;
   const problemChecks = problemChecksIn(flow.entries, flow);
   return flow.entries.some((entry) => needsSettledPage(entry, problemChecks));
 }

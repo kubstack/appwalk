@@ -7,9 +7,10 @@ import { usedFramesOf } from '../browser/frame-sections.js';
 import { lastStepResult } from './loop-helpers.js';
 import type { FlowOutcome, LoopStep } from './loop-types.js';
 import type { Persona } from './personas.js';
-import { flowOrigins } from './state-change.js';
+import { flowOrigins, hasSuccessfulStateChange } from './state-change.js';
 import { hasNewSuccessLine } from './success.js';
 import type { ProblemPictures } from './problem-pictures.js';
+import { uncheckedCounts, type UncheckedCount } from './unchecked-counts.js';
 import {
   FinalPageMarks,
   networkOfBursts,
@@ -62,6 +63,8 @@ export class ActiveFlow {
   checkStepsBeyondBudget = 0;
   /** Whether the agent was told, as it ended the exploration, that this flow is not recorded. */
   askedToReport = false;
+  /** The page after the first action that saved something in the application. */
+  private firstSave: StepResult | undefined;
   private readonly startMarks: RecordMarks;
   private readonly finalPage: FinalPageMarks;
   /** Kept apart from the rest of the flow's network: see `looksLikeStability` in verification.ts. */
@@ -104,9 +107,19 @@ export class ActiveFlow {
     return snapshot !== undefined && (showsBrowserMessage(snapshot) || hasNewSuccessLine(this.startSnapshot, snapshot));
   }
 
-  /** Records where a successful action led. */
+  /** The counts on the page that no check looked at since the flow saved something, though the agent says that all is
+   * fine. */
+  uncheckedCounts(steps: readonly LoopStep[], outcome: FlowOutcome): UncheckedCount[] {
+    if (outcome !== 'as_expected' || !this.firstSave) return [];
+    const start = { url: this.startUrl, snapshot: this.startSnapshot };
+    return uncheckedCounts(start, steps, ({ result }) => result === this.firstSave);
+  }
+
+  /** Records where a successful action led, and whether it was the first that saved something. */
   actionFinished(result: StepResult, before: RecordMarks): void {
     this.finalPage.actionFinished(result.url, before.network, before.runtimeErrors);
+    const origins = flowOrigins(this.startUrl, result.url);
+    if (hasSuccessfulStateChange(this.networkSince(before), origins)) this.firstSave ??= result;
   }
 
   /** What Appwalk itself announced about the pages of the flow. */

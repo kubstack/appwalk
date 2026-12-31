@@ -23,6 +23,7 @@ import { helpersOf, REQUESTS } from './helpers.js';
 import { escapeJsString } from './locator.js';
 import { stepStatement, type TestSetup } from './statements.js';
 import type { CodegenAccount, CodegenOptions, FlowEntries } from './suite-types.js';
+import { isStep, numberChangesOf } from './number-changes.js';
 import {
   createdNumberMark,
   createdNumbersIn,
@@ -154,10 +155,7 @@ export function flowToTest(
   fixtureScenario?: string,
 ): string {
   const entries = withLastingLocators(withFreshNames(flow.entries, flow.ownNames ?? []), flow.lastingLocators ?? {});
-  const toolCalls = withMarkedNumbers(
-    entries.filter((entry) => entry.toolCall && !entry.error && entry.toolCall.name !== 'flowComplete'),
-    flow.createdNumbers ?? [],
-  );
+  const toolCalls = withMarkedNumbers(entries.filter(isStep), flow.createdNumbers ?? []);
   assertAllowedAddresses(toolCalls, options);
   const setup: TestSetup = {
     fixtureScenario,
@@ -243,28 +241,37 @@ function stepLines(
 ): string[] {
   const { createdNumbers = [] } = flow;
   const checksAt = checksByPosition(toolCalls);
+  const changes = numberChangesOf(flow, toolCalls);
+  const readNumbers = (position: number): string[] => {
+    const lines = changes.readAfter(position);
+    return lines.length > 0 ? [SETTLED, ...lines] : [];
+  };
   // The numbers of the user's own expectations are the right ones, and captured responses always hold the same.
   const numbersMayChange = (at: number): boolean =>
     !flow.checksUserExpectations &&
     setup.fixtureScenario === undefined &&
     onlyOpenedPages(toolCalls.slice(0, at), flow.startUrl ?? options.url);
-  return toolCalls
-    .flatMap((entry, index) => [
-      setup.helpers.includes(REQUESTS) && cutsOffAnswers(toolCalls, index) ? SETTLED : null,
-      stepStatement(entry, setup),
-      dialogsAnswered(toolCalls, index),
-      ...createdNumbers.flatMap(({ afterStep, pattern }, number) =>
-        afterStep === index && pattern !== undefined ? [readCreatedNumber(number, pattern)] : [],
-      ),
-      ...settledFirst(
-        (checksAt.get(index) ?? []).map((at) => ({
-          needsSettling: needsSettledPage(toolCalls[at]!, problemChecks),
-          lines: checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, numbersMayChange(at))
-            // What a check saw after an earlier step can name a number that the test reads only later.
-            .filter((line) => createdNumbersIn(line).every((number) => createdNumbers[number]!.afterStep <= index)),
-        })),
-      ),
-    ])
+  const steps = toolCalls.flatMap((entry, index) => [
+    setup.helpers.includes(REQUESTS) && cutsOffAnswers(toolCalls, index) ? SETTLED : null,
+    stepStatement(entry, setup),
+    dialogsAnswered(toolCalls, index),
+    ...createdNumbers.flatMap(({ afterStep, pattern }, number) =>
+      afterStep === index && pattern !== undefined ? [readCreatedNumber(number, pattern)] : [],
+    ),
+    ...settledFirst(
+      (checksAt.get(index) ?? []).map((at) => ({
+        needsSettling: needsSettledPage(toolCalls[at]!, problemChecks),
+        lines: checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, {
+          numbersMayChange: numbersMayChange(at),
+          change: changes.statementOf(toolCalls[at]!),
+        })
+          // What a check saw after an earlier step can name a number that the test reads only later.
+          .filter((line) => createdNumbersIn(line).every((number) => createdNumbers[number]!.afterStep <= index)),
+      })),
+    ),
+    ...readNumbers(index),
+  ]);
+  return [...readNumbers(-1), ...steps]
     .filter((line): line is string => line !== null)
     .map((line) => resolveCredentialReferences(line, accountNameOf(flow)));
 }

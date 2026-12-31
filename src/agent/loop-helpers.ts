@@ -8,6 +8,7 @@ import type { StepResult } from '../types.js';
 import { actionLabel, onlyChecks } from './steps.js';
 import { checksOf, failedChecks, unsettledFailures } from './flow-checks.js';
 import { pageContent } from './page-content.js';
+import type { UncheckedCount } from './unchecked-counts.js';
 
 export function actionBudgetCost(toolCall: { name: string; input: Record<string, unknown> }): number {
   if (toolCall.name !== 'burst') return 1;
@@ -54,6 +55,25 @@ export function repeatedWritesNote(writes: readonly string[]): string | undefine
 export function repeatsQuestion(writes: readonly string[]): string | undefined {
   if (writes.length === 0) return undefined;
   return `Not completed yet: you say that the application behaved as expected. ${REPEATED_WRITES(writes)}\nNo check of this flow shows whether that is right. If this page shows how many were made, or which value it ended on, call verifyExpectation with a count, value or containsText check that has the number in it, then call flowComplete again. If more came of it than should have, call flowComplete with outcome \`problem\`. If this page does not show it, call flowComplete with outcome \`not_tested\` and say so. ${MOVING_ON}`;
+}
+
+const COUNTS = (counts: readonly UncheckedCount[]): string => {
+  const lines = counts.map(({ before, now }) =>
+    before === now ? `- "${now}" says the same as before` : `- "${before}" now says "${now}"`,
+  );
+  return `This flow saved something, and no check looked at what these counts of the page say since:\n${pageContent(lines.join('\n'))}`;
+};
+
+/** What to do about the counts that a flow left unchecked, or nothing when there are none. */
+export function uncheckedCountsNote(counts: readonly UncheckedCount[]): string {
+  if (counts.length === 0) return '';
+  return `${COUNTS(counts)}\nJudge for each whether what you did should have changed it, and by how much. If it should have, call verifyExpectation with the text it should say now, whether it says it or not. Leave out a count that has nothing to do with this flow.`;
+}
+
+/** The answer to an agent that calls a flow fine without having looked at a count that the flow may have changed. */
+export function countsQuestion(counts: readonly UncheckedCount[]): string | undefined {
+  if (counts.length === 0) return undefined;
+  return `Not completed yet. ${uncheckedCountsNote(counts)} Then call flowComplete again: as it was, or with outcome \`problem\` when a count is wrong. ${MOVING_ON}`;
 }
 
 /** Steps a flow may still take for the check it was sent back for when the action budget is spent: without a check the

@@ -40,6 +40,10 @@ export interface ExpectationObservation {
   acrossElements?: true;
   /** Set when the element is gone but was visible earlier in the flow: the number of actions done by then. */
   shownAfter?: number;
+  /** For a check with numbers: what the flow first saw in their place. */
+  numbersAtFirst?: NumbersAtFirst;
+  /** Set in a replay when the numbers changed there by as much as they were to change while exploring. */
+  asChange?: true;
   /** How a check that failed found the page. A replay whose check fails too tells by it whether it failed the same way. */
   found?: FailedCheckFindings;
   detail: string;
@@ -50,8 +54,13 @@ export interface FailedCheckFindings {
   pageStatus?: number;
   /** How many elements the locator of the check matched. */
   matched?: number;
-  /** For a `count`: how many it matched when the flow first had this page open. */
-  matchedAtFirst?: number;
+}
+
+export interface NumbersAtFirst {
+  /** In the order in which the check names them. */
+  values: number[];
+  /** The number of actions done by then. */
+  after: number;
 }
 
 /** A dialog the browser itself opened over the page, and the answer it got. */

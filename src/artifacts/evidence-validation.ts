@@ -9,7 +9,13 @@ import type {
   WebSocketFrameEntry,
 } from '../evidence/recorder.js';
 import { EXPECTATION_ASSERTIONS } from '../expectation-matchers.js';
-import type { BrowserDialog, ExpectationObservation, FailedCheckFindings, StepResult } from '../types.js';
+import type {
+  BrowserDialog,
+  ExpectationObservation,
+  FailedCheckFindings,
+  NumbersAtFirst,
+  StepResult,
+} from '../types.js';
 import {
   type ArtifactValidationIssue,
   arrayOf,
@@ -56,7 +62,13 @@ const toolInput: FieldCheck = (object, key, path, issues) => {
 const FOUND: FieldChecks<FailedCheckFindings> = {
   pageStatus: optionalInteger,
   matched: optionalInteger,
-  matchedAtFirst: optionalInteger,
+};
+
+const NUMBERS_AT_FIRST: FieldChecks<NumbersAtFirst> = {
+  values: arrayOf((item, path, issues) => {
+    if (!Number.isFinite(item)) issue(issues, path, 'must be a number');
+  }),
+  after: requiredInteger,
 };
 
 const EXPECTATION: FieldChecks<ExpectationObservation> = {
@@ -70,6 +82,8 @@ const EXPECTATION: FieldChecks<ExpectationObservation> = {
   expectedCount: optionalInteger,
   acrossElements: optional(onlyTrue),
   shownAfter: optionalInteger,
+  numbersAtFirst: optional(recordOf(NUMBERS_AT_FIRST)),
+  asChange: optional(onlyTrue),
   found: optional(recordOf(FOUND)),
   detail: requiredString,
 };

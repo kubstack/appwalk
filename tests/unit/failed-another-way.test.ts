@@ -13,8 +13,15 @@ const failed = (found: FailedCheckFindings, check: Partial<ExpectationObservatio
   found,
   ...check,
 });
-const counted = (matchedAtFirst: number, matched: number, expectedCount: number) =>
-  failed({ matched, matchedAtFirst }, { assertion: 'count', locator: 'li', expectedCount });
+/** `asChange` is what the replay says when the count changed by as many as expected. */
+const counted = (first: number, matched: number, expectedCount: number, asChange?: true) =>
+  failed(
+    { matched },
+    {
+      ...{ assertion: 'count', locator: 'li', value: undefined, expectedCount },
+      ...{ numbersAtFirst: { values: [first], after: 0 }, asChange },
+    },
+  );
 
 test('a check that fails again counts as the same failure unless the replay proves another reason', () => {
   assert.equal(failedAnotherWay(failed({ matched: 1 }), failed({ matched: 1 })), undefined);
@@ -35,14 +42,11 @@ test('an element that is missing only in the replay leaves open what it is like,
 });
 
 test('a wrong count is no repeated problem when the replay changed it by as many as expected', () => {
-  assert.match(failedAnotherWay(counted(0, 2, 1), counted(2, 3, 1))!, /from 2 to 3[^]*from 0 to 2, and 1 was expected/);
-  assert.equal(failedAnotherWay(counted(0, 2, 1), counted(2, 4, 1)), undefined, 'doubled again');
-  assert.match(failedAnotherWay(counted(5, 5, 4), counted(6, 5, 4))!, /from 6 to 5/, 'deleted this time');
-  assert.equal(failedAnotherWay(counted(5, 5, 4), counted(5, 5, 4)), undefined, 'still not deleted');
-  assert.equal(failedAnotherWay(counted(1, 2, 1), counted(2, 2, 1)), undefined, 'no change was expected');
-  assert.equal(
-    failedAnotherWay(failed({ matched: 2 }, { assertion: 'count', expectedCount: 1 }), counted(2, 3, 1)),
-    undefined,
-    'it is not known how many there were at first',
+  assert.match(
+    failedAnotherWay(counted(0, 2, 1), counted(2, 3, 1, true))!,
+    /from 2 to 3[^]*expected to go from 0 to 1/,
   );
+  assert.equal(failedAnotherWay(counted(0, 2, 1), counted(2, 4, 1)), undefined, 'doubled again');
+  assert.match(failedAnotherWay(counted(5, 5, 4), counted(6, 5, 4, true))!, /from 6 to 5/, 'deleted this time');
+  assert.equal(failedAnotherWay(counted(5, 5, 4), counted(5, 5, 4)), undefined, 'still not deleted');
 });

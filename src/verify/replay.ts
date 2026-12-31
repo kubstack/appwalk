@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { executeToolCall, verifyExpectation } from '../agent/tools.js';
+import { onlyChecks } from '../agent/steps.js';
 import type { TabRegistryHandle, ToolRuntime } from '../agent/tools.js';
 import type { VerificationMode } from '../agent/verification.js';
 import {
@@ -65,7 +66,7 @@ export interface ReplayableStep {
   error?: string;
   /** How long after the step before it this one was over. */
   elapsedMs?: number;
-  result?: { expectation?: Pick<ExpectationObservation, 'status' | 'detail' | 'found'> };
+  result?: { expectation?: Pick<ExpectationObservation, 'status' | 'detail' | 'found' | 'numbersAtFirst'> };
 }
 
 /** A step to run again. */
@@ -110,7 +111,7 @@ export function extractActions(steps: readonly ReplayableStep[]): ReplayAction[]
 /**
  * What the agent observed from its `verifyExpectation` checks, to compare with what replay observes. The checked
  * locator, value and count are the tool's own input, echoed back unchanged by the tool, so they are taken from
- * there; only the outcome (status, detail, what it found) comes from the recorded result.
+ * there; only the outcome (status, detail, what it found, the numbers at first) comes from the recorded result.
  */
 export function expectedObservations(steps: readonly ReplayableStep[]): ExpectationObservation[] {
   return steps.flatMap((step) => {
@@ -132,6 +133,7 @@ export function expectedObservations(steps: readonly ReplayableStep[]): Expectat
         value: input.value,
         expectedCount: input.expectedCount,
         ...(recorded.found ? { found: recorded.found } : {}),
+        ...(recorded.numbersAtFirst ? { numbersAtFirst: recorded.numbersAtFirst } : {}),
         detail: recorded.detail,
       },
     ];
@@ -242,6 +244,9 @@ export async function replay(page: Page, actions: ReplayAction[], options: Repla
       const { activePage, ...result } = await executeToolCall(page, action, tabRegistryHandle.tabs, {
         ...runtime,
         checkTimeoutMs: timeoutMs,
+        ...(onlyChecks(action.name)
+          ? { exploredCheck: expectedExpectations[steps.filter(({ expectation }) => expectation).length] }
+          : {}),
       });
       steps.push(result);
       if (showsBrokenPage(result)) throw new Error('The page crashed or stopped responding.');

@@ -84,7 +84,7 @@ test('a problem whose check fails in the replay for another reason is left to ch
       'a test of a problem that did not repeat could fail for ever',
     );
     const html = readFileSync(join(execution, 'report.html'), 'utf8');
-    assert.match(html, /the count of #fares li went from 2 to 3, which is the expected change/);
+    assert.match(html, /#fares li went from 2 to 3, which is the expected change/);
     assert.match(html, /the server answered it with HTTP 429/);
   } finally {
     server.closeAllConnections();
