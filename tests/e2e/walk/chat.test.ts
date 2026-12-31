@@ -447,7 +447,7 @@ describe('appwalk chat', { concurrency: true }, () => {
               text,
               /does not allow shop\.test[\s\S]*Settings > Capabilities[\s\S]*and test https?:\/\/shop\.test"/,
             );
-            assert.doesNotMatch(text, /called walk-|Not ready yet|Address:/);
+            assert.doesNotMatch(text, /called walk-|Not ready yet|Address/);
           }
 
           // The proxy cannot reach the site: that shows only when it is opened, and may be the fault of either.

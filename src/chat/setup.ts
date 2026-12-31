@@ -52,7 +52,11 @@ export function planWalk(
   const { url, runs } = settings;
   const missing = [
     ...(url ? [] : ['url: which address to test']),
-    ...(Array.isArray(runs) && runs.length > 0 ? [] : ['runs: which personas to send; offer the ones from the guide']),
+    ...(Array.isArray(runs) && runs.length > 0
+      ? []
+      : [
+          'runs: which personas to send. Do not choose them yourself: read the page at the address if you have not yet, then give the user your first answer with all they can decide, as point 3 of the guide says, and wait for their reply',
+        ]),
   ];
   if (missing.length > 0) throw new Error(`Not ready yet. Ask the user for:\n- ${missing.join('\n- ')}`);
 
@@ -111,7 +115,7 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
   const runs = args.runs ?? [];
   const actions = runs.reduce((sum, run) => sum + (run.maxSteps ?? args.maxSteps), 0);
   const lines = [
-    `Address: ${args.url}`,
+    `Address, where every persona starts: ${args.url}`,
     line('May change on the site', describeChanges(args), 'safety'),
     ...(args.allowOrigins.length > 0 ? [`Other addresses of the application: ${args.allowOrigins.join(', ')}`] : []),
     ...(args.safetyRules?.ignoreBlocked
