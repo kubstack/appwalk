@@ -130,7 +130,7 @@ test('a replay confirms what a file held, and does not when it is gone', () => {
         { id: '2', name: 'verifyExpectation', input },
       ];
       const recorded = [{ ...input, status: 'met', detail: '' } as const];
-      return replay(page, steps, 'completion', new EvidenceRecorder(page.context()), recorded);
+      return replay(page, steps, { recorder: new EvidenceRecorder(page.context()), expectedExpectations: recorded });
     };
     assert.equal((await again()).reproduced, true);
     files['orders.csv'] = 'id,total\n1,10\n';

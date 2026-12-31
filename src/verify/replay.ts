@@ -137,36 +137,41 @@ export function expectedObservations(steps: readonly ReplayableStep[]): Expectat
   });
 }
 
-/** Re-executes a fixed action sequence deterministically — no LLM involved — and reports whether it
- * reproduces the same outcome the original discovery run verified. Must use the *same* verification
- * mode the flow was originally checked with — a hardcoded `completion`-only check here would fail
- * every non-`completion` flow (e.g. a `rejection`-verified one) regardless of whether it truly reproduced. */
-export async function replay(
-  page: Page,
-  actions: ReplayAction[],
-  mode: VerificationMode | VerificationMode[] = 'completion',
-  recorder?: EvidenceRecorder,
-  expectedExpectations: ExpectationObservation[] = [],
-  variantExpectation?: ResponseExpectation,
-  logger?: Logger,
-  getBlockedRequests?: () => readonly BlockedRequest[],
-  variantSource?: { selector: ResponseFixtureSelector; isMatched: () => boolean },
-  /** Called whenever a replayed action switches the active page (a new tab, a reopened
-   * browser) — the caller re-applies whatever is page-scoped, such as the evidence recorder's listeners. (The safety
-   * guard is context-wide and covers every page of its context.) */
-  onActivePageChange?: (page: Page) => Promise<void>,
-  /** Kept pointed at this replay's tab registry so a popup listener attached by the caller
-   * (before this function ever runs) can register a tab the target app opens on its own — this
-   * matters when the recorded action sequence includes a switchTab to a tab that originally came
-   * from a popup during exploration, not from openTab. A caller with no popup-registration story
-   * (e.g. a variant replay that doesn't need it) can omit this and get a private, unshared registry. */
-  tabRegistryHandle: TabRegistryHandle = { tabs: new Map() },
-  /** The same policies and browser services exploration ran with: request safety (including direct
-   * apiRequest calls), the upload directory, and the lifecycle that prepares replacement contexts/pages. */
-  runtime?: ToolRuntime,
+/** What a replay of a scenario derived from a flow looks for, once the response it changes was given to the page. */
+export interface ReplayScenario {
+  expectation: ResponseExpectation;
+  source: { selector: ResponseFixtureSelector; isMatched: () => boolean };
+}
+
+export interface ReplayOptions {
+  /** Must be the mode the flow was verified with, or a flow of another mode could never be reproduced. */
+  mode?: VerificationMode | VerificationMode[];
+  recorder?: EvidenceRecorder;
+  /** What the checks of the flow found when it was explored. */
+  expectedExpectations?: ExpectationObservation[];
+  scenario?: ReplayScenario;
+  logger?: Logger;
+  getBlockedRequests?: () => readonly BlockedRequest[];
+  /** Called whenever a replayed action switches the active page (a new tab, a reopened browser), to apply again whatever
+   * is page-scoped, such as the listeners of the evidence recorder. (The safety guard is context-wide and covers every
+   * page of its context.) */
+  onActivePageChange?: (page: Page) => Promise<void>;
+  /** Kept pointed at the tabs of this replay, so that a popup listener attached before it starts can register a tab the
+   * application opens on its own, for a later switchTab to it. */
+  tabRegistryHandle?: TabRegistryHandle;
+  /** The same policies and browser services exploration ran with: request safety (including direct apiRequest calls), the
+   * upload directory, and the lifecycle that prepares replacement contexts/pages. */
+  runtime?: ToolRuntime;
   /** Gives the steps the numbers that the records of this replay get. Without it they keep the recorded ones. */
-  createdNumbers?: CreatedNumberReader,
-): Promise<ReplayResult> {
+  createdNumbers?: CreatedNumberReader;
+}
+
+/** Re-executes a fixed action sequence without a model and reports whether it reproduces the outcome that the exploration
+ * verified. */
+export async function replay(page: Page, actions: ReplayAction[], options: ReplayOptions = {}): Promise<ReplayResult> {
+  const { mode = 'completion', recorder, expectedExpectations = [], scenario, logger } = options;
+  const { getBlockedRequests, onActivePageChange, runtime, createdNumbers } = options;
+  const { tabRegistryHandle = { tabs: new Map() } } = options;
   const flowStartUrl = page.url();
   const flowStartSnapshot = await captureSnapshot(page);
   const replayNetworkStart = recorder?.network.length ?? 0;
@@ -188,20 +193,20 @@ export async function replay(
     ...pageFaultSightings(start, steps).filter(({ fault }) => !isEmptyFault(fault)),
     ...(emptyFault ? [emptyFault] : []),
   ];
-  const sourceMatched = () => variantSource?.isMatched() ?? true;
+  const sourceMatched = () => scenario?.source.isMatched() ?? true;
   // Evaluated directly, not through the `verifyExpectation` tool: that goes through the tool dispatcher, which
   // discards any handler a recorded step armed for the next one (a dialog answer, a simulated failure) and so
   // would change how the recorded steps run. Between steps it reads the page once; after the last step it waits
   // for a late render, the only point at which the outcome can still be on its way.
   const checkVariantExpectation = async (step: number, isLastCheck: boolean): Promise<void> => {
-    if (!variantExpectation || variantExpectationResult || !sourceMatched()) return;
+    if (!scenario || variantExpectationResult || !sourceMatched()) return;
     const expectationResult = await verifyExpectation(
       page,
       {
         expectationIndex: 1,
-        assertion: variantExpectation.assertion,
-        locator: variantExpectation.locator,
-        value: variantExpectation.value,
+        assertion: scenario.expectation.assertion,
+        locator: scenario.expectation.locator,
+        value: scenario.expectation.value,
       },
       isLastCheck ? ACTION_TIMEOUT_MS : 0,
       // The planner picked this locator for a response the replay is about to change; whether the base flow
@@ -276,7 +281,7 @@ export async function replay(
         uncheckedRepeats: [],
         blockedRequests: blockedSinceStart(),
         finalPage: page,
-        variantSourceMatched: variantSource ? sourceMatched() : undefined,
+        variantSourceMatched: scenario ? sourceMatched() : undefined,
       };
     }
   }
@@ -321,22 +326,22 @@ export async function replay(
     ],
   });
   const blockedRequests = blockedSinceStart();
-  const variantSourceMatched = variantSource ? sourceMatched() : undefined;
-  const variantExpectationReproduced = !variantExpectation || variantExpectationResult?.expectation?.status === 'met';
+  const variantSourceMatched = scenario ? sourceMatched() : undefined;
+  const variantExpectationReproduced = !scenario || variantExpectationResult?.expectation?.status === 'met';
   const sameResult =
     expectationsReproduced && verificationPassed && variantSourceMatched !== false && variantExpectationReproduced;
   const reproduced = sameResult && blockedRequests.length === 0;
-  if (variantSource && !variantSourceMatched) {
+  if (scenario && !variantSourceMatched) {
     logger?.debug('response_variant.source_not_observed', 'Variant source response was not observed during replay', {
-      method: variantSource.selector.method,
-      sourceUrl: variantSource.selector.url,
-      occurrence: variantSource.selector.occurrence,
+      method: scenario.source.selector.method,
+      sourceUrl: scenario.source.selector.url,
+      occurrence: scenario.source.selector.occurrence,
     });
   }
   // Only the page the flow ended on is looked at for this long: waiting between steps would change how they run. A page
   // of a scenario is left out, because Appwalk changed what the server answered.
   const emptyFault =
-    recorder && !variantSource && blockedRequests.length === 0
+    recorder && !scenario && blockedRequests.length === 0
       ? await emptyFinalPage(page, flowStartUrl, () => finalPage.of(recorder.network, recorder.runtimeErrors))
       : undefined;
   logger?.debug('replay.completed', 'Replay verification completed', {

@@ -28,7 +28,7 @@ import type { ExpectationObservation, StepResult } from '../types.js';
 import type { RunRecord } from './application-exploration.js';
 import { closeBrowserWithTimeout, closeTrackedContexts, type FlowBaselineState } from './browser-lifecycle.js';
 import { toPersistedAddress } from './persisted-entry.js';
-import { endsSession, executeReplay, SessionStartError } from './replay-execution.js';
+import { endsSession, executeReplay, type ReplaySetup, SessionStartError } from './replay-execution.js';
 import { runResponseVariants } from './response-variant-runner.js';
 import { navigateOrLogin, type RunSession } from './run-session.js';
 import {
@@ -276,10 +276,12 @@ export class FlowVerification {
 
   private async replay(replay: FlowReplay): Promise<{ result: ReplayResult; recorder: EvidenceRecorder }> {
     const { renamed, createdNumbers, index } = replay;
-    const execution = await executeReplay({
-      ...this.replaySetup(replay),
+    const { args, runId } = this.session;
+    const execution = await executeReplay(this.replaySetup(replay), {
       actions: extractActions(renamed.steps),
       expectedExpectations: expectedObservations(renamed.steps),
+      label: `flow ${index + 1}`,
+      tracePath: args.trace ? join(args.output, 'traces', `${runId}-flow-${index + 1}.zip`) : undefined,
       createdNumbers,
     });
     this.browser = execution.replayBrowser;
@@ -316,14 +318,13 @@ export class FlowVerification {
   }
 
   /** What every replay of a flow is given, whether of the flow itself or of a scenario derived from it. */
-  private replaySetup({ flow, index, logger }: FlowReplay) {
+  private replaySetup({ flow, index, logger }: FlowReplay): ReplaySetup {
     const { session } = this;
     if (!this.browser) throw new Error('Replay browser was not initialized.');
     return {
       replayBrowser: this.browser,
       flow,
       flowIndex: index,
-      runId: session.runId,
       args: session.args,
       persona: session.persona,
       redactor: session.redactor,
@@ -452,10 +453,10 @@ export class FlowVerification {
     if (!enabled || !baseFlow.responseFixtures?.length) return;
     const variantRun = await runResponseVariants({
       ...this.replaySetup(replay),
+      runId: this.session.runId,
       createPlanner: this.planner,
       signal: this.signal,
       baseFlow,
-      // A scenario answers with the responses captured while exploring, which hold the names used then.
       actions: extractActions(replay.steps),
       expectedExpectations: expectedObservations(replay.steps),
       baselineReplayResult: replay.createdNumbers.asExplored(replay.renamed.asExplored(baselineResult)),
