@@ -237,7 +237,8 @@ export async function replay(page: Page, actions: ReplayAction[], options: Repla
       const timeoutMs = stepTimeoutMs(action);
       page.setDefaultTimeout(timeoutMs);
       if (createdNumbers) action = { ...action, input: await createdNumbers.renew(action.input, page, toStepResult) };
-      const result = await executeToolCall(page, action, tabRegistryHandle.tabs, {
+      // The page to go on with is kept out of the result, which is written down with the steps.
+      const { activePage, ...result } = await executeToolCall(page, action, tabRegistryHandle.tabs, {
         ...runtime,
         checkTimeoutMs: timeoutMs,
       });
@@ -245,8 +246,8 @@ export async function replay(page: Page, actions: ReplayAction[], options: Repla
       createdNumbers?.observe(result, index);
       finalUrl = result.url;
       finalPage.actionFinished(result.url, networkBeforeStep, runtimeErrorsBeforeStep);
-      if (result.activePage) {
-        page = result.activePage;
+      if (activePage) {
+        page = activePage;
         await onActivePageChange?.(page);
       }
       if (action.name === 'burst') {
