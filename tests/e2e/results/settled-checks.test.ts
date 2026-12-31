@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import test from 'node:test';
+import { listen, runCli, scriptedModel, type ScriptedStep } from '../scripted-model.js';
+
+// What a problem gets wrong is often right for a moment: a page before its styles have come, a list before its second
+// entry. A test that looks then would pass although the problem is there.
+
+const ANSWER_MS = 300;
+
+/** A shop with three problems until `fixed` is set: a wide table, a doubled entry, and an order that cannot be cancelled. */
+function shopApplication() {
+  const state = { fixed: false, nextNumber: 1003 };
+  const server = createServer((req, res) => {
+    const later = (type: string, body: string) =>
+      setTimeout(() => res.setHeader('content-type', type).end(body), ANSWER_MS);
+    if (req.url === '/table.css') return later('text/css', state.fixed ? '' : 'table { width: 3000px }');
+    if (req.url === '/order') return later('text/plain', String(state.nextNumber++));
+    res.setHeader('content-type', 'text/html');
+    if (req.url === '/prices') {
+      const styles = `document.head.insertAdjacentHTML('beforeend', '<link rel=stylesheet href=/table.css>')`;
+      return res.end(`<main><h1>Prices</h1><table><tr><td>Basic</td></tr></table></main><script>${styles}</script>`);
+    }
+    res.end(`<main><h1>Shop</h1><a href="/prices">Prices</a><button onclick="hold()">Hold</button><ul></ul>
+      <button onclick="order()">Order</button><p role="status"></p><button id="cancel" onclick="if (fixed) state.textContent = 'Cancelled'">Cancel</button><p id="state"></p></main><script>
+      const fixed = ${state.fixed};
+      const number = async () => (await fetch('/order', { method: 'POST' })).text();
+      const hold = async () => { const add = () => document.querySelector('ul').innerHTML += '<li>Held</li>';
+        add(); await number(); if (!fixed) add(); };
+      const order = async () => { const placed = await number();
+        document.querySelector('[role=status]').textContent = 'Order #' + placed + ' was placed';
+        cancel.textContent = 'Cancel order ' + placed; };</script>`);
+  });
+  return { server, state };
+}
+
+const call = (name: string, input: Record<string, unknown>): ScriptedStep => ({ type: 'tool_use', name, input });
+const click = (locator: string) => call('click', { locator });
+const check = (input: Record<string, unknown>) => call('verifyExpectation', { expectationIndex: 1, ...input });
+const problem = (title: string) =>
+  call('flowComplete', {
+    title,
+    summary: title,
+    outcome: 'problem',
+    problem: title,
+    failedChecks: [1],
+    brokenExpectations: [1],
+    pageFault: 'none',
+  });
+
+/** The tests of the suite that failed, by title. */
+function failedTests(directory: string): Promise<string[]> {
+  const cli = join(process.cwd(), 'node_modules/playwright/cli.js');
+  return new Promise((resolve) =>
+    execFile(
+      process.execPath,
+      [cli, 'test', '--reporter=json', '--fully-parallel', '--workers=3'],
+      { cwd: directory },
+      (_error, stdout) => {
+        const { suites } = JSON.parse(stdout) as { suites: Array<{ specs: Array<{ title: string; ok: boolean }> }> };
+        resolve(suites.flatMap(({ specs }) => specs.filter(({ ok }) => !ok).map(({ title }) => title)));
+      },
+    ),
+  );
+}
+
+test('a test of a problem fails until it is fixed, also when the page looks right for a moment', async () => {
+  // Below the repository so the generated suite resolves `playwright/test`.
+  const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-run-'));
+  const { server, state } = shopApplication();
+  const base = `http://127.0.0.1:${await listen(server)}`;
+  const model = scriptedModel([
+    click('role=link[name="Prices"]'),
+    check({ assertion: 'fitsWidth' }),
+    problem('Wide prices'),
+    click('role=button[name="Hold"]'),
+    check({ assertion: 'count', locator: 'role=listitem', expectedCount: 1 }),
+    problem('Held twice'),
+    click('role=button[name="Order"]'),
+    // The test works with an order of its own from here on, under its new number.
+    click('role=button[name="Cancel order 1004"]'),
+    check({ assertion: 'visible', locator: 'text="Cancelled"' }),
+    problem('Order not cancelled'),
+  ]);
+  try {
+    const { log } = await runCli(
+      [
+        ...['run', `${base}/`, '--provider', 'anthropic', '--model', 'test-model', '--persona', 'noah'],
+        ...['--output', join(directory, 'out'), '--max-steps', '7', '--allow-destructive'],
+        ...['--scope', 'The shop', '--expect', 'The shop works'],
+      ],
+      { cwd: directory, modelPort: await listen(model) },
+    );
+    const execution = join(directory, 'out', readdirSync(join(directory, 'out'))[0]!);
+    const { runs } = JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8'));
+    assert.deepEqual(
+      runs[0].flows.map((flow: { title: string; test?: { expected: string } }) => [flow.title, flow.test?.expected]),
+      [
+        ['Wide prices', 'fail'],
+        ['Held twice', 'fail'],
+        ['Order not cancelled', 'fail'],
+      ],
+      log,
+    );
+    assert.deepEqual(await failedTests(execution), ['Wide prices', 'Held twice', 'Order not cancelled']);
+    state.fixed = true;
+    assert.deepEqual(await failedTests(execution), []);
+  } finally {
+    server.close();
+    model.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

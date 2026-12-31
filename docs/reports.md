@@ -18,6 +18,7 @@ appwalk-output/
     .storage-state.<account>.json  # copied pre-authenticated browser state of an account that uses --storage-state
     downloads.ts              # keeps the text of the downloaded files, when a flow checked what is in one
     dialogs.ts                # answers the dialogs of the browser, when a flow prepared answers or checked what they said
+    requests.ts               # waits for a page to settle before a check that would hold too early, when a test has one
     created-number.ts         # reads the number the application gives to a record, when a test works with one it created
     fixtures.ts               # shared response fixture loader, when response mocking is used
     fixtures/                 # baseline JSON and compact variant patch descriptors
@@ -41,6 +42,7 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | `.secrets.json`                 | Local generated suite         | `{ "accounts": { "<account>": { "username": …, "password": … } } }`, read by `auth.ts`; add it to your `.gitignore` and never commit it.                                                            |
 | `downloads.ts`                  | Playwright users              | Keeps the text of the files a test downloads, for the checks of their content.                                                                                                                      |
 | `dialogs.ts`                    | Playwright users              | Answers the dialogs of the browser (alert, confirm, prompt) as the run did and keeps what they said for the checks.                                                                                 |
+| `requests.ts`                   | Playwright users              | Waits until a page has got what it asked for, before a check of its look or of a problem.                                                                                                           |
 | `created-number.ts`             | Playwright users              | Reads the number the application gives to a record the test creates, such as an order, for the steps after it.                                                                                      |
 | `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                      |
 
