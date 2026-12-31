@@ -45,6 +45,7 @@ What start, act and look print is the page, the task of the current persona and 
 
 # If something does not work
 - Use only this browser for the walk, not another browser tool.
+- If Appwalk itself cannot be installed because the network where you run does not allow registry.npmjs.org, tell the user so first, with the steps to allow it. Name the site they want to test with it, so that they allow both at once: whether it is allowed cannot be checked before that.
 - npm may warn that Appwalk is meant for a newer version of Node. Go on, and tell the user about it only if a command then fails.
 - If the site cannot be opened because the network where you run does not allow it, say so first, before anything else, with the steps to allow it, and do not look for a way around it. ${HOW_TO_ALLOW_A_SITE}
 - If where you run has to approve the sites a program contacts: a page also loads from sites of others by itself, such as statistics, fonts or styles. Say so to the user before the start. With \`safety.loadOnlyFrom\` set to [] the pages load only from the application, and the answer to start names the sites that were left out. If the page needs one of them, for its styles for example, stop, tell the user which sites and what for, and add only those they approve to the list. A refusal of such a check is final: do not look for a way around it.

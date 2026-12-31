@@ -24,7 +24,7 @@ At the end you get the problems it found, with the steps to repeat them, and the
 - **Claude**: allow the domain of your site under Settings > Capabilities first, which needs a paid plan, and start a new chat.
 - **ChatGPT**: use Work, which on the web and on a phone needs the Plus plan or higher. If it cannot open your site, turn on **Allow public internet access** under Settings > Data controls > Work network access. It applies to every site, and in a company workspace an administrator may have to allow it.
 
-Appwalk checks this before anything else. When the network of the chat forbids your site, the assistant tells you so at once, with the steps to allow it and a message to send afterwards, instead of a setup that could not start.
+Appwalk checks this before anything else. When the network of the chat forbids your site, the assistant tells you so at once, with the steps to allow it and a message to send afterwards, instead of a setup that could not start. Appwalk itself comes from npm, so the network also has to allow `registry.npmjs.org`. In Claude it is allowed with the package managers.
 
 ## Only sites you may test
 
