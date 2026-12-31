@@ -72,7 +72,7 @@ try {
   console.log('Installing the package into an empty project ...');
   const project = join(workDirectory, 'project');
   mkdirSync(project);
-  writeFileSync(join(project, 'package.json'), '{"name":"smoke","private":true,"type":"module"}');
+  writeFileSync(join(project, 'package.json'), '{"name":"smoke","private":true,"type":"commonjs"}');
   // The browser on this machine belongs to the Playwright version this repository is locked to, so the installed
   // package gets that version, not the newest one its range allows.
   const lockedPlaywright = JSON.parse(

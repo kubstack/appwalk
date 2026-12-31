@@ -117,6 +117,7 @@ test('only a variant replays captured responses; the discovered flow it derives 
   const artifactPaths = bundle.artifacts.map((artifact) => artifact.relativePath);
   assert.deepEqual(artifactPaths, [
     'consent.ts',
+    'suite-file.ts',
     'fixtures.ts',
     'fixtures/flow-001.base.json',
     'fixtures/flow-001-variant-001.json',
@@ -165,7 +166,7 @@ test('generated suites copy supplied storage state beside the spec', () => {
     assert.match(spec, /test\.describe\('default', \(\) => \{/);
     assert.match(
       spec,
-      /test\.use\(\{ storageState: join\(generatedSuiteDirectory, '\.storage-state\.default\.json'\) \}\);/,
+      /test\.use\(\{ storageState: \(\{\}, use\) => use\(suiteFile\('\.storage-state\.default\.json'\)\) \}\);/,
     );
     assert.doesNotMatch(spec, /secret-token/);
     assert.equal(JSON.parse(readFileSync(copiedPath, 'utf8')).cookies[0].value, 'secret-token');
@@ -559,6 +560,7 @@ test('every flow starts from the same setup: later flows get no state of their o
     '.secrets.json',
     'auth.ts',
     'consent.ts',
+    'suite-file.ts',
   ]);
 });
 
@@ -728,9 +730,9 @@ test('an uploadFile step is generated against a copy of the file beside the spec
       uploadInputs: new UploadInputPolicy(uploads),
     });
 
-    assert.match(bundle.spec, /setInputFiles\(\[join\(generatedSuiteDirectory, 'uploads', 'images\/avatar\.png'\)\]\)/);
-    assert.match(bundle.spec, /import \{ dirname, join \} from 'node:path';/);
-    assert.match(bundle.spec, /const generatedSuiteDirectory = dirname\(fileURLToPath\(import\.meta\.url\)\);/);
+    assert.match(bundle.spec, /setInputFiles\(\[suiteFile\('uploads', 'images\/avatar\.png'\)\]\)/);
+    assert.match(bundle.spec, /import \{ suiteFile \} from '\.\/suite-file\.js';/);
+    assert.ok(bundle.artifacts.some((artifact) => artifact.relativePath === 'suite-file.ts'));
     assert.deepEqual(
       bundle.fileCopies.map((copy) => copy.relativePath),
       ['uploads/images/avatar.png'],
@@ -740,7 +742,7 @@ test('an uploadFile step is generated against a copy of the file beside the spec
   });
 });
 
-test('only successful uploads are copied, once, and a suite without uploads has no copies or suite-directory import', () => {
+test('only successful uploads are copied, once, and a suite without uploads has no copies or suite-file helper', () => {
   withUploadInputs((uploads) => {
     const uploadInputs = new UploadInputPolicy(uploads);
     const bundle = generateSpecBundle(
@@ -751,7 +753,8 @@ test('only successful uploads are copied, once, and a suite without uploads has 
 
     const plain = generateSpecBundle([{ name: 'Plain', entries: [] }], { url: 'https://example.test', uploadInputs });
     assert.deepEqual(plain.fileCopies, []);
-    assert.doesNotMatch(plain.spec, /generatedSuiteDirectory/);
+    assert.doesNotMatch(plain.spec, /suiteFile/);
+    assert.ok(!plain.artifacts.some((artifact) => artifact.relativePath === 'suite-file.ts'));
   });
 });
 
@@ -859,6 +862,7 @@ test('a stored session wins over credentials: the suite neither calls nor ships 
     '.secrets.json',
     'auth.ts',
     'consent.ts',
+    'suite-file.ts',
   ]);
 
   const sessionOnly = generateSpecBundle(flows, {
@@ -1036,6 +1040,7 @@ test('a step that used the login account is generated as a reference to it, not 
     '.secrets.json',
     'auth.ts',
     'consent.ts',
+    'suite-file.ts',
   ]);
   assert.deepEqual(bundle.fixmeTests, []);
 });

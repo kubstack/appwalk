@@ -30,6 +30,7 @@ import { GENERATED_DOWNLOADS_HELPER } from './templates/downloads-template.js';
 import { GENERATED_REQUESTS_HELPER } from './templates/requests-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
+import { GENERATED_SUITE_FILE_HELPER } from './templates/suite-file-template.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
 import { replaceNumbers, type CreatedNumberSource } from '../verify/created-numbers.js';
 import { withoutRelativeTimes } from '../verify/relative-times.js';
@@ -314,7 +315,7 @@ function actionToStatement(
       // generateSpecBundle copies exactly these files to <suite>/uploads/<path>.
       const files = (input.filePaths as unknown[]).map(
         (value) =>
-          `join(generatedSuiteDirectory, '${GENERATED_UPLOADS_DIRECTORY}', '${escapeJsString(assertRelativeUploadPath(value, 'Cannot generate uploadFile'))}')`,
+          `suiteFile('${GENERATED_UPLOADS_DIRECTORY}', '${escapeJsString(assertRelativeUploadPath(value, 'Cannot generate uploadFile'))}')`,
       );
       if (!result?.throughFileWindow) return `await ${locatorExpr()}.setInputFiles([${files.join(', ')}]);`;
       return `{ const [fileWindow] = await Promise.all([page.waitForEvent('filechooser'), ${locatorExpr()}.click()]); await fileWindow.setFiles([${files.join(', ')}]); }`;
@@ -836,9 +837,13 @@ test.use({ permissions: ({ browserName }, use) => use(browserName === 'chromium'
 
 /** The tests of one account that signs in with a stored session, inside the block that sets that session. */
 function sessionBlock(options: CodegenOptions, account: string, tests: string[]): string {
+  const signIn = options.accounts![account]!;
+  const state = storageStateExpression(signIn);
+  // A copied session is found through the running test, and none is running yet where the block is declared.
+  const setting = signIn.storageStateArtifactPath ? `({}, use) => use(${state})` : state;
   return [
     `test.describe('${escapeJsString(account)}', () => {`,
-    `  test.use({ storageState: ${storageStateExpression(options.accounts![account]!)} });`,
+    `  test.use({ storageState: ${setting} });`,
     '',
     ...tests,
     '});',
@@ -861,7 +866,7 @@ function credentialsByAccount(
 /** The generated code that names an account's stored session: beside the spec when it was copied, else its path. */
 function storageStateExpression(account: CodegenAccount): string {
   return account.storageStateArtifactPath
-    ? `join(generatedSuiteDirectory, '${escapeJsString(account.storageStateArtifactPath)}')`
+    ? `suiteFile('${escapeJsString(account.storageStateArtifactPath)}')`
     : `'${escapeJsString(account.storageStatePath!)}'`;
 }
 
@@ -1253,6 +1258,10 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   if (hasSettledChecks) parts.push("import { Requests } from './requests.js';");
   const readsCreatedNumbers = flows.some(({ createdNumbers = [] }) => createdNumbers.length > 0);
   if (readsCreatedNumbers) parts.push("import { createdNumber } from './created-number.js';");
+  // A stored session and uploaded files live next to the spec.
+  const namesSuiteFiles =
+    uploadCopies.length > 0 || sessionAccounts.some((name) => options.accounts?.[name]?.storageStateArtifactPath);
+  if (namesSuiteFiles) parts.push("import { suiteFile } from './suite-file.js';");
   if (hasDownload) parts.push("import { stat } from 'node:fs/promises';");
   if (flows.some((flow) => usesLocatorlessScroll(flow.entries))) {
     parts.push(
@@ -1277,15 +1286,6 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     );
   }
 
-  // Needed for the global storage state (test.use() below, or a device-profile context) and for uploaded
-  // files; both live beside the spec and are found through generatedSuiteDirectory.
-  const needsSuiteDirectory =
-    sessionAccounts.some((name) => options.accounts?.[name]?.storageStateArtifactPath) || uploadCopies.length > 0;
-  if (needsSuiteDirectory) {
-    parts.push("import { dirname, join } from 'node:path';");
-    parts.push("import { fileURLToPath } from 'node:url';");
-    parts.push('const generatedSuiteDirectory = dirname(fileURLToPath(import.meta.url));');
-  }
   if (flows.some((flow) => keepsPageBusy(flow.entries))) {
     parts.push(
       `// For a flow in which a page did not respond for a while: its checks wait longer.\nconst ${PATIENT_EXPECT_NAME} = expect.configure({ timeout: ${BUSY_PAGE_TIMEOUT_MS} });`,
@@ -1335,6 +1335,9 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
       ...(hasDialogs ? [{ relativePath: 'dialogs.ts', content: GENERATED_DIALOGS_HELPER }] : []),
       ...(hasSettledChecks ? [{ relativePath: 'requests.ts', content: GENERATED_REQUESTS_HELPER }] : []),
       ...(readsCreatedNumbers ? [{ relativePath: 'created-number.ts', content: GENERATED_CREATED_NUMBER_HELPER }] : []),
+      ...(namesSuiteFiles || needsCredentialFiles || hasFixtures
+        ? [{ relativePath: 'suite-file.ts', content: GENERATED_SUITE_FILE_HELPER }]
+        : []),
       ...(needsCredentialFiles
         ? [
             { relativePath: 'auth.ts', content: GENERATED_AUTH_HELPER },
