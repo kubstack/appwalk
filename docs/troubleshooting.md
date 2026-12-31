@@ -106,7 +106,7 @@ This is the default safety behavior for `POST`, `DELETE`, `PUT`, and `PATCH`. Fi
 --allow-destructive
 ```
 
-or an allow rule for the addresses the report names, `safety.allow` in the config. Remember that an allow rule can override the block for its matching URL.
+or an allow rule for the addresses the report names, `safety.allow` in the config. Remember that an allow rule can override the block for its matching URL. When the report says that the application seems to send almost everything to one address, such a rule lets everything through too: use a test copy and `--allow-destructive`.
 
 ## The report says a request reached a blocked URL through a redirect
 

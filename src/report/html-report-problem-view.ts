@@ -2,6 +2,7 @@ import type { ExecutionReport, ReportSafety } from './contract.js';
 import { escapeHtml, plural, summarizeReason } from './html-report-format.js';
 import { dot } from './html-report-flow-view.js';
 import type { ProblemView, ReportView } from './html-report-model.js';
+import { renderNotTried } from './html-report-not-tried-view.js';
 import { proofFacts } from './html-report-proof-view.js';
 
 function renderProblemRow({ state, title, summary, flow: view }: ProblemView): string {
@@ -84,7 +85,7 @@ export function renderProblemsView(view: ReportView): string {
     ),
   ].join('');
   return `<section class="view" id="problems" data-tab="problems">
-    ${renderExecutionIssues(view)}${renderRedirectWarning(view.report)}${renderLeftOutNote(view.report)}
+    ${renderExecutionIssues(view)}${renderRedirectWarning(view.report)}${renderNotTried(view.report)}${renderLeftOutNote(view.report)}
     ${groups || `<h2>No problems reported</h2><p class="lead">No persona reported a problem. See <a href="#personas">what each of them tried</a>.</p>`}
   </section>`;
 }

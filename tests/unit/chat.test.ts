@@ -34,6 +34,15 @@ test('the guide tells of every persona in its group, and some ask for something 
   assert.doesNotThrow(() => planWalk({ ...minimal, runs: [{ persona: 'uma' }] }), 'the sample files are enough');
 });
 
+test('a setup that lets one address through says that the rest is not tried', () => {
+  const settings = { ...minimal, safety: { allow: [`${SHOP}/api/cart`] } };
+  assert.ok(
+    describeSetup(planWalk(settings), settings).includes(
+      `only what is sent to ${SHOP}/api/cart; whatever else could change something there is stopped and not tried\n`,
+    ),
+  );
+});
+
 test('a setup without an address or personas says what to ask for', () => {
   assert.throws(() => planWalk({}), /Ask the user for:\n- url: [\s\S]*\n- runs: /);
 });
@@ -42,7 +51,10 @@ test('the setup shows every setting, with what was not chosen marked as a defaul
   const settings = { ...minimal, maxSteps: 200, runs: [{ persona: 'noah' }, {}] };
   const shown = describeSetup(planWalk(settings), settings);
   assert.match(shown, /Address, where every persona starts: /);
-  assert.match(shown, /May change on the site: nothing, it only reads \(default\)/);
+  assert.match(
+    shown,
+    /May change on the site: nothing, it only reads; whatever could change something there is stopped and not tried \(default\)/,
+  );
   assert.match(shown, /Actions for each persona: 200\n/);
   assert.match(shown, /Actions together: up to 400,/);
   assert.match(shown, /1\. Noah, the Newcomer[\s\S]*2\. No persona: general exploration\./);

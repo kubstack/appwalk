@@ -27,7 +27,7 @@ import {
   createBrowserLifecycle,
   type FlowBaselineState,
 } from './browser-lifecycle.js';
-import { openReplayStart, replayStorage } from './replay-execution.js';
+import { guardReplayStart, openReplayStart, replayStorage } from './replay-execution.js';
 import {
   derivedEvidenceEntries,
   problemChecksInScenario,
@@ -237,6 +237,7 @@ export async function runResponseVariants(input: ResponseVariantRunnerInput): Pr
       });
       const variantContext = await browserLifecycle.createContext(replayBrowser, replayStorage(input));
       trackedContexts.add(variantContext);
+      await guardReplayStart(variantContext, input, guardOptions);
       const variantPage = await browserLifecycle.createPage(variantContext);
       await browserLifecycle.preparePage(variantPage);
       await openReplayStart(variantPage, input);

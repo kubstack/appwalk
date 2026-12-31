@@ -885,7 +885,7 @@ test('a burst that steps over a checkpoint boundary still triggers the checkpoin
 test('a checkpoint keeps the safety notice of the action it follows', async () => {
   await withShop(async (page) => {
     const provider = new RecordingProvider([clickTurn('1'), clickTurn('2'), completeTurn('3')]);
-    // The count rises while the second click runs, as the safety guard's does when it blocks a request.
+    // Read once at the start, then before and after each click. The count rises while the second click runs, as the safety guard's does when it blocks a request.
     const blocked: BlockedRequest[] = [];
     let reads = 0;
     await runAgentLoop(page, provider, {
@@ -893,7 +893,7 @@ test('a checkpoint keeps the safety notice of the action it follows', async () =
       contextCheckpointActions: 2,
       getBlockedRequests: () => {
         reads += 1;
-        if (reads === 4) blocked.push({ method: 'POST', url: 'https://shop.test/visits', reason: 'method' });
+        if (reads === 5) blocked.push({ method: 'POST', url: 'https://shop.test/visits', reason: 'method' });
         return [...blocked];
       },
     });

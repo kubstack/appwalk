@@ -155,6 +155,7 @@ async function exploreAndVerify(
       session.safetyEvents,
       session.redirectEvents,
       session.guardOptions.originPolicy.allowed,
+      discovery.sharedAddress,
     );
     safety.safetyRelatedRuntimeErrors = runtimeErrors.filter((entry) => entry.error.safetyRelated).length;
     return {

@@ -17,6 +17,7 @@ import {
   contradictionIn,
   DEFAULT_CONTEXT_CHECKPOINT_ACTIONS,
   hasCheckOf,
+  lastStepResult,
   MAX_INVALID_FLOW_COMPLETES,
   MAX_CHECK_STEPS_BEYOND_BUDGET,
   MISSING_CHECK,
@@ -40,6 +41,7 @@ import { buildSystemPrompt } from './system-prompt.js';
 import { checksOf } from './flow-checks.js';
 import { executeToolCall, TOOL_DEFINITIONS, type TabRegistryHandle, type ToolRuntime } from './tools.js';
 import { validateToolInput } from './validation.js';
+import { SharedAddress, sharedAddressNote } from './shared-address.js';
 import { distinctRequests, type BlockedRequest } from '../safety/guard.js';
 import { describePageFault } from '../verify/page-fault-sightings.js';
 import type { VerificationMode } from './verification.js';
@@ -82,6 +84,11 @@ export class Exploration {
   private readonly look: LookSurvey | undefined;
   /** How much of what was left out the model has been told in its current conversation. */
   private leftOutTold: ReadonlySet<string> = new Set();
+  /** How many of the stopped requests the model has been told of, each with the action or the page that wanted it. */
+  private blockedTold = 0;
+  /** Whether the application turned out to need one address for everything. */
+  private readonly shared: SharedAddress;
+  private sharedTold = false;
 
   constructor(
     private page: Page,
@@ -98,6 +105,7 @@ export class Exploration {
     };
     this.offeredTools = TOOL_DEFINITIONS.filter((tool) => !options.persona?.forbiddenTools?.includes(tool.name));
     this.look = options.persona?.judgesLook ? new LookSurvey(this.redactor, options.logger) : undefined;
+    this.shared = new SharedAddress(options.safety?.originPolicy?.allowed ?? new Set([new URL(page.url()).origin]));
     this.tabs = options.tabRegistryHandle ?? { tabs: new Map() };
   }
 
@@ -177,6 +185,7 @@ export class Exploration {
       flows: this.flows,
       exhausted: stopReason === 'budget_exhausted',
       stopReason,
+      sharedAddress: this.shared.found,
       finalPage: this.page,
     };
   }
@@ -227,8 +236,15 @@ export class Exploration {
   ): Promise<ProviderTurn> {
     const { signal } = this.options;
     this.leftOutTold = new Set();
+    this.sharedTold = false;
     this.look?.forgetTold();
-    const input = [initialInput, ...this.leftOutNotes(), ...(await this.lookNotes())].join('\n\n');
+    const input = [
+      initialInput,
+      ...this.openingNotes(),
+      ...this.leftOutNotes(),
+      ...this.sharedAddressNotes(),
+      ...(await this.lookNotes()),
+    ].join('\n\n');
     return this.provider.start({
       systemPrompt,
       tools: this.offeredTools,
@@ -252,6 +268,24 @@ export class Exploration {
     return [
       `Left out, because the setup does not allow pages to load from these sites: ${added.join(', ')}. What is missing or looks wrong only for that reason is not a problem of the application.`,
     ];
+  }
+
+  /** What a page wanted to send by itself, most often as it opened. No action of the model caused it, so nothing else tells it. */
+  private openingNotes(): string[] {
+    const blocked = this.options.getBlockedRequests?.() ?? [];
+    const requests = distinctRequests(blocked.slice(this.blockedTold));
+    this.blockedTold = blocked.length;
+    if (requests.length === 0) return [];
+    return [
+      `The safety policy did not send what the page wanted to send to the application by itself: ${requests.join(', ')}. Content that is missing, or a message that it could not be loaded, may come only from that and is then not a problem of the application.`,
+    ];
+  }
+
+  private sharedAddressNotes(): string[] {
+    const { found } = this.shared;
+    if (found === undefined || this.sharedTold) return [];
+    this.sharedTold = true;
+    return [sharedAddressNote(found)];
   }
 
   private answer(toolCall: ToolCall, result: string, screenshot?: string): Promise<ProviderTurn> {
@@ -524,6 +558,7 @@ export class Exploration {
     if (toolCall.name === 'burst' && !error) flow.burstFinished(before);
 
     const blocked = getBlockedRequests?.().slice(blockedBefore) ?? [];
+    this.blockedTold = blockedBefore + blocked.length;
     const safetyBlocked = blocked.length;
     if (safetyBlocked > 0) {
       const requests = `${safetyBlocked} request${safetyBlocked === 1 ? '' : 's'}`;
@@ -548,7 +583,8 @@ export class Exploration {
     await this.record(step, flow);
     const steps = this.history.slice(flow.startIndex);
     if (result) await flow.pictures.stepDone(steps, flow.pageFaults(steps));
-    const notes = [...notesOn(flow, steps, blocked, before), ...this.leftOutNotes()];
+    if (result) this.observeAddress(flow, step, steps, before);
+    const notes = [...notesOn(flow, steps, blocked, before), ...this.leftOutNotes(), ...this.sharedAddressNotes()];
     if (this.stepsRemaining > 0) this.actionCount += cost;
     else flow.checkStepsBeyondBudget += 1;
     // The budget is not a note: a context checkpoint carries the notes over and states the budget itself.
@@ -560,6 +596,22 @@ export class Exploration {
         '\n',
       ),
     };
+  }
+
+  private observeAddress(flow: ActiveFlow, step: LoopStep, steps: readonly LoopStep[], before: RecordMarks): void {
+    const known = this.shared.found;
+    this.shared.observe({
+      toolCall: { id: '', ...step.toolCall! },
+      notSent: step.notSent ?? [],
+      network: flow.networkSince(before),
+      before: lastStepResult(steps.slice(0, -1)) ?? { url: flow.startUrl, snapshot: flow.startSnapshot },
+      after: step.result!,
+    });
+    const { found } = this.shared;
+    if (found === undefined || known !== undefined) return;
+    this.options.logger?.warn(
+      `The application seems to send almost everything to one address, which the safety policy stops: ${found}. This run finds little there. Run it on a test copy with --allow-destructive.`,
+    );
   }
 
   /** Why a tool call is not carried out at all, if it is not. */
