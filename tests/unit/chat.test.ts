@@ -41,6 +41,7 @@ test('a setup without an address or personas says what to ask for', () => {
 test('the setup shows every setting, with what was not chosen marked as a default', () => {
   const settings = { ...minimal, maxSteps: 200, runs: [{ persona: 'noah' }, {}] };
   const shown = describeSetup(planWalk(settings), settings);
+  assert.match(shown, /Address, where every persona starts: /);
   assert.match(shown, /May change on the site: nothing, it only reads \(default\)/);
   assert.match(shown, /Actions for each persona: 200\n/);
   assert.match(shown, /Actions together: up to 400,/);

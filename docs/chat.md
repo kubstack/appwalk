@@ -17,7 +17,19 @@ Each version of the plugin runs the version of Appwalk it was made for. A new re
 Use the npm package @kubstack/appwalk (npx -y @kubstack/appwalk chat) and test https://your-app.example
 ```
 
-The assistant knows from the plugin or the package how to go on, offers personas, shows the whole setup and waits for your yes, also when you described the test in detail. To skip that, tell it to start without asking. Then it explores in one long answer.
+Say how much to test, because the address is only where the personas start:
+
+```text
+Find bugs in the whole app at https://your-app.example
+```
+
+```text
+Test only the checkout at https://your-app.example/cart. The total should include shipping.
+```
+
+The assistant knows from the plugin or the package how to go on. It looks at your start page and first tells you what you can decide, with what it recommends for your app: the whole app or one part of it, what has to be true, and which personas to send, with what each would try there. Leave out what you do not care about, or just say yes. If the page alone does not show what your app is for, as with many apps that build their pages in the browser, it asks you.
+
+Then it shows the whole setup and waits for your yes, also when you described the test in detail. To skip that, tell it to start without asking. After it, it explores in one long answer.
 
 At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file, `report.html`, also when nothing was found, unless the application [did not open](#when-a-persona-fails) at all. If the file is missing, ask for it. If Appwalk wrote tests, the assistant offers them. The [other files](reports.md) of the walk, such as `report.json`, you get when you ask for them.
 
