@@ -1,0 +1,25 @@
+{
+  "name": "appwalk",
+  "displayName": "Appwalk",
+  "version": "0.10.0",
+  "description": "AI personas use your web app like real users, report the problems they find and write Playwright tests.",
+  "author": {
+    "name": "Jakub Mareš",
+    "url": "https://github.com/kubzej"
+  },
+  "homepage": "https://appwalk.dev",
+  "repository": "https://github.com/kubstack/appwalk.git",
+  "license": "MIT",
+  "keywords": [
+    "testing",
+    "qa",
+    "bug-finding",
+    "exploratory-testing",
+    "playwright",
+    "web-app"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/kubstack/appwalk/blob/main/docs/chat.md",
+  "supportUrl": "https://github.com/kubstack/appwalk/issues",
+  "privacyPolicyUrl": "https://appwalk.dev/privacy"
+}
