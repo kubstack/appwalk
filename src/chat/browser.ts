@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { chromium, type LaunchOptions } from 'playwright';
 import { appLogger } from '../cli/logger-state.js';
+import { environmentProxy } from './proxy.js';
 
 const INSTALLED_BROWSERS = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
 /** Chromium as an npm package, for environments that let programs reach npm but not Playwright's own download. */
@@ -118,14 +119,13 @@ function onPath(name: string): string | undefined {
 
 /** Where the environment lets programs out only through its proxy, a browser has to be told of it, unlike most tools. */
 function networkOptions(folder: string): LaunchOptions {
-  const address = process.env.HTTPS_PROXY || process.env.https_proxy;
-  if (!address) return {};
-  const { protocol, host, username, password } = new URL(address);
-  const bypass = [process.env.NO_PROXY || process.env.no_proxy, 'localhost', '127.0.0.1', '[::1]'];
+  const proxy = environmentProxy();
+  if (!proxy) return {};
+  const { protocol, host, username, password } = proxy.address;
   return {
     proxy: {
       server: `${protocol}//${host}`,
-      bypass: bypass.filter(Boolean).join(','),
+      bypass: proxy.bypass.join(','),
       ...(username ? { username: decodeURIComponent(username), password: decodeURIComponent(password) } : {}),
     },
     ...trusting(environmentCertificates(), folder),

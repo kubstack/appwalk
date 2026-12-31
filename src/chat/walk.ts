@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { LaunchOptions } from 'playwright';
+import { NotOpenedError } from '../browser/open-page.js';
 import type { CliArgs } from '../cli/args.js';
 import { createExecutionDirectory } from '../cli/execution.js';
 import { finishExecution } from '../cli/finish-execution.js';
@@ -10,6 +11,7 @@ import { logError } from '../logging/logger.js';
 import type { Redactor } from '../security/redaction.js';
 import { ChatAgent, type Question } from './chat-agent.js';
 import { describeResult } from './result-text.js';
+import { adviceOnAccess } from './site-access.js';
 import { signIn, type SignInOptions } from './sign-in.js';
 
 export interface Answer {
@@ -47,10 +49,9 @@ export class Walk {
     this.result = this.run(plan, findBrowser, redactor)
       .catch((error: unknown): Answer => {
         appLogger.error(logError(error));
-        return {
-          text: `The walk failed: ${redactor.text(error instanceof Error ? error.message : String(error))}`,
-          failed: true,
-        };
+        const reason = redactor.text(error instanceof Error ? error.message : String(error));
+        const advice = error instanceof NotOpenedError ? adviceOnAccess(error.url) : '';
+        return { text: [`The walk failed: ${reason}`, advice].filter(Boolean).join('\n\n'), failed: true };
       })
       .then((answer) => {
         this.over = answer;

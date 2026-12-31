@@ -9,6 +9,7 @@ import { ASK_FOR_CONSENT, guideText } from './guide.js';
 import { sameLogins } from './login-settings.js';
 import { askWalk, isWalkRunning } from './mailbox.js';
 import { describeSetup, planWalk } from './setup.js';
+import { assertSiteAllowed } from './site-access.js';
 import type { Answer } from './walk.js';
 import type { WalkRequest } from './walk-process.js';
 
@@ -109,7 +110,9 @@ async function jsonFrom(argument = '{}'): Promise<Record<string, unknown>> {
 }
 
 /** Prepares a new walk, or changes the setup of one that was prepared before. */
-function prepare(settings: Record<string, unknown>, prepared?: WalkFiles): Answer {
+async function prepare(settings: Record<string, unknown>, prepared?: WalkFiles): Promise<Answer> {
+  // Comes first: with a site that is not allowed, whatever else is missing does not matter yet.
+  if (typeof settings.url === 'string' && URL.canParse(settings.url)) await assertSiteAllowed(settings.url);
   const files = prepared ?? newWalk();
   const setup = describeSetup(planWalk(settings, files.session), settings);
   removeOldWalks(({ mailbox }) => isWalkRunning(mailbox));

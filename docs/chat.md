@@ -24,6 +24,8 @@ At the end you get the problems it found, with the steps to repeat them, and the
 - **Claude**: allow the domain of your site under Settings > Capabilities first, which needs a paid plan, and start a new chat.
 - **ChatGPT**: use Work, which on the web and on a phone needs the Plus plan or higher. If it cannot open your site, turn on **Allow public internet access** under Settings > Data controls > Work network access. It applies to every site, and in a company workspace an administrator may have to allow it.
 
+Appwalk checks this before anything else. When the network of the chat forbids your site, the assistant tells you so at once, with the steps to allow it and a message to send afterwards, instead of a setup that could not start. Appwalk itself comes from npm, so the network also has to allow `registry.npmjs.org`. In Claude it is allowed with the package managers.
+
 ## Only sites you may test
 
 Name only a site you own or have permission to test. Some personas try what a site should refuse, such as opening the records of another user, and with your permission a walk can change or delete data for real. The assistant asks you about it before a walk that may change something, and before personas that enter unusual data or try to open what should be closed.
@@ -37,7 +39,7 @@ You do not need these; the assistant does. Each is `appwalk chat <command>`. `<w
 | Command                        | What it does                                                                                                                                                                                                                        |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | none                           | Prints the guide for the assistant: how to work with the user, every persona and every setting.                                                                                                                                     |
-| `prepare [<walk>] <json>`      | Checks the settings, names the walk and returns the complete setup, or what is missing. With a name it changes that setup. Starts nothing.                                                                                          |
+| `prepare [<walk>] <json>`      | Checks that the network allows the site, and the settings, names the walk and returns the complete setup, or what is missing. With a name it changes that setup. Starts nothing.                                                    |
 | `start <walk>`                 | Opens the browser with that setup. It stays open in the background.                                                                                                                                                                 |
 | `start <walk> here`            | The same, but does not return until the walk is over, and takes further commands as lines. For environments that end background programs.                                                                                           |
 | `act <walk> <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.                                                                                                                                    |
@@ -84,7 +86,7 @@ When a check of such an expectation fails, the assistant reports it as a problem
 
 ## When a persona fails
 
-When a connection breaks or gets no answer while Appwalk opens the start page, or the answer is HTTP 502, 503 or 504, it is tried twice more. If a persona still ends by an error, the assistant is told so and which persona goes on, and the report lists it under **Problems**. If the application opened for none of them, there is [no report](reports.md#when-the-application-does-not-open), only a message that says why.
+When a connection breaks or gets no answer while Appwalk opens the start page, or the answer is HTTP 502, 503 or 504, it is tried twice more. If a persona still ends by an error, the assistant is told so and which persona goes on, and the report lists it under **Problems**. If the application opened for none of them, there is [no report](reports.md#when-the-application-does-not-open), only a message that says why. Where the environment lets programs out through a proxy, the message also says how to allow the site, because the proxy may be the reason.
 
 ## Signing in
 
@@ -110,6 +112,6 @@ An assistant that runs on your computer, such as Claude Code, can test `localhos
 
 ## The browser
 
-Appwalk uses the browser of Playwright or an installed Chrome or Chromium, whichever starts first. Where none does, on Linux, it installs the npm package `@sparticuz/chromium` into a folder for temporary files, which all walks of the same user share. When `HTTPS_PROXY` is set, the browser goes through that proxy and trusts the certificates that the environment trusts, as other programs there do. Certificates are still checked.
+Appwalk uses the browser of Playwright or an installed Chrome or Chromium, whichever starts first. Where none does, on Linux, it installs the npm package `@sparticuz/chromium` into a folder for temporary files, which all walks of the same user share. When `HTTPS_PROXY` is set, the browser goes through that proxy and trusts the certificates that the environment trusts, as other programs there do. `prepare` asks that proxy only for a connection to the site, and your application gets no request before you agree to the setup. If the proxy answers 403, no walk is prepared. Certificates are still checked.
 
 What a page says reaches the assistant between markers, with the instruction to treat it as data. That lowers the risk of a page misleading it but does not remove it.

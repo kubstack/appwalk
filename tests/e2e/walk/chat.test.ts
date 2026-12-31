@@ -77,7 +77,7 @@ function shopWithCode(request: IncomingMessage, response: ServerResponse): void 
 }
 
 /** Runs the commands with a home and a working folder of their own, so nothing is shared between tests. */
-async function withChat(use: (chat: Chat) => Promise<void>): Promise<void> {
+async function withChat(use: (chat: Chat) => Promise<void>, variables: NodeJS.ProcessEnv = {}): Promise<void> {
   const home = mkdtempSync(join(tmpdir(), 'appwalk-chat-'));
   const writes: string[] = [];
   const fromOtherSite: string[] = [];
@@ -109,7 +109,7 @@ async function withChat(use: (chat: Chat) => Promise<void>): Promise<void> {
   const walks: string[] = [];
   const call: Chat['call'] = (...command) =>
     new Promise((done) => {
-      const env = { ...process.env, HOME: home, USERPROFILE: home };
+      const env = { ...process.env, HOME: home, USERPROFILE: home, ...variables };
       execFile(process.execPath, ['--import', TSX, CLI, 'chat', ...command], { cwd: home, env }, (error, stdout) =>
         done({ text: stdout, failed: error !== null }),
       );
@@ -123,7 +123,7 @@ async function withChat(use: (chat: Chat) => Promise<void>): Promise<void> {
   const act: Chat['act'] = async (action, input = {}) => (await run('act', action, JSON.stringify(input))).text;
   const typeHere: Chat['typeHere'] = (lines) =>
     new Promise((done) => {
-      const env = { ...process.env, HOME: home, USERPROFILE: home };
+      const env = { ...process.env, HOME: home, USERPROFILE: home, ...variables };
       const program = spawn(process.execPath, ['--import', TSX, CLI, 'chat', 'start', walks.at(-1)!, 'here'], {
         cwd: home,
         env,
@@ -429,5 +429,38 @@ describe('appwalk chat', { concurrency: true }, () => {
       await walk({ allow: [`${site}/cart`] });
       assert.deepEqual(writes, ['/cart']);
     });
+  });
+
+  test('a site the network forbids gets the steps to allow it instead of a setup', async () => {
+    const proxy = createServer();
+    let status = 403;
+    proxy.on('connect', (_request, socket) => socket.end(`HTTP/1.1 ${status} Answer\r\n\r\n`));
+    await new Promise<void>((listening) => proxy.listen(0, '127.0.0.1', listening));
+    const HTTPS_PROXY = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+    try {
+      await withChat(
+        async ({ call, run }) => {
+          for (const url of ['https://shop.test', 'http://shop.test']) {
+            const { text, failed } = await call('prepare', JSON.stringify({ url }));
+            assert.equal(failed, true);
+            assert.match(
+              text,
+              /does not allow shop\.test[\s\S]*Settings > Capabilities[\s\S]*and test https?:\/\/shop\.test"/,
+            );
+            assert.doesNotMatch(text, /called walk-|Not ready yet|Address:/);
+          }
+
+          // The proxy cannot reach the site: that shows only when it is opened, and may be the fault of either.
+          status = 502;
+          await run('prepare', JSON.stringify({ url: 'https://shop.test', runs: [{ persona: 'noah' }] }));
+          const { text, failed } = await run('start');
+          assert.equal(failed, true);
+          assert.match(text, /did not open\.[\s\S]*may be the site or the network[\s\S]*Settings > Capabilities/);
+        },
+        { HTTPS_PROXY, https_proxy: HTTPS_PROXY, NO_PROXY: '', no_proxy: '' },
+      );
+    } finally {
+      proxy.close();
+    }
   });
 });

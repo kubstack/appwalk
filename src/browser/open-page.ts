@@ -34,10 +34,22 @@ const BROKEN_CONNECTION =
  * of it the fault is, so it says nothing about the application. A crash of the application itself is a 500. */
 const UNREACHABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 
-/** The page a run or a flow starts on did not open, so nothing could be tried on it. */
-export class StartPageNotOpenedError extends Error {
+/** The application did not open, so nothing could be tried on it. */
+export class NotOpenedError extends Error {
+  constructor(
+    message: string,
+    /** The page that did not open, which can be the one with the login. */
+    readonly url: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
+/** The page a run or a flow starts on did not open. */
+export class StartPageNotOpenedError extends NotOpenedError {
   constructor(url: string, { reason, cause }: FailedAttempt) {
-    super(`${url} did not open. ${reason}`, { cause });
+    super(`${url} did not open. ${reason}`, url, { cause });
   }
 }
 
