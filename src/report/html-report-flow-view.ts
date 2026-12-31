@@ -6,7 +6,7 @@ import type {
   ReportStep,
   ReportStepExpectation,
 } from './contract.js';
-import { actionLabel } from '../agent/action-labels.js';
+import { actionLabel } from '../agent/steps.js';
 import {
   escapeHtml,
   expectationTone,

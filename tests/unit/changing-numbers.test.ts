@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateSpec, type FlowEntries } from '../../src/codegen/spec.js';
+import { generateSpec } from '../../src/codegen/spec.js';
+import type { FlowEntries } from '../../src/codegen/suite-types.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import type { ExpectationObservation } from '../../src/types.js';
 

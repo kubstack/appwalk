@@ -3,7 +3,7 @@ import type { Accounts } from '../accounts.js';
 import type { PersonaIntent } from '../agent/personas.js';
 import { formatArtifactIssues, MAX_ARTIFACT_FILE_BYTES, validateDiscoveryManifest } from '../artifacts/validation.js';
 import type { AuthMethod } from '../auth-method.js';
-import type { FlowEntries } from '../codegen/spec.js';
+import type { FlowEntries } from '../codegen/suite-types.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import type { ReportStopReason } from '../report/contract.js';
 import type { ResponseFixture, ResponseVariant } from '../response/variants.js';

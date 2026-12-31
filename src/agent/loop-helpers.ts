@@ -5,7 +5,7 @@ import type { ExpectationObservation } from '../types.js';
 import type { FlowOutcome, FlowResult, LoopStep } from './loop-types.js';
 import type { Redactor } from '../security/redaction.js';
 import type { StepResult } from '../types.js';
-import { actionLabel } from './action-labels.js';
+import { actionLabel, onlyChecks } from './steps.js';
 import { checksOf, failedChecks, unsettledFailures } from './flow-checks.js';
 import { pageContent } from './page-content.js';
 
@@ -85,10 +85,8 @@ export const UNREPORTED =
   'Not ended yet: what you did in the current flow is not recorded, so nothing of it would be in the report. If it showed how the application behaves, well or badly, call `flowComplete` now and say so. If it showed nothing, end the exploration again.';
 
 /** What may still be done in a flow that was sent back for a check: the check, and getting its target into view. */
-const CHECKING_TOOLS: ReadonlySet<string> = new Set(['verifyExpectation', 'waitFor', 'scroll']);
-
 export function belongsToCheck(turn: ProviderTurn): boolean {
-  return turn.type === 'tool_call' && CHECKING_TOOLS.has(turn.toolCall.name);
+  return turn.type === 'tool_call' && (onlyChecks(turn.toolCall.name) || turn.toolCall.name === 'scroll');
 }
 
 /**

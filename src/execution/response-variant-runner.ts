@@ -20,7 +20,7 @@ import {
 } from './response-variant-support.js';
 import { limitedBySafety } from './run-summaries.js';
 import type { ConfirmedFlow, RuntimeErrorPhaseEntry } from './run-types.js';
-import { formatTestTitle } from '../codegen/spec.js';
+import { formatTestTitle } from '../codegen/test-title.js';
 
 export interface ResponseVariantRunnerInput extends ReplaySetup {
   baseFlow: ConfirmedFlow;

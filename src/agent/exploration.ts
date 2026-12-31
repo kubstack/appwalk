@@ -6,7 +6,7 @@ import { toStepResult } from '../browser/snapshot.js';
 import type { LlmProvider, ProviderTurn, ToolCall, ToolDefinition } from '../providers/provider.js';
 import { containsRedactedValue, defaultRedactor, REDACTED_VALUE, type Redactor } from '../security/redaction.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
-import { actionLabel } from './action-labels.js';
+import { actionLabel } from './steps.js';
 import { ActiveFlow, finalStateOf, markRecords, type FlowEnding, type RecordMarks } from './active-flow.js';
 import {
   actionBudgetCost,

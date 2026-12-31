@@ -1,4 +1,5 @@
 import { flowOrigins, isSuccessfulStateChange } from '../agent/state-change.js';
+import { onlyLooks } from '../agent/steps.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { escapeRegExp } from '../regexp.js';
 import type { ExpectationObservation } from '../types.js';
@@ -22,21 +23,6 @@ export function textWithAnyNumbers(text: string): string {
   return withAnyNumbers(text).replace(/\s+/g, '\\s*');
 }
 
-/** Steps that show what the application holds and change nothing in it. */
-const LOOKING_AROUND = new Set([
-  'goBack',
-  'goForward',
-  'hover',
-  'openInNewTab',
-  'openTab',
-  'reload',
-  'scroll',
-  'setViewportSize',
-  'switchTab',
-  'verifyExpectation',
-  'waitFor',
-]);
-
 /**
  * Whether the steps only opened pages and looked at them, so that no number on the page they led to is their doing.
  * After any other step a number can be its result (a total, a counter), and so it can after an address with a query,
@@ -51,7 +37,7 @@ export function onlyOpenedPages(steps: readonly EvidenceEntry[], startUrl: strin
     if (name === 'navigate') return !String(input.url).includes('?');
     if (name === 'click')
       return withoutQuery(before) !== withoutQuery(url) && (isLink(input.locator) || !saved(step, url));
-    return LOOKING_AROUND.has(name);
+    return onlyLooks(name);
   });
 }
 

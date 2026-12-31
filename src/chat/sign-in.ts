@@ -14,13 +14,14 @@ import { appLogger } from '../logging/logger-state.js';
 import { hiddenLoginName } from '../execution/orchestrate.js';
 import { navigateOrLogin, RunSession } from '../execution/run-session.js';
 import type { LlmProvider, ToolCall, ToolDefinition } from '../providers/provider.js';
+import type { StepName } from '../agent/steps.js';
 import { assertEntryAllowed } from '../safety/origin-policy.js';
 import type { Redactor } from '../security/redaction.js';
 
 /** What a login may take. Nothing here reports, measures or breaks anything: that is for the personas. */
-const SIGN_IN_ACTIONS = new Set([
-  ...['navigate', 'click', 'fill', 'select', 'pressKey', 'check', 'uncheck'],
-  ...['goBack', 'reload', 'scroll', 'waitFor'],
+const SIGN_IN_ACTIONS: ReadonlySet<string> = new Set<StepName>([
+  ...(['navigate', 'click', 'fill', 'select', 'pressKey', 'check', 'uncheck'] as const),
+  ...(['goBack', 'reload', 'scroll', 'waitFor'] as const),
 ]);
 
 const SIGNED_IN: ToolDefinition = {

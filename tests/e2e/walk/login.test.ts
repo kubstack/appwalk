@@ -99,7 +99,7 @@ test('runtime and generated login helpers pass the same login contract', async (
 
     const result = await login(runtimePage, 'https://app.test/', 'standard_user', 'secret');
     // Unlike the runtime login(), the generated helper takes no url — a generated spec always
-    // navigates itself (see src/codegen/spec.ts) before calling loginWithConfiguredCredentials.
+    // navigates itself (see src/codegen/flow-test.ts) before calling loginWithConfiguredCredentials.
     await generatedPage.goto('https://app.test/');
     await generatedAuth.loginWithConfiguredCredentials(generatedPage, 'default', PLACES);
 

@@ -1,6 +1,8 @@
 import { FAULT_LABELS } from '../browser/page-faults.js';
 import type { ToolDefinition } from '../providers/provider.js';
+import { EXPECTATION_ASSERTIONS } from '../expectation-matchers.js';
 import { BURST_MAX_COUNT, BURST_MIN_COUNT } from '../limits.js';
+import type { StepName } from './steps.js';
 
 const clickOptions = {
   button: { type: 'string', enum: ['left', 'right', 'middle'] },
@@ -17,7 +19,8 @@ const locatorProp = {
   },
 };
 
-export const TOOL_DEFINITIONS: ToolDefinition[] = [
+/** The tools of the agent, one for each step in `steps.ts`. */
+export const TOOL_DEFINITIONS: Array<ToolDefinition & { name: StepName }> = [
   {
     name: 'navigate',
     description:
@@ -357,28 +360,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         },
         assertion: {
           type: 'string',
-          enum: [
-            'visible',
-            'appeared',
-            'stayed',
-            'hidden',
-            'containsText',
-            'urlContains',
-            'urlEquals',
-            'value',
-            'checked',
-            'unchecked',
-            'disabled',
-            'enabled',
-            'count',
-            'fitsWidth',
-            'lacksFault',
-            'keepsFocus',
-            'dialogSaid',
-            'fileContains',
-            'fileLacks',
-            'unknown',
-          ],
+          enum: EXPECTATION_ASSERTIONS,
         },
         locator: { ...locatorProp.locator },
         value: {

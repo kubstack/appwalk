@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { formatTestTitle } from '../codegen/spec.js';
+import { formatTestTitle } from '../codegen/test-title.js';
 import {
   buildExecutionReport,
   type ExecutionReport,
@@ -12,7 +12,7 @@ import {
 import { renderHtmlReport } from '../report/html-report.js';
 import { buildCoverage } from '../report/coverage.js';
 import type { EvidenceEntry } from '../evidence/log.js';
-import { actionLabel } from '../agent/action-labels.js';
+import { actionLabel } from '../agent/steps.js';
 import { personaGroupOf, PERSONAS } from '../agent/personas.js';
 import { pageFaultFindings, type RunPageFaults } from './page-fault-findings.js';
 import { ReportPictures } from './report-pictures.js';
