@@ -27,6 +27,7 @@ import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_CREATED_NUMBER_HELPER } from './templates/created-number-template.js';
 import { GENERATED_DIALOGS_HELPER } from './templates/dialogs-template.js';
 import { GENERATED_DOWNLOADS_HELPER } from './templates/downloads-template.js';
+import { GENERATED_REQUESTS_HELPER } from './templates/requests-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
@@ -210,6 +211,7 @@ interface TestSetup {
   trackPopups: boolean;
   watchesDialogs: boolean;
   readsDownloads: boolean;
+  settlesPages: boolean;
   emulation: readonly string[];
 }
 
@@ -217,7 +219,7 @@ function actionToStatement(
   name: string,
   input: Record<string, unknown>,
   result: EvidenceEntry['result'],
-  { fixtureScenario, trackPopups, watchesDialogs, readsDownloads, emulation }: TestSetup,
+  { fixtureScenario, trackPopups, watchesDialogs, readsDownloads, settlesPages, emulation }: TestSetup,
 ): string | null {
   const locatorExpr = () => toLocatorExpression(input.locator as string);
   const sourceLocatorExpr = () => toLocatorExpression(input.source as string);
@@ -283,7 +285,7 @@ function actionToStatement(
     // `page.context().newPage()` — Playwright rejects a second page on the implicit context every page
     // in this codebase is created with ("Please use browser.newContext()").
     case 'openInNewTab':
-      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext);${watchesDialogs ? ' dialogs.watch(newContext);' : ''} ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
+      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext);${watchesDialogs ? ' dialogs.watch(newContext);' : ''}${settlesPages ? ' requests.watch(newContext);' : ''} ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
     // A genuine second page of the *same* context — real, live-shared cookies/localStorage, like two
     // real browser tabs — rather than a storageState clone into a fresh context. `tabs` maps every tab
     // id ever opened to its page, mirroring the runtime tab registry: the id formula
@@ -299,7 +301,7 @@ function actionToStatement(
     // Closes just the context, not the shared `browser` fixture the test runner owns — closing that
     // would break the runner, not just this one test's simulated "browser restart".
     case 'reopenBrowser':
-      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); await page.context().close(); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext);${watchesDialogs ? ' dialogs.watch(newContext);' : ''} ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
+      return `{ const url = page.url(); const storageState = await page.context().storageState({ indexedDB: true }); await page.context().close(); const newContext = await browser.newContext(${generatedContextOptions(emulation)}); ownedContexts.push(newContext);${watchesDialogs ? ' dialogs.watch(newContext);' : ''}${settlesPages ? ' requests.watch(newContext);' : ''} ${fixtureScenario ? `await installFixtures(newContext, loadScenario('${escapeJsString(fixtureScenario)}'));` : ''} page = await newContext.newPage(); await page.goto(url);${trackPopups ? ' registerPopupPage(page);' : ''} }`;
     case 'scroll':
       return input.locator
         ? `await ${locatorExpr()}.scrollIntoViewIfNeeded();`
@@ -429,6 +431,29 @@ function checkStatements(
       problemChecks?.has(other) && other.result?.expectation?.expectationIndex === observation.expectationIndex,
   );
   return showsWrongResult ? [] : [statement];
+}
+
+/**
+ * Whether a check says something only once the page has settled. A measurement is taken of whatever is there, so right
+ * after an action it holds on a page whose styles are still to come. And what a problem gets wrong is often right for a
+ * moment, as a list with the first of two doubled entries. The run looks at a settled page, so its test has to as well.
+ */
+function needsSettledPage(entry: EvidenceEntry, problemChecks: ProblemChecks): boolean {
+  return (
+    isMeasured(validateCodegenExpectation(entry.result?.expectation)?.assertion) || Boolean(problemChecks?.has(entry))
+  );
+}
+
+/** The lines of the checks after one step, which wait once for the page to settle before the first that needs it. */
+function settledFirst(checks: ReadonlyArray<{ needsSettling: boolean; lines: string[] }>): string[] {
+  const first = checks.findIndex(({ needsSettling, lines }) => needsSettling && lines.length > 0);
+  return checks.flatMap(({ lines }, index) => (index === first ? ['await requests.settled(page);', ...lines] : lines));
+}
+
+/** Whether a flow has a check that waits for the page to settle. */
+function settlesPages(flow: FlowEntries): boolean {
+  const problemChecks = problemChecksIn(flow.entries, flow);
+  return flow.entries.some((entry) => needsSettledPage(entry, problemChecks));
 }
 
 /** The checks to write after each step, both by their position: after the step itself, but for `appeared` after the action
@@ -889,7 +914,9 @@ function flowToTest(
   const dialogSetup = watchesDialogs ? ['const dialogs = new Dialogs(page.context());'] : [];
   const checksFiles = readsDownloads(toolCalls);
   const downloadSetup = checksFiles ? ['const downloads = new Downloads();'] : [];
-  const problemChecks = problemChecksIn(entries, flow);
+  const problemChecks = problemChecksIn(toolCalls, flow);
+  const waitsForPages = settlesPages(flow);
+  const requestSetup = waitsForPages ? ['const requests = new Requests(page.context());'] : [];
   // Preserve the original timeline: an expectation may describe an intermediate state (e.g. an
   // item is present in the cart) and must run before later actions navigate away from that state.
   // An element that was gone again when it was checked is checked where it was there.
@@ -905,6 +932,7 @@ function flowToTest(
     trackPopups: needsTabRegistry,
     watchesDialogs,
     readsDownloads: checksFiles,
+    settlesPages: waitsForPages,
     emulation,
   };
   const bodyLines = toolCalls
@@ -919,10 +947,14 @@ function flowToTest(
       ...createdNumbers.flatMap(({ afterStep, pattern }, number) =>
         afterStep === index && pattern !== undefined ? [readCreatedNumber(number, pattern)] : [],
       ),
-      ...(checksAt.get(index) ?? [])
-        .flatMap((at) => checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, numbersMayChange(at)))
-        // What a check saw after an earlier step can name a number that the test reads only later.
-        .filter((line) => createdNumbersIn(line).every((number) => createdNumbers[number]!.afterStep <= index)),
+      ...settledFirst(
+        (checksAt.get(index) ?? []).map((at) => ({
+          needsSettling: needsSettledPage(toolCalls[at]!, problemChecks),
+          lines: checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, numbersMayChange(at))
+            // What a check saw after an earlier step can name a number that the test reads only later.
+            .filter((line) => createdNumbersIn(line).every((number) => createdNumbers[number]!.afterStep <= index)),
+        })),
+      ),
     ])
     .filter((line): line is string => line !== null)
     .map((line) => resolveCredentialReferences(line, accountName));
@@ -999,6 +1031,7 @@ function flowToTest(
       ...tabRegistrySetup,
       ...dialogSetup,
       ...downloadSetup,
+      ...requestSetup,
       ...(fixtureScenario
         ? [`await installFixtures(page.context(), loadScenario('${escapeJsString(fixtureScenario)}'));`]
         : []),
@@ -1024,6 +1057,7 @@ ${indentedBody}
     ...tabRegistrySetup,
     ...dialogSetup,
     ...downloadSetup,
+    ...requestSetup,
     ...(fixtureScenario
       ? [
           `const responseFixtures = loadScenario('${escapeJsString(fixtureScenario)}');`,
@@ -1215,6 +1249,8 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   const hasFileChecks = flows.some((flow) => readsDownloads(flow.entries));
   if (hasFileChecks) parts.push("import { Downloads } from './downloads.js';");
   if (hasDialogs) parts.push("import { Dialogs } from './dialogs.js';");
+  const hasSettledChecks = flows.some(settlesPages);
+  if (hasSettledChecks) parts.push("import { Requests } from './requests.js';");
   const readsCreatedNumbers = flows.some(({ createdNumbers = [] }) => createdNumbers.length > 0);
   if (readsCreatedNumbers) parts.push("import { createdNumber } from './created-number.js';");
   if (hasDownload) parts.push("import { stat } from 'node:fs/promises';");
@@ -1297,6 +1333,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
       { relativePath: 'consent.ts', content: GENERATED_CONSENT_HELPER },
       ...(hasFileChecks ? [{ relativePath: 'downloads.ts', content: GENERATED_DOWNLOADS_HELPER }] : []),
       ...(hasDialogs ? [{ relativePath: 'dialogs.ts', content: GENERATED_DIALOGS_HELPER }] : []),
+      ...(hasSettledChecks ? [{ relativePath: 'requests.ts', content: GENERATED_REQUESTS_HELPER }] : []),
       ...(readsCreatedNumbers ? [{ relativePath: 'created-number.ts', content: GENERATED_CREATED_NUMBER_HELPER }] : []),
       ...(needsCredentialFiles
         ? [
