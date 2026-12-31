@@ -76,8 +76,9 @@ export interface ExplorationBatch {
   args: RunOptions;
   evidencePath: string;
   runs: ExplorationRun[];
-  allEntries: EvidenceEntry[];
   confirmedFlows: ConfirmedFlow[];
+  /** What of the evidence file cannot be read back. The runs keep all of it in memory, so only a later `generate` is
+   * affected. */
   evidenceIssues: EvidenceReadIssue[];
   /** The signal that cancelled the execution, once the user did; set by the caller that handles signals. */
   cancelledBy?: 'SIGINT' | 'SIGTERM';
@@ -245,6 +246,16 @@ function discardEmptyExecution(directory: string, evidencePath: string): void {
   if (readdirSync(directory).length === 0) rmdirSync(directory);
 }
 
+/** Finds out right away what a later `generate` could not read. */
+function unreadableEvidence(evidencePath: string): EvidenceReadIssue[] {
+  const { issues } = readEvidenceLog(evidencePath);
+  if (issues.length > 0) {
+    appLogger.warn(`Evidence warning: ${issues.length} issue${issues.length === 1 ? '' : 's'}, see the report`);
+    appLogger.debug('evidence.unreadable', 'Not all of the evidence can be read back', { issues });
+  }
+  return issues;
+}
+
 /** Lets every configured run explore. Throws a NotOpenedError when none of them got to open the
  * application.
  * `redactor` is the one the rest of the execution (its log) uses too, so what a run learns, such as a session, is
@@ -356,14 +367,7 @@ export async function exploreRuns(
     throw new NotOpenedError(nothingOpened(runs), runs[0]?.notOpened ?? args.url);
   }
 
-  const evidence = readEvidenceLog(evidencePath);
-  if (evidence.issues.length > 0) {
-    appLogger.warn(
-      `Evidence warning: skipped ${evidence.issues.length} malformed record${evidence.issues.length === 1 ? '' : 's'}`,
-    );
-    appLogger.debug('evidence.records_skipped', 'Malformed evidence records were skipped', { issues: evidence.issues });
-  }
-  const allEntries = evidence.entries;
+  const evidenceIssues = unreadableEvidence(evidencePath);
   const confirmedFlows = runs.flatMap((run) =>
     run.confirmedFlows.map((flow) => ({
       ...flow,
@@ -375,9 +379,8 @@ export async function exploreRuns(
     args,
     evidencePath,
     runs,
-    allEntries,
     confirmedFlows,
-    evidenceIssues: evidence.issues,
+    evidenceIssues,
     redactor,
   };
 }

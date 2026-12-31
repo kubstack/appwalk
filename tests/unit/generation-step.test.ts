@@ -75,7 +75,6 @@ function withBatch(
         args,
         evidencePath: join(directory, 'evidence.jsonl'),
         runs,
-        allEntries: [],
         confirmedFlows: runsOfFlows.flat(),
         evidenceIssues: [],
         redactor: new Redactor(),

@@ -37,7 +37,8 @@ export interface EvidenceEntry {
 }
 
 export interface EvidenceReadIssue {
-  line: number;
+  /** The record it is about; absent when it is about the file as a whole. */
+  line?: number;
   reason: string;
 }
 
@@ -61,13 +62,25 @@ export class EvidenceLog {
   }
 }
 
+function readLines(path: string): string[] {
+  if (statSync(path).size > MAX_ARTIFACT_FILE_BYTES) {
+    throw new Error(
+      `the file exceeds the ${MAX_ARTIFACT_FILE_BYTES} byte safety limit, so \`generate\` cannot make tests from it`,
+    );
+  }
+  return readFileSync(path, 'utf-8').split('\n');
+}
+
+/** Never throws: what cannot be read is an issue, and whether that matters is for the caller to say. */
 export function readEvidenceLog(path: string): EvidenceReadResult {
   const entries: EvidenceEntry[] = [];
   const issues: EvidenceReadIssue[] = [];
-  if (statSync(path).size > MAX_ARTIFACT_FILE_BYTES) {
-    throw new Error(`Evidence file exceeds the ${MAX_ARTIFACT_FILE_BYTES} byte safety limit: ${path}`);
+  let lines: string[];
+  try {
+    lines = readLines(path);
+  } catch (error) {
+    return { entries, issues: [{ reason: error instanceof Error ? error.message : String(error) }] };
   }
-  const lines = readFileSync(path, 'utf-8').split('\n');
 
   for (const [index, line] of lines.entries()) {
     if (line.trim().length === 0) continue;

@@ -127,7 +127,6 @@ export function exploredBatch(directory: string, options: ExploredBatchOptions):
     args,
     evidencePath: join(directory, 'evidence.jsonl'),
     runs,
-    allEntries: runs.flatMap((run) => run.allEntries),
     confirmedFlows: runs.flatMap((run) => run.confirmedFlows),
     evidenceIssues: [],
     redactor: new Redactor(),
@@ -191,7 +190,10 @@ export function generateBothWays(options: ExploredBatchOptions = {}): GeneratedB
     const batch = exploredBatch(exploreDirectory, options);
     writeFileSync(
       join(exploreDirectory, 'evidence.jsonl'),
-      batch.allEntries.map((e) => JSON.stringify(e)).join('\n') + '\n',
+      batch.runs
+        .flatMap((run) => run.allEntries)
+        .map((e) => JSON.stringify(e))
+        .join('\n') + '\n',
     );
     const manifestPath = writeDiscoveryArtifacts(batch);
     generateTestSuite(batch, { ...batch.args, output: runDirectory });

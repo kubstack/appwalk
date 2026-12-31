@@ -95,6 +95,7 @@ const NETWORK_ENTRY: FieldChecks<NetworkEntry> = {
   url: requiredString,
   status: optionalStatus,
   bodyReadTimedOut: optionalBoolean,
+  bodyTooLarge: optionalBoolean,
   simulated: optionalBoolean,
   fromScript: optionalBoolean,
   body: optional(jsonValue),

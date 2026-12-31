@@ -14,7 +14,10 @@ test('generate refuses an e-mail without a password, as run does', () => {
     const batch = exploredBatch(directory, { runs: 1 });
     writeFileSync(
       join(directory, 'evidence.jsonl'),
-      batch.allEntries.map((entry) => JSON.stringify(entry)).join('\n') + '\n',
+      batch.runs
+        .flatMap((run) => run.allEntries)
+        .map((entry) => JSON.stringify(entry))
+        .join('\n') + '\n',
     );
     writeDiscoveryArtifacts(batch);
     for (const credentials of [

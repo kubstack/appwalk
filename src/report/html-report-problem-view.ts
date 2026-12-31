@@ -27,7 +27,7 @@ function renderExecutionIssues(view: ReportView): string {
       })),
     ...view.report.issues.map((issue) => ({
       tone: issue.severity === 'error' ? 'bad' : 'check',
-      text: `${issue.source === 'evidence' && issue.line !== undefined ? `Evidence line ${issue.line}: ` : ''}${escapeHtml(issue.message)}`,
+      text: `${issue.source === 'evidence' ? `Evidence${issue.line === undefined ? '' : ` line ${issue.line}`}: ` : ''}${escapeHtml(issue.message)}`,
     })),
   ];
   if (issues.length === 0) return '';
