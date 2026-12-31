@@ -64,6 +64,9 @@ export interface LoopResult {
   /** The request that almost every action needed and the safety policy stopped ("POST" and the address), if there is one
    * (see `SharedAddress`). */
   sharedAddress?: string;
+  /** What the agent says of the part of the scope that it did not finish, when the exploration
+   * ended with that. */
+  notFinished?: string;
   /** Why the exploration ended early, when `stopReason` is `error`. The flows completed before it are still in
    * `flows`: an error ends the exploration, it does not erase what it had already found. */
   error?: string;

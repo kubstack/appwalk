@@ -1440,3 +1440,37 @@ test('a check under the number of an expectation that does not exist is refused,
     assert.equal(free.history[0]!.result?.expectation?.status, 'met');
   });
 });
+
+test('a persona that has no actions left for a part of the scope says which one, after being asked', async () => {
+  const notTested = (id: string, summary: string): ProviderTurn => ({
+    type: 'tool_call',
+    toolCall: { id, name: 'flowComplete', input: { summary, outcome: 'not_tested' } },
+  });
+  const first = [clickTurn('1'), completeTurn('2'), notTested('3', 'The budget is used up.')];
+  const cases: Array<{ label: string; scope?: string; then: ProviderTurn[]; notFinished?: string; flows: number }> = [
+    {
+      label: 'said again',
+      scope: 'Order and pay',
+      then: [notTested('4', 'Paying was not reached.')],
+      notFinished: 'Paying was not reached.',
+      flows: 1,
+    },
+    { label: 'nothing is left', scope: 'Order and pay', then: [{ type: 'text', text: 'All tried.' }], flows: 1 },
+    { label: 'it went on', scope: 'Order and pay', then: [clickTurn('4'), completeTurn('5')], flows: 2 },
+    {
+      label: 'the last flow ended without its result',
+      scope: 'Order and pay',
+      then: [clickTurn('4'), clickTurn('5'), clickTurn('6'), clickTurn('7'), notTested('8', 'Paying was not reached.')],
+      notFinished: 'Paying was not reached.',
+      flows: 2,
+    },
+    { label: 'no scope', then: [notTested('4', 'Nothing left.'), notTested('5', 'Nothing left.')], flows: 1 },
+  ];
+  for (const { label, scope, then, notFinished, flows } of cases) {
+    await withShop(async (page) => {
+      const result = await runAgentLoop(page, new ScriptedProvider([...first, ...then]), { maxSteps: 5, scope });
+      assert.equal(result.notFinished, notFinished, label);
+      assert.equal(result.flows.length, flows, label);
+    });
+  }
+});
