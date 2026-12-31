@@ -116,7 +116,7 @@ test('a test of a problem fails until it is fixed, also when the page looks righ
   }
 });
 
-/** Notes that come a moment after the page, and that stay when they are deleted once `broken` is set. */
+/** Notes that come a moment after the page, are deleted a moment after the click, and stay once `broken` is set. */
 function notesApplication() {
   const state = { broken: false, notes: [] as string[] };
   const server = createServer((req, res) => {
@@ -127,6 +127,7 @@ function notesApplication() {
         const load = async () => { const notes = await (await fetch('/notes')).json();
           list.replaceChildren(...notes.map((text) => Object.assign(document.createElement('li'), { textContent: text }))); };
         const send = async (method) => {
+          if (method === 'DELETE') await new Promise((resolve) => setTimeout(resolve, 100));
           await fetch('/notes', { method, body: method === 'POST' ? document.querySelector('input').value : undefined });
           if (method === 'POST') await load(); else list.replaceChildren(); };
         load();</script>`);
@@ -147,7 +148,7 @@ function notesApplication() {
   return { server, state };
 }
 
-test('a test that something is gone fails when it comes back with the data of the page', async () => {
+test('a test that something is gone lets the page save it first, and fails when it comes back with the data', async () => {
   const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-run-'));
   const { server, state } = notesApplication();
   const base = `http://127.0.0.1:${await listen(server)}`;

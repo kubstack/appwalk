@@ -450,10 +450,25 @@ function needsSettledPage(entry: EvidenceEntry, problemChecks: ProblemChecks): b
   return isMeasured(observation.assertion) || holdsBeforeLoading(observation) || Boolean(problemChecks?.has(entry));
 }
 
+const SETTLED = 'await requests.settled(page);';
+
+/** The steps that leave the document that is open. */
+const LEAVES_DOCUMENT = new Set(['reload', 'navigate', 'goBack', 'goForward', 'openInNewTab', 'reopenBrowser']);
+
+/**
+ * Whether a step leaves the page right after one that may still be saving something there. The browser drops what the
+ * page has not sent yet, so the test would look for a change that was never made. The run waits after every step.
+ */
+function cutsOffAnswers(toolCalls: readonly EvidenceEntry[], index: number): boolean {
+  if (!LEAVES_DOCUMENT.has(toolCalls[index]!.toolCall!.name)) return false;
+  const before = toolCalls.slice(0, index).findLast(({ toolCall }) => !LOOKING.has(toolCall!.name));
+  return before !== undefined && !LEAVES_DOCUMENT.has(before.toolCall!.name);
+}
+
 /** The lines of the checks after one step, which wait once for the page to settle before the first that needs it. */
 function settledFirst(checks: ReadonlyArray<{ needsSettling: boolean; lines: string[] }>): string[] {
   const first = checks.findIndex(({ needsSettling, lines }) => needsSettling && lines.length > 0);
-  return checks.flatMap(({ lines }, index) => (index === first ? ['await requests.settled(page);', ...lines] : lines));
+  return checks.flatMap(({ lines }, index) => (index === first ? [SETTLED, ...lines] : lines));
 }
 
 /** Whether a flow has a check that waits for the page to settle. */
@@ -947,6 +962,7 @@ function flowToTest(
   };
   const bodyLines = toolCalls
     .flatMap((entry, index) => [
+      waitsForPages && cutsOffAnswers(toolCalls, index) ? SETTLED : null,
       actionToStatement(
         entry.toolCall!.name,
         validateCodegenToolInput(entry.toolCall!.name, entry.toolCall!.input),
