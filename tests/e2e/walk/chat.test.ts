@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -23,6 +23,8 @@ interface Chat {
   run: Chat['call'];
   act: (action: string, input?: Record<string, unknown>) => Promise<string>;
   /** Starts the walk with one program that stays open and gets the other commands as lines. Returns all it printed. */
+  /** Everything about its walks that Appwalk keeps in the home folder, as one text. */
+  keptFiles: () => string;
   typeHere: (lines: Array<[command: string, rest?: string]>) => Promise<string>;
 }
 
@@ -133,8 +135,13 @@ async function withChat(use: (chat: Chat) => Promise<void>, variables: NodeJS.Pr
       program.on('exit', () => done(printed));
       for (const [command, rest = ''] of lines) program.stdin.write(`${command} ${walks.at(-1)} ${rest}\n`);
     });
+  const keptFiles: Chat['keptFiles'] = () =>
+    readdirSync(join(home, '.appwalk'), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'))
+      .join('\n');
   try {
-    await use({ site, writes, fromOtherSite, call, run, act, typeHere });
+    await use({ site, writes, fromOtherSite, call, run, act, keptFiles, typeHere });
   } finally {
     await Promise.all(walks.map((walk) => call('stop', walk)));
     app.closeAllConnections();
@@ -203,7 +210,10 @@ describe('appwalk chat', { concurrency: true }, () => {
       await act('click', openOrder);
       assert.match((await run('finish')).text, /Not ended yet: [^\n]*not recorded/);
       const { text } = await run('stop');
-      assert.match(text, /to check by hand\n1\. The order has no way back\.\n\s+Found by: Noah, the Newcomer/);
+      assert.match(
+        text,
+        /to check by hand\n<page_content>\n1\. The order has no way back\.\n\s+Found by: Noah, the Newcomer/,
+      );
       assert.match(text, /start at http:\S+\n\s+1\) Click role=link\[name="Open order"\]/);
       assert.match(text, /Mia, the Mobile Baseline\n\s+- 1 step\(s\) whose result was not recorded/);
       assert.match(text, /stopped before the end/);
@@ -290,7 +300,7 @@ describe('appwalk chat', { concurrency: true }, () => {
   });
 
   test('a signed-in walk tries changed server responses that the assistant proposes', async () => {
-    await withChat(async ({ site, run, act }) => {
+    await withChat(async ({ site, run, act, keptFiles }) => {
       const auth = { email: 'buyer@shop.test', password: PASSWORD };
       const settings = { url: `${site}/account`, auth, runs: [{ persona: 'rosa' }], responses: { maxVariants: 1 } };
       const prepared = await run('prepare', JSON.stringify(settings));
@@ -316,6 +326,17 @@ describe('appwalk chat', { concurrency: true }, () => {
       );
       const report = /^Report: (.*)$/m.exec(text)![1]!;
       for (const seen of [prepared.text, text, readFileSync(report, 'utf8')]) assert.ok(!seen.includes(PASSWORD));
+
+      const again = await run('start');
+      assert.equal(again.failed, true, 'a finished walk no longer has the login');
+      assert.match(again.text, /removed the login[\s\S]*`prepare walk-/);
+      assert.match(again.text, /^This walk has finished/);
+      assert.ok(!keptFiles().includes(PASSWORD));
+
+      await run('prepare', JSON.stringify(settings));
+      await run('start');
+      await run('stop');
+      assert.match((await run('start')).text, /Your account/, 'a stopped one still has it');
     });
   });
 
@@ -351,8 +372,12 @@ describe('appwalk chat', { concurrency: true }, () => {
       const folder = dirname(/^Report: (.*)$/m.exec(text)![1]!);
       assert.match(readFileSync(join(folder, '.storage-state.default.json'), 'utf8'), /"shop"/);
 
-      // The same walk again has its session already, unless the login is another one.
-      assert.match((await run('start')).text, /You explore a web application/);
+      assert.match((await run('start')).text, /textbox "Code"/, 'a finished walk no longer has the session');
+      await act('fill', { locator: 'role=textbox[name="Code"]', value: '4711' });
+      await act('click', { locator: 'role=button[name="Go"]' });
+      await act('signedIn', greeting);
+      await run('stop');
+      assert.match((await run('start')).text, /You explore a web application/, 'a stopped one still has it');
     });
   });
 
@@ -360,13 +385,16 @@ describe('appwalk chat', { concurrency: true }, () => {
     await withChat(async ({ site, fromOtherSite, run, act }) => {
       const settings = { url: `${site}/`, runs: [{ persona: 'noah' }], safety: { loadOnlyFrom: [] } };
       await run('prepare', JSON.stringify(settings));
-      assert.match((await run('start')).text, /Left out, [^\n]*http:\/\/localhost:\d+ \(script\)/);
+      assert.match((await run('start')).text, /Left out, [^\n]*\n<page_content>\nhttp:\/\/localhost:\d+ \(script\)/);
       await act('click', openOrder);
       await act('verifyExpectation', paid);
       await act('flowComplete', asExpected);
       const { text } = await run('finish');
       assert.match(text, /Open an order: works, and worked again/);
-      assert.match(text, /without what they load from other sites: http:\/\/localhost:\d+ \(script\)/);
+      assert.match(
+        text,
+        /without what they load from other sites[^]*<page_content>\nhttp:\/\/localhost:\d+ \(script\)/,
+      );
       const report = /^Report: (.*)$/m.exec(text)![1]!;
       assert.match(readFileSync(report, 'utf8'), /Pages were shown without what they load from 1 other site/);
       assert.deepEqual(fromOtherSite, []);
@@ -385,7 +413,7 @@ describe('appwalk chat', { concurrency: true }, () => {
         return { clicked, text, report: readFileSync(/^Report: (.*)$/m.exec(text)![1]!, 'utf8') };
       };
       const counted = await walk();
-      assert.ok(counted.clicked.includes(`would have sent to the application: POST ${site}/visits.`));
+      assert.ok(counted.clicked.includes(`would have sent to the application:\n<page_content>\nPOST ${site}/visits\n`));
       assert.ok(counted.text.includes(`the same result when repeated, but Appwalk did not send POST ${site}/visits`));
       assert.match(counted.text, /offer to walk again with the address in `safety\.allow`, on a test copy/);
       assert.match(counted.text, /offer to walk again with it in `safety\.ignoreBlocked`/);

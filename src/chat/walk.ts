@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { LaunchOptions } from 'playwright';
+import { pageContent } from '../agent/page-content.js';
 import { NotOpenedError } from '../browser/open-page.js';
 import type { CliArgs } from '../cli/args.js';
 import { createExecutionDirectory } from '../cli/execution.js';
@@ -17,6 +18,8 @@ import { signIn, type SignInOptions } from './sign-in.js';
 export interface Answer {
   text: string;
   failed?: boolean;
+  /** The walk came to its own end, so nobody will go on with it: it was not stopped, left or ended by an error. */
+  completed?: boolean;
 }
 
 export interface WalkPlan {
@@ -38,6 +41,7 @@ export class Walk {
   private over: Answer | undefined;
   private directory = '';
   private idleTimer: NodeJS.Timeout | undefined;
+  private abandoned = false;
 
   /** After `idleMs` without a command the walk takes it that nobody comes back, ends, and closes its browser. */
   constructor(
@@ -51,7 +55,7 @@ export class Walk {
         appLogger.error(logError(error));
         const reason = redactor.text(error instanceof Error ? error.message : String(error));
         const advice = error instanceof NotOpenedError ? adviceOnAccess(error.url) : '';
-        return { text: [`The walk failed: ${reason}`, advice].filter(Boolean).join('\n\n'), failed: true };
+        return { text: [`The walk failed: ${pageContent(reason)}`, advice].filter(Boolean).join('\n\n'), failed: true };
       })
       .then((answer) => {
         this.over = answer;
@@ -84,8 +88,13 @@ export class Walk {
     if (this.over) return this.over;
     const question = full ? this.agent.pendingQuestionInFull : this.agent.pendingQuestion;
     if (!question) return STILL_WORKING;
-    this.idleTimer = setTimeout(() => this.agent.leave(), this.idleMs);
+    this.idleTimer = setTimeout(() => this.abandon(), this.idleMs);
     return { text: this.withPicture(question) };
+  }
+
+  private abandon(): void {
+    this.abandoned = true;
+    this.agent.leave();
   }
 
   private assertOngoing(): void {
@@ -137,6 +146,9 @@ export class Walk {
     };
     const batch = await exploreRuns(args, execution.id, signal, redactor, driver);
     const { report } = finishExecution(batch, args, execution);
-    return { text: describeResult(report, this.directory) };
+    return {
+      text: describeResult(report, this.directory),
+      completed: !this.abandoned && !report.summary.cancelled,
+    };
   }
 }

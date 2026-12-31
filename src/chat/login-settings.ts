@@ -48,6 +48,23 @@ export function sameLogins(one: Settings, other: Settings): boolean {
   return key(one) === key(other);
 }
 
+/** The settings without the logins that hold a password, or the same object when none does. */
+export function withoutPasswords(settings: Settings): Settings {
+  const withPassword = Object.entries(loginsOf(settings))
+    .filter(([, login]) => isRecord(login) && 'password' in login)
+    .map(([account]) => account);
+  if (withPassword.length === 0) return settings;
+  const { auth, accounts, ...rest } = settings;
+  const kept = isRecord(accounts)
+    ? Object.fromEntries(Object.entries(accounts).filter(([account]) => !withPassword.includes(account)))
+    : {};
+  return {
+    ...rest,
+    ...(auth !== undefined && !withPassword.includes(DEFAULT_ACCOUNT) ? { auth } : {}),
+    ...(Object.keys(kept).length > 0 ? { accounts: kept } : {}),
+  };
+}
+
 function loginsOf({ auth, accounts }: Settings): Settings {
   return { ...(isRecord(accounts) ? accounts : {}), [DEFAULT_ACCOUNT]: auth };
 }

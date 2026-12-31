@@ -5,6 +5,7 @@ import type { Logger } from '../logging/logger.js';
 import { LOGIN_CONTRACT } from './login-contract.js';
 import { dismissKnownConsentBanner } from './consent.js';
 import { arrive, openStartPage } from './open-page.js';
+import { assertEntryAllowed, createOriginPolicy, type OriginPolicy } from '../safety/origin-policy.js';
 import { settle } from './settle.js';
 
 /** The site turned the login away without asking for the password again, as it does after too many of them. */
@@ -12,6 +13,13 @@ export class LoginRefusedError extends Error {
   constructor() {
     super(LOGIN_CONTRACT.errors.refused);
   }
+}
+
+export interface LoginOptions {
+  logger?: Logger;
+  /** Where the login may be entered. A link on the page can lead anywhere; by default it is the site of the address. */
+  policy?: OriginPolicy;
+  refusedRetryMs?: number;
 }
 
 /** Sites that limit logins mostly count them by the minute. */
@@ -45,18 +53,18 @@ export async function login(
   url: string,
   username: string,
   password: string,
-  logger?: Logger,
-  refusedRetryMs = REFUSED_LOGIN_RETRY_MS,
+  { logger, policy = createOriginPolicy(url), refusedRetryMs = REFUSED_LOGIN_RETRY_MS }: LoginOptions = {},
 ): Promise<StepResult> {
+  const attempt = () => loginOnce(page, url, username, password, policy, logger);
   try {
-    return await loginOnce(page, url, username, password, logger);
+    return await attempt();
   } catch (error) {
     // Every persona and every first replay signs in, which can be more than a site allows in a short time. After
     // wrong credentials a site asks for the password again, which is another error and is not tried twice.
     if (!(error instanceof LoginRefusedError)) throw error;
     logger?.info(`The site refused the login. Trying once more in ${Math.round(refusedRetryMs / 1000)} seconds.`);
     await page.waitForTimeout(refusedRetryMs);
-    return loginOnce(page, url, username, password, logger);
+    return attempt();
   }
 }
 
@@ -65,6 +73,7 @@ async function loginOnce(
   url: string,
   username: string,
   password: string,
+  policy: OriginPolicy,
   logger?: Logger,
 ): Promise<StepResult> {
   logger?.debug('auth.login_started', 'Login started', { url });
@@ -73,8 +82,11 @@ async function loginOnce(
   await dismissKnownConsentBanner(page);
   try {
     await openLoginForm(page);
+    assertEntryAllowed(policy, page.url(), 'Login');
     const usernameFirst = await usernameComesFirst(page);
     if (usernameFirst) await submitUsername(page, username);
+    // The site may ask for the password at an address of its own.
+    assertEntryAllowed(policy, page.url(), 'Login');
     // Some applications take the form away at once and only then wait for the server. Whoever leaves the page or saves
     // its session before the answer is not signed in.
     await settle(page, () => submitPassword(page, usernameFirst ? undefined : username, password));

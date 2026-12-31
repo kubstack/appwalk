@@ -11,8 +11,8 @@ import type { Redactor } from '../security/redaction.js';
  * the generated test turns back into the address.
  */
 export function toPersistedAddress(address: string, redactor: Redactor, credentials: Credentials): string {
-  const redacted = redactor.url(address);
-  return redacted === address ? address : redactor.url(referenceCredentialsInAddress(address, credentials));
+  if (redactor.url(address) === address) return referenceCredentialsInAddress(address, {});
+  return redactor.url(referenceCredentialsInAddress(address, credentials));
 }
 
 /**
@@ -28,7 +28,8 @@ export function toPersistedEntry(entry: EvidenceEntry, redactor: Redactor, crede
     ? { ...entry.toolCall, input: referenceCredentials(entry.toolCall.input, credentials) }
     : undefined;
 
-  let result = entry.result;
+  // What the page showed holds no reference, only text that may look like one.
+  let result = entry.result && referenceCredentials(entry.result, {});
   if (toolCall?.name === 'verifyExpectation' && result?.expectation) {
     // The expectation echoes its tool input and the loop had already blanked its own copy; take the echoed
     // fields from the referenced input, and keep everything the loop derived (status, detail).

@@ -14,6 +14,7 @@ appwalk-output/
     discovered.spec.ts       # only when run generated confirmed flows
     consent.ts                # shared helper that dismisses a known consent banner; always generated with the spec
     auth.ts                   # shared credential login helper, when credentials are used
+    .gitignore                # keeps the files with a login out of git, when there are any
     .secrets.json             # local credentials sidecar for every account, when credential login is used
     .storage-state.<account>.json  # copied pre-authenticated browser state of an account that uses --storage-state
     downloads.ts              # keeps the text of the downloaded files, when a flow checked what is in one
@@ -39,8 +40,8 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | `evidence.jsonl`                | Debugging and forensic review | Append-only per-step browser evidence, tool calls, results, how long each took, network entries, console entries, and errors.                                                                       |
 | `discovered.spec.ts`            | Playwright users              | Generated tests for confirmed base and derived flows.                                                                                                                                               |
 | `auth.ts`                       | Playwright users              | Shared credential login helper used by generated tests when email/password login is configured. A test signs in at `loginUrl`, if there is one.                                                     |
-| `.storage-state.<account>.json` | Local generated suite         | Copy of the pre-authenticated state of an account that signs in with a stored session; sensitive; add it to your `.gitignore` and never commit it.                                                  |
-| `.secrets.json`                 | Local generated suite         | `{ "accounts": { "<account>": { "username": …, "password": … } } }`, read by `auth.ts` from the folder of the running test; add it to your `.gitignore` and never commit it.                        |
+| `.storage-state.<account>.json` | Local generated suite         | Copy of the pre-authenticated state of an account that signs in with a stored session; sensitive; the `.gitignore` beside it keeps it out of git; never commit it.                                  |
+| `.secrets.json`                 | Local generated suite         | `{ "accounts": { "<account>": { "username": …, "password": … } } }`, read by `auth.ts` from the folder of the running test; the `.gitignore` beside it keeps it out of git; never commit it.        |
 | `downloads.ts`                  | Playwright users              | Keeps the text of the files a test downloads, for the checks of their content.                                                                                                                      |
 | `dialogs.ts`                    | Playwright users              | Answers the dialogs of the browser (alert, confirm, prompt) as the run did and keeps what they said for the checks.                                                                                 |
 | `requests.ts`                   | Playwright users              | Waits until a page has got what it asked for, before a check of its look or of a problem.                                                                                                           |
@@ -65,7 +66,7 @@ bodies, WebSocket payloads, and provider inputs pass through one redaction polic
 credentials and provider keys are replaced wherever they appear; sensitive object fields and URL
 parameters are redacted as well.
 
-A configured secret is also replaced in its URL-encoded, form-encoded and JSON-escaped forms. The secrets of the
+A configured secret is also replaced in its URL-encoded, form-encoded and JSON-escaped forms, and a password in any letter case and in base64 too. What the assistant of a chat types while it signs in step by step is treated as a secret as well. Not every form can be recognized: a password that an application shows cut, split or encoded in another way stays. Use an account made for testing, and look at a report before you share it. The secrets of the
 session a run starts with (of a supplied storage state or of a login) are replaced too, from the moment the browser
 has that session: every cookie value, and what localStorage and IndexedDB keep under a name that marks a secret
 (`token`, `auth`, `session`, `secret` and the like, at any depth of a stored object). The rest of that storage, such
@@ -93,6 +94,8 @@ able to reproduce them:
   account). Generating from stored evidence therefore needs that account's credentials.
   The address a flow starts on is stored the same way when it contains the login (`/users/<username>/`). A login name
   that the address you gave Appwalk already shows is not replaced anywhere: that address is written out as it is.
+  Only Appwalk makes references. The same characters on a page, or typed as they are, are stored as
+  `{{literal:credential:username}}` and are that text again in the generated test.
 - **What actually ran.** Replay is given the steps, and the address they start on, exactly as they were. They are held in
   memory for the length of the run and never written to disk. Stored evidence has had secrets taken out of
   it, so it describes a step without being able to reproduce it.

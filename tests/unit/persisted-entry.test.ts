@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toPersistedAddress, toPersistedEntry } from '../../src/cli/persisted-entry.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
-import { findCredentialReferences } from '../../src/security/credential-references.js';
+import { findCredentialReferences, restoreLiteralText } from '../../src/security/credential-references.js';
 import { Redactor } from '../../src/security/redaction.js';
 
 const credentials = { username: 'qa.tester@example.com', password: 's3cretpass-9X' };
@@ -131,4 +131,27 @@ test('an address keeps the login in it as a reference, also when the login is a 
   const query = persist('https://app.test/?who=marta&token=abc', 'marta');
   assert.deepEqual(findCredentialReferences(query), ['username'], 'also when the query is written anew');
   assert.doesNotMatch(query, /marta|abc/);
+});
+
+test('text that only looks like a reference stays text, in what was typed, seen and opened', () => {
+  const text = '{{credential:password}}';
+  const persisted = toPersistedEntry(
+    entry({
+      toolCall: { name: 'fill', input: { locator: '#a', value: `${text} by ${credentials.username}` } },
+      result: { url: 'https://app.test/', snapshot: `- text: "${text}"` },
+    }),
+    redactor,
+    credentials,
+  );
+  assert.deepEqual(findCredentialReferences(JSON.stringify(persisted)), ['username']);
+  assert.equal(
+    restoreLiteralText(persisted.toolCall!.input.value as string),
+    `${text} by {{credential:username}}`,
+    'and is the same text again in a test',
+  );
+
+  const address = `https://app.test/${REFERENCE}/`;
+  const opened = toPersistedAddress(address, redactor, credentials);
+  assert.deepEqual(findCredentialReferences(opened), []);
+  assert.equal(restoreLiteralText(opened), address);
 });

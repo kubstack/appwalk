@@ -15,7 +15,8 @@ import type { ToolCall } from '../providers/provider.js';
 import type { BrowserDialog, ExpectationAssertion, ExpectationObservation, StepResult } from '../types.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
-import { assertOriginAllowed } from '../safety/origin-policy.js';
+import { entersData } from './entering.js';
+import { assertEntryAllowed, assertOriginAllowed } from '../safety/origin-policy.js';
 import { checkDownloadedFile } from './file-check.js';
 import {
   downloadedFiles,
@@ -551,6 +552,7 @@ async function dispatchToolCall(
 ): Promise<ToolCallResult> {
   const { safety, browserRestartHooks, browserLifecycle, uploadInputs, checkTimeoutMs } = runtime;
   const input = call.input;
+  if (entersData(call)) assertEntryAllowed(safety?.originPolicy, page.url(), call.name);
   switch (call.name) {
     case 'navigate':
       assertOriginAllowed(safety?.originPolicy, input.url as string, 'navigate');

@@ -9,9 +9,16 @@ Appwalk uses [release-please](https://github.com/googleapis/release-please) for 
 3. When you're ready to ship what's in the Release PR:
    - Optionally curate `CHANGELOG.md` on that PR's branch for a cleaner entry (release-please's raw commit list is functional but verbose). Any manual edit is only safe if nothing else gets merged to `main` before you merge the Release PR — another push re-runs release-please and force-pushes the branch, wiping manual edits.
    - Merge the Release PR (squash). Repo rulesets require a review that, as sole maintainer, you can't give yourself — use the admin bypass option in the merge UI.
-4. Merging creates tag `vX.Y.Z` and a GitHub Release. The tag push triggers `.github/workflows/release.yml`, which typechecks, lints, builds, tests, packs, and publishes the packed file with `npm publish ./kubstack-appwalk-*.tgz --provenance --access public`. A plain `npm publish` is refused: it would list the bundled AI SDKs as dependencies again (see `scripts/bundled-packages.mjs`).
-5. Publishing authenticates via OIDC trusted publishing configured on npmjs.com (package settings → Trusted Publisher → GitHub Actions, repo `kubstack/appwalk`, workflow `release.yml`, "Allow npm publish" enabled) — no token involved.
+4. Merging creates tag `vX.Y.Z` and a GitHub Release. The tag push triggers `.github/workflows/release.yml`. Its job `publish` waits until you open the run on the Actions tab and choose **Review deployments**, tick `npm`, and **Approve and deploy**. It then typechecks, lints, builds, tests, packs, and publishes the packed file with `npm publish ./kubstack-appwalk-*.tgz --provenance --access public`. A plain `npm publish` is refused: it would list the bundled AI SDKs as dependencies again (see `scripts/bundled-packages.mjs`).
+5. Publishing authenticates via OIDC trusted publishing configured on npmjs.com (package settings → Trusted Publisher → GitHub Actions, repo `kubstack/appwalk`, workflow `release.yml`, environment `npm`, "Allow npm publish" enabled) — no token involved.
 6. After the package is on npm, the same workflow builds the [plugin](../docs/architecture.md#the-plugin) for exactly that version and pushes it to the branch `plugin`. Nobody edits that branch, and nothing else has a place there. If only this job fails, run it again: the package is already out and stays as it is.
+
+## Before a release
+
+- `NPM_BROWSER_VERSION` in `src/chat/browser.ts` is the exact version of `@sparticuz/chromium` that the chat installs where no other browser starts. When [a newer one](https://www.npmjs.com/package/@sparticuz/chromium) is out, try it on Linux: with no other browser installed, a walk has to open a page and take a picture of it. Raise the version only then.
+- The approval above comes from the [environment](https://github.com/kubstack/appwalk/settings/environments) `npm` of the repository, with the maintainer as its required reviewer. GitHub creates a missing environment by itself, without any reviewer, so it has to be there before the tag is.
+
+The actions in `.github/workflows` are pinned to a commit, with the version in a comment. Dependabot raises both.
 
 ## The plugin directories
 

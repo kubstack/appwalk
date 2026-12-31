@@ -20,7 +20,11 @@ import {
   generatedStorageStateFile,
   GENERATED_UPLOADS_DIRECTORY,
 } from './generated-file-names.js';
-import { findCredentialReferences, type CredentialKind } from '../security/credential-references.js';
+import {
+  findCredentialReferences,
+  restoreLiteralText,
+  type CredentialKind,
+} from '../security/credential-references.js';
 import { ENCODED_REDACTED_VALUE, REDACTED_VALUE, containsRedactedValue } from '../security/redaction.js';
 import { assertRelativeUploadPath, type UploadInputPolicy } from '../security/upload-inputs.js';
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
@@ -1004,12 +1008,15 @@ function flowToTest(
     needsOwnContext || needsBrowserFixture ? (needsOwnContext ? '{ browser }' : '{ page, browser }') : '{ page }';
   const signInUrl = account.loginUrl ?? options.url;
   const startUrl = flow.startUrl ?? options.url;
+  const entryPlaces = createOriginPolicy(options.url, options.allowedOrigins, account.loginUrl).entryPlaces.map(
+    (place) => `'${escapeJsString(place)}'`,
+  );
   const navigationLines = usesCredentialLogin(account)
     ? [
         `await page.goto('${escapeJsString(signInUrl)}');`,
         // A consent banner can cover the login form itself, so it must clear before login looks for one.
         'await dismissConsentBanner(page);',
-        `await loginWithConfiguredCredentials(page, '${escapeJsString(accountName)}');`,
+        `await loginWithConfiguredCredentials(page, '${escapeJsString(accountName)}', [${entryPlaces.join(', ')}]);`,
         ...(account.loginUrl || startUrl !== options.url
           ? [
               // Opening the page again would end a login that only the open page keeps.
@@ -1328,7 +1335,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   }
 
   return {
-    spec: parts.join('\n\n') + '\n',
+    spec: restoreLiteralText(parts.join('\n\n')) + '\n',
     artifacts: [
       { relativePath: 'consent.ts', content: GENERATED_CONSENT_HELPER },
       ...(hasFileChecks ? [{ relativePath: 'downloads.ts', content: GENERATED_DOWNLOADS_HELPER }] : []),

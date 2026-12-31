@@ -29,7 +29,7 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
   screenshots:
     'true: also give you a picture of the page after each action, for layout and graphics, and show each problem as a picture in the report. Default: false.',
   safety:
-    'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "ignoreBlocked": [addresses that may stay stopped without a result being left open], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API], "loadOnlyFrom": [other origins its pages may load from]}. Default: change nothing, and let the pages load what they ask for.',
+    'What Appwalk may change on the site, see below: {"allow": [addresses], "block": [addresses], "ignoreBlocked": [addresses that may stay stopped without a result being left open], "allowDestructive": true or false, "allowOrigins": [other origins of the same application, such as its API or a login on another domain], "loadOnlyFrom": [other origins its pages may load from]}. Default: change nothing, and let the pages load what they ask for.',
   auth: 'The login for the tested site, see below: {"email": user name or e-mail, "password": password, "loginUrl": address of the page with the login form, when it is not the start page}, {"signIn": true} to sign in step by step together with the user, or {"storageState": file with a stored Playwright session}. Default: visit without signing in.',
   accounts:
     'More logins by name, {"seller": {"email": ..., "password": ..., "loginUrl": ...}}, for an entry of runs that names one as its "account".',

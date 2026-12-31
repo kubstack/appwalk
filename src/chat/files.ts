@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { SessionFile } from './login-settings.js';
+import { withoutPasswords, type SessionFile } from './login-settings.js';
 
 /** What stays between two commands of a chat. It is on disk because the environment of a chat may end every program
  * while the user thinks about the setup or reads the result. */
@@ -21,6 +21,8 @@ export interface WalkFiles {
   log: string;
   /** Where the session of an account is stored that the assistant signed in to. */
   session: SessionFile;
+  /** Is there once the login of the walk was removed (`forgetLogin`). */
+  loginForgotten: string;
   /** Where the commands and the running walk leave messages for each other. */
   mailbox: string;
 }
@@ -34,6 +36,7 @@ export function walkFiles(name: string): WalkFiles {
     result: join(folder, 'result.txt'),
     log: join(folder, 'walk.log'),
     session: (account) => join(folder, `${SESSION}${account}.json`),
+    loginForgotten: join(folder, 'login-forgotten'),
     mailbox: join(folder, 'mailbox'),
   };
 }
@@ -44,14 +47,26 @@ export function newWalk(): WalkFiles {
 }
 
 /** Keeps the settings of a walk, which may hold a login. */
-export function saveSetup({ folder, setup }: WalkFiles, settings: Record<string, unknown>): void {
+export function saveSetup({ folder, setup, loginForgotten }: WalkFiles, settings: Record<string, unknown>): void {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
+  rmSync(loginForgotten, { force: true });
   writeFileSync(setup, JSON.stringify(settings), { mode: 0o600 });
 }
 
 /** Forgets the sessions stored for a walk, so that the assistant signs in again. */
 export function removeSessions({ folder }: WalkFiles): void {
   for (const name of readdirSync(folder)) if (name.startsWith(SESSION)) rmSync(join(folder, name));
+}
+
+/** Removes what a finished walk signed in with. One that was stopped or interrupted keeps it, so that its user can go on
+ * without giving the login again. */
+export function forgetLogin(files: WalkFiles): void {
+  removeSessions(files);
+  const settings = readSetup(files);
+  const kept = withoutPasswords(settings);
+  if (kept === settings) return;
+  saveSetup(files, kept);
+  writeFileSync(files.loginForgotten, '');
 }
 
 /** The walk of that name. Without a known name it says which walks there are, but never picks one: it may belong to

@@ -89,12 +89,12 @@ try {
   const bundle = join(project, 'node_modules', '@kubstack', 'appwalk', 'dist');
   assertChatLoadsNoLargeLibrary(binary, readdirSync(bundle));
 
-  // The AI SDKs travel inside the bundle, with their licenses, and must not be installed next to it as well.
+  // These libraries travel inside the bundle, with their licenses, and must not be installed next to it as well.
   const installed = readdirSync(join(project, 'node_modules'));
   const notices = readFileSync(join(bundle, 'THIRD-PARTY-NOTICES.md'), 'utf8');
-  for (const sdk of BUNDLED_PACKAGES) {
-    if (installed.includes(sdk.split('/')[0])) throw new Error(`Installing appwalk also installed ${sdk}`);
-    if (!notices.includes(`## ${sdk} `)) throw new Error(`The license of the bundled ${sdk} is missing`);
+  for (const library of BUNDLED_PACKAGES) {
+    if (installed.includes(library.split('/')[0])) throw new Error(`Installing appwalk also installed ${library}`);
+    if (!notices.includes(`## ${library} `)) throw new Error(`The license of the bundled ${library} is missing`);
   }
 
   console.log('Exploring a page with the installed command ...');

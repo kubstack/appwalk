@@ -5,11 +5,7 @@
  * list of what passes, not of what is stopped. `TRACE`, safe too, is left out: it echoes the request back, headers
  * included, which no application flow needs.
  */
-const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS', 'QUERY']);
-
-export function isSafeMethod(method: string): boolean {
-  return SAFE_METHODS.has(method.trim().toUpperCase());
-}
+export const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS', 'QUERY']);
 
 const SAFE_METHOD_NAMES: readonly string[] = [...SAFE_METHODS];
 

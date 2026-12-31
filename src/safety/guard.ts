@@ -1,7 +1,16 @@
 import type { BrowserContext, Request } from 'playwright';
-import type { Logger } from '../logging/logger.js';
-import { isSafeMethod } from './methods.js';
-import { mayLoadFrom, type OriginPolicy } from './origin-policy.js';
+import { logError, type Logger } from '../logging/logger.js';
+import type { OriginPolicy } from './origin-policy.js';
+import { guardPages } from './page-guard.js';
+import {
+  decideRequest,
+  matchesRule,
+  patternSources,
+  requestRules,
+  type BlockedDecision,
+  type RequestRules,
+  type SafetyDecision,
+} from './rules.js';
 
 export interface SafetyConfig {
   block?: string[];
@@ -42,45 +51,6 @@ export interface SafetyRequestOptions {
   logger?: Logger;
 }
 
-interface RuleMatches {
-  matchedAllowRule: boolean;
-  matchedBlockRule: boolean;
-}
-
-/** A blocked request always says which part of the policy blocked it. */
-export type BlockedDecision = RuleMatches & { blocked: true; reason: 'url' | 'method' | 'site' };
-export type SafetyDecision = BlockedDecision | (RuleMatches & { blocked: false });
-
-/** `*` is any text inside one path segment, `**` any text at all; every other character, `?` included, stands for itself. */
-function globToRegExp(pattern: string): RegExp {
-  const segments = pattern
-    .split('**')
-    .map((segment) => segment.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*/g, '[^/]*'));
-  return new RegExp(`^${segments.join('.*')}$`);
-}
-
-// What a rule is compared with: the address without its fragment, both without its query and with it. A rule such as
-// `https://app.test/**` + `/logout` then covers `/logout?next=/`, and one that names text of the query (`?id=*`,
-// `**action=delete**`) can still pick it out.
-function addressesForRule(url: string): string[] {
-  try {
-    const parsed = new URL(url);
-    const path = `${parsed.origin}${parsed.pathname}`;
-    return parsed.search ? [path, `${path}${parsed.search}`] : [path];
-  } catch {
-    return [url];
-  }
-}
-
-function matchesAny(url: string, patterns: string[] | undefined): boolean {
-  if (!patterns || patterns.length === 0) return false;
-  const addresses = addressesForRule(url);
-  return patterns.some((pattern) => {
-    const rule = globToRegExp(pattern);
-    return addresses.some((address) => rule.test(address));
-  });
-}
-
 // Registering the same context twice would stack a second, redundant route handler (harmless —
 // Playwright always dispatches the most-recently-registered one for an overlapping pattern — but
 // wasteful, and every activePage switch calls this since a context switch can't be told apart
@@ -95,27 +65,48 @@ const reportedSocketsByRun = new WeakMap<SafetyRequestOptions, Set<string>>();
  * URL allow rules are explicit exceptions, URL block rules remain active even when the default
  * method block is disabled, and allowDestructive only disables the default method restriction.
  */
-export function evaluateSafetyRequest(
-  method: string,
-  url: string,
-  options: Pick<SafetyRequestOptions, 'allowDestructive' | 'config' | 'loadPolicy'>,
-): SafetyDecision {
-  const matchedAllowRule = matchesAny(url, options.config?.allow);
-  const matchedBlockRule = matchesAny(url, options.config?.block);
-  if (matchedAllowRule) {
-    return { blocked: false, matchedAllowRule, matchedBlockRule };
-  }
-  if (matchedBlockRule) {
-    return { blocked: true, reason: 'url', matchedAllowRule, matchedBlockRule };
-  }
-  if (options.loadPolicy && !mayLoadFrom(options.loadPolicy, url)) {
-    return { blocked: true, reason: 'site', matchedAllowRule, matchedBlockRule };
-  }
-  if (options.allowDestructive) {
-    return { blocked: false, matchedAllowRule, matchedBlockRule };
-  }
-  if (isSafeMethod(method)) return { blocked: false, matchedAllowRule, matchedBlockRule };
-  return { blocked: true, reason: 'method', matchedAllowRule, matchedBlockRule };
+export function evaluateSafetyRequest(method: string, url: string, options: PolicyOptions): SafetyDecision {
+  return decideRequest(method, url, rulesOf(options), matchesRule);
+}
+
+type PolicyOptions = Pick<SafetyRequestOptions, 'allowDestructive' | 'config' | 'loadPolicy'>;
+
+function rulesOf({ config, loadPolicy, allowDestructive }: PolicyOptions): RequestRules {
+  return requestRules({
+    allow: config?.allow,
+    block: config?.block,
+    origins: loadPolicy?.allowed,
+    anyMethod: allowDestructive,
+  });
+}
+
+/** Whether the policy could stop anything at all. */
+function restricts({ config, loadPolicy, allowDestructive }: PolicyOptions): boolean {
+  return !allowDestructive || Boolean(config?.block?.length) || loadPolicy !== undefined;
+}
+
+/**
+ * Stops the requests of a context that `decide` blocks. An error in here stops the request too: it must neither let it
+ * through nor end the walk.
+ */
+async function routeRequests(
+  context: BrowserContext,
+  options: SafetyRequestOptions,
+  decide: (method: string, url: string) => SafetyDecision,
+): Promise<void> {
+  await context.route('**/*', async (route) => {
+    try {
+      const request = route.request();
+      const decision = decide(request.method(), request.url());
+      if (!decision.blocked) return await route.continue();
+      reportBlockedRequest(options, request.method(), request.url(), decision, purposeOf(request));
+    } catch (error) {
+      options.logger?.debug('safety.guard_failed', 'The safety guard failed on a request, which was not sent', {
+        error: logError(error),
+      });
+    }
+    await route.abort().catch(() => undefined);
+  });
 }
 
 /** Context-scoped, not page-scoped: a browser context can hold more than one page (a tab opened
@@ -125,21 +116,11 @@ export async function installDestructiveActionGuard(
   context: BrowserContext,
   options: SafetyRequestOptions,
 ): Promise<void> {
-  if (options.allowDestructive && !options.config?.block?.length && !options.loadPolicy) return;
+  if (!restricts(options)) return;
   if (guardedContexts.has(context)) return;
   guardedContexts.add(context);
 
-  await context.route('**/*', async (route) => {
-    const request = route.request();
-    const url = request.url();
-    const decision = evaluateSafetyRequest(request.method(), url, options);
-    if (decision.blocked) {
-      reportBlockedRequest(options, request.method(), url, decision, purposeOf(request));
-      await route.abort();
-      return;
-    }
-    await route.continue();
-  });
+  await routeRequests(context, options, (method, url) => evaluateSafetyRequest(method, url, options));
 
   // `route` does not see WebSocket connections, so they are routed separately. A connection is a GET to its URL, so
   // the URL rules apply to it. What is sent over it is not a request with a method and cannot be told apart as
@@ -182,22 +163,29 @@ export async function installDestructiveActionGuard(
 }
 
 /**
+ * Applies to a new context what has to hold from its first page on: the limits on loading, and the rules inside its
+ * pages, which only a page opened later would get.
+ */
+export async function guardNewContext(context: BrowserContext, options: SafetyRequestOptions): Promise<void> {
+  if (!restricts(options)) return;
+  await guardPages(context, rulesOf(options), ({ method, url }) => {
+    const decision = evaluateSafetyRequest(method, url, options);
+    if (decision.blocked) reportBlockedRequest(options, method, url, decision);
+  });
+  await limitLoading(context, options);
+}
+
+/**
  * Keeps a new context to the origins of `loadPolicy`. It applies from the first page on, while Appwalk signs in and no
  * other rule holds yet: a user who names the sites a run may contact means all of the run.
  */
-export async function limitLoading(context: BrowserContext, options: SafetyRequestOptions): Promise<void> {
+async function limitLoading(context: BrowserContext, options: SafetyRequestOptions): Promise<void> {
   const { loadPolicy, config } = options;
   if (!loadPolicy) return;
   const decide = (method: string, url: string) =>
     evaluateSafetyRequest(method, url, { loadPolicy, config: { allow: config?.allow }, allowDestructive: true });
 
-  await context.route('**/*', async (route) => {
-    const request = route.request();
-    const decision = decide(request.method(), request.url());
-    if (!decision.blocked) return route.continue();
-    reportBlockedRequest(options, request.method(), request.url(), decision, purposeOf(request));
-    await route.abort();
-  });
+  await routeRequests(context, options, decide);
   await context.routeWebSocket(/.*/, (socket) => {
     const decision = decide('GET', socket.url());
     if (!decision.blocked) return void socket.connectToServer();
@@ -212,8 +200,16 @@ export async function limitLoading(context: BrowserContext, options: SafetyReque
 }
 
 function purposeOf(request: Request): string {
-  const opensPage = request.isNavigationRequest() && request.frame().parentFrame() === null;
-  return opensPage ? 'page' : request.resourceType();
+  return request.isNavigationRequest() && !opensInFrame(request) ? 'page' : request.resourceType();
+}
+
+/** The first request of a new tab comes before the tab, and Playwright refuses to name its frame. */
+function opensInFrame(request: Request): boolean {
+  try {
+    return request.frame().parentFrame() !== null;
+  } catch {
+    return false;
+  }
 }
 
 /** Records a request that a redirect carried past the policy, so the run and the report say the rule did not hold. */
@@ -246,7 +242,7 @@ export function reportBlockedRequest(
     url: safePath(url),
     reason: decision.reason,
     ...(loads ? { loads } : {}),
-    ...(matchesAny(url, options.config?.ignoreBlocked) ? { ignored: true } : {}),
+    ...(matchesRule(url, patternSources(options.config?.ignoreBlocked)) ? { ignored: true } : {}),
   });
   const what = decision.reason === 'site' ? 'request to another site' : 'destructive request';
   options.logger?.verbose(`Blocked ${what}: ${method} ${safePath(url)}`);

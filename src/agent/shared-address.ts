@@ -1,3 +1,4 @@
+import { pageContent } from './page-content.js';
 import type { NetworkEntry } from '../evidence/recorder.js';
 import type { ToolCall } from '../providers/provider.js';
 import type { StepResult } from '../types.js';
@@ -56,5 +57,5 @@ export class SharedAddress {
 
 /** What the agent is told, so that it spends its actions on what can still be judged. */
 export function sharedAddressNote(request: string): string {
-  return `This application seems to send almost everything to one address, also what only reads, and the safety policy stops it: ${request}. Trying more actions that need the server tells nothing. Spend the remaining actions on what can be judged without them: how the pages look, also on a small screen, their texts and links, and what a page does before it sends anything. That these actions do nothing is not a problem of the application.`;
+  return `This application seems to send almost everything to one address, also what only reads, and the safety policy stops it:\n${pageContent(request)}\nTrying more actions that need the server tells nothing. Spend the remaining actions on what can be judged without them: how the pages look, also on a small screen, their texts and links, and what a page does before it sends anything. That these actions do nothing is not a problem of the application.`;
 }

@@ -1,4 +1,5 @@
 import type { NetworkEntry } from '../evidence/recorder.js';
+import { pageContent } from './page-content.js';
 import { isInfrastructureUrl } from '../url.js';
 
 const LISTED_CALLS = 8;
@@ -19,5 +20,5 @@ export function pageRequestsNote(network: readonly NetworkEntry[]): string | und
   const lines = [...calls].map(([line, count]) => `- ${line}${count > 1 ? ` (${count}×)` : ''}`);
   const listed = lines.slice(0, LISTED_CALLS);
   if (lines.length > LISTED_CALLS) listed.push(`- and ${lines.length - LISTED_CALLS} more`);
-  return `The page's scripts made these calls during this action:\n${listed.join('\n')}`;
+  return `The page's scripts made these calls during this action:\n${pageContent(listed.join('\n'))}`;
 }

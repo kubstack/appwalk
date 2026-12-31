@@ -18,7 +18,7 @@ import { watchDialogs } from '../browser/dialog.js';
 import { watchFileWindows } from '../browser/file-window.js';
 import { openStartPage } from '../browser/open-page.js';
 import { logError, type Logger } from '../logging/logger.js';
-import { limitLoading, type SafetyRequestOptions } from '../safety/guard.js';
+import { guardNewContext, type SafetyRequestOptions } from '../safety/guard.js';
 
 const BROWSER_CLOSE_TIMEOUT_MS = 5_000;
 
@@ -228,7 +228,7 @@ export interface BrowserLifecycleOptions {
   browsers: BrowserTracker;
   storageStatePath?: string;
   persona?: Persona;
-  /** Every context keeps to its `loadPolicy` from the start; the rest of it is installed by `prepareContext`. */
+  /** Every context keeps to the part of it that has to hold from the first page (`guardNewContext`); the rest of it is installed by `prepareContext`. */
   safety?: SafetyRequestOptions;
   prepareContext?: (context: BrowserContext) => Promise<void>;
   preparePage?: (page: Page) => Promise<void>;
@@ -261,7 +261,7 @@ export function createBrowserLifecycle(options: BrowserLifecycleOptions): Browse
       await watchBrowserMessages(context);
       watchDialogs(context);
       watchFileWindows(context);
-      if (options.safety) await limitLoading(context, options.safety);
+      if (options.safety) await guardNewContext(context, options.safety);
       return context;
     },
     createPage: async (context) => {

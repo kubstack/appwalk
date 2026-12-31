@@ -56,11 +56,33 @@ export function credentials(account: string): Credentials {
   return readCredentials(account);
 }
 
-export async function loginWithCredentials(page: Page, username: string, password: string): Promise<void> {
+/** \`places\` are where the login may be entered: hosts, "*." standing for all their subdomains, and whole origins. */
+export async function loginWithCredentials(
+  page: Page,
+  username: string,
+  password: string,
+  places: readonly string[],
+): Promise<void> {
   await openLoginForm(page);
+  assertEntryAllowed(page, places);
   const usernameFirst = await usernameComesFirst(page);
   if (usernameFirst) await submitUsername(page, username);
+  assertEntryAllowed(page, places);
   await answered(page, () => submitPassword(page, usernameFirst ? undefined : username, password));
+}
+
+function assertEntryAllowed(page: Page, places: readonly string[]): void {
+  const { origin } = new URL(page.url());
+  if (origin === 'null') return;
+  const { hostname } = new URL(origin);
+  const allowed = places.some((place) =>
+    place.startsWith('*.') ? hostname.endsWith(place.slice(1)) : [hostname, origin].includes(place),
+  );
+  if (allowed) return;
+  throw new Error(
+    'The login leads to ' + origin + ', which is another site than the application, so nothing was entered. ' +
+      'If it belongs to the application, add it to the places in the call of loginWithConfiguredCredentials.',
+  );
 }
 
 /** Waits until the server has answered what the page asked for meanwhile: leaving the page before that stops the login. */
@@ -248,7 +270,11 @@ async function assertNotRefused(page: Page, passwordPageUrl: string, answeredWit
   if (await passwordFieldOf(page).isVisible()) throw new Error(${text(LOGIN_CONTRACT.errors.refused)});
 }
 
-export async function loginWithConfiguredCredentials(page: Page, account: string): Promise<void> {
+export async function loginWithConfiguredCredentials(
+  page: Page,
+  account: string,
+  places: readonly string[],
+): Promise<void> {
   const { username, password } = readCredentials(account);
-  await loginWithCredentials(page, username, password);
+  await loginWithCredentials(page, username, password, places);
 }`;

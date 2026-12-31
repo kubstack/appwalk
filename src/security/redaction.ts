@@ -1,4 +1,4 @@
-import { escapeRegExp } from '../regexp.js';
+import { anyCase, escapeRegExp } from '../regexp.js';
 import { REFERENCE_SOURCE } from './credential-references.js';
 import { containsJsonWebToken, replaceJsonWebTokens } from './json-web-token.js';
 import { stripTerminalControls } from './terminal-controls.js';
@@ -82,11 +82,28 @@ function secretForms(secret: string): string[] {
   ];
 }
 
-/** Matches every secret, the longest first, and before them a reference to a credential: a login called `user` must not
- * be blanked inside `{{credential:username}}`, which no longer holds it. */
-function secretPattern(secrets: readonly string[]): RegExp | undefined {
-  if (secrets.length === 0) return undefined;
-  return new RegExp(`${REFERENCE_SOURCE}|${secrets.map(escapeRegExp).join('|')}`, 'g');
+/** Shorter pieces of an encoded secret could be part of any word. */
+const MIN_ENCODED_LENGTH = 8;
+
+/**
+ * A secret inside a longer text that was encoded as base64, such as `name:password`: how its bytes are written depends
+ * on where in a group of three they start. The characters it shares with its neighbours are left out.
+ */
+function base64Forms(secret: string): string[] {
+  const bytes = Buffer.from(secret);
+  const inside = [0, 1, 2].map((before) => {
+    const encoded = Buffer.concat([Buffer.alloc(before), bytes]).toString('base64url');
+    const own = Math.floor(((before + bytes.length) * 8) / 6);
+    return encoded.slice(Math.ceil((before * 8) / 6), own);
+  });
+  const forms = [bytes.toString('base64url'), ...inside.filter((form) => form.length >= MIN_ENCODED_LENGTH)];
+  return forms.flatMap((form) => [form, form.replaceAll('-', '+').replaceAll('_', '/')]);
+}
+
+/** A secret with the pattern that finds one written form of it. */
+interface SecretForm {
+  length: number;
+  source: string;
 }
 
 function redactUrlValue(value: string, options: RedactOptions): string {
@@ -154,8 +171,12 @@ function isToolInputSensitive(input: Record<string, unknown>): boolean {
 }
 
 export class Redactor {
-  private secrets: string[] = [];
+  /** By the pattern, so that each form is kept once. */
+  private readonly forms = new Map<string, SecretForm>();
+  /** Matches every secret, the longest first, and before them a reference to a credential: a login called `user` must
+   * not be blanked inside `{{credential:username}}`, which no longer holds it. */
   private pattern: RegExp | undefined;
+  private inText: RegExp | undefined;
 
   constructor(secrets: readonly (string | undefined)[] = []) {
     this.learn(secrets);
@@ -164,18 +185,39 @@ export class Redactor {
   /** Adds secrets that become known while the program runs, such as the session a login created. Shorter than
    * three characters is ignored: blanking `ab` would damage every word that contains it. */
   learn(secrets: readonly (string | undefined)[]): void {
-    const forms = secrets
-      .filter((secret): secret is string => typeof secret === 'string' && secret.length >= MIN_SECRET_LENGTH)
-      .flatMap(secretForms);
-    this.secrets = [...new Set([...this.secrets, ...forms])]
-      .filter((form) => form.length >= MIN_SECRET_LENGTH)
-      .sort((left, right) => right.length - left.length);
-    this.pattern = secretPattern(this.secrets);
+    this.add(secrets, (secret) => secretForms(secret).map((form) => [form, escapeRegExp(form)]));
+  }
+
+  /** Adds what a person signs in with. Unlike a token, it is also recognized in another letter case, as a page may show
+   * it, and in base64, as a request may carry it. */
+  learnPasswords(passwords: readonly (string | undefined)[]): void {
+    // A letter outside ASCII is encoded differently in each case.
+    const spellings = (password: string) => [password, password.toLowerCase(), password.toUpperCase()];
+    this.add(passwords, (password) => [
+      ...spellings(password)
+        .flatMap(secretForms)
+        .map((form): [string, string] => [form, anyCase(form)]),
+      ...base64Forms(password).map((form): [string, string] => [form, escapeRegExp(form)]),
+    ]);
+  }
+
+  private add(secrets: readonly (string | undefined)[], formsOf: (secret: string) => Array<[string, string]>): void {
+    for (const secret of secrets) {
+      if (secret === undefined || secret.length < MIN_SECRET_LENGTH) continue;
+      for (const [{ length }, source] of formsOf(secret)) {
+        if (length >= MIN_SECRET_LENGTH) this.forms.set(source, { length, source });
+      }
+    }
+    if (this.forms.size === 0) return;
+    const longestFirst = [...this.forms.values()].sort((left, right) => right.length - left.length);
+    const sources = longestFirst.map(({ source }) => source).join('|');
+    this.inText = new RegExp(sources);
+    this.pattern = new RegExp(`${REFERENCE_SOURCE}|${sources}`, 'g');
   }
 
   /** Finds the secrets where a page shows them as text, for a picture, in which they cannot be replaced. */
   secretInText(): RegExp | undefined {
-    return this.secrets.length === 0 ? undefined : new RegExp(this.secrets.map(escapeRegExp).join('|'));
+    return this.inText;
   }
 
   text(value: string, options: RedactOptions = {}): string {
@@ -194,7 +236,7 @@ export class Redactor {
     if (Array.isArray(value)) return value.some((item) => this.hasSensitiveData(item, ancestors));
     if (typeof value === 'string') {
       return (
-        this.secrets.some((secret) => value.includes(secret)) ||
+        this.inText?.test(value) ||
         BEARER_TOKEN.test(value) ||
         containsJsonWebToken(value) ||
         KEY_VALUE_SECRET.test(value)

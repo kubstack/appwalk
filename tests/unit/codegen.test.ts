@@ -15,10 +15,11 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { generateSpec, generateSpecBundle } from '../../src/codegen/spec.js';
 import { escapeJsString, serializeJsValue, toLocatorExpression } from '../../src/codegen/locator.js';
+import { toPersistedEntry } from '../../src/cli/persisted-entry.js';
 import { skippedTestsNotice, writeGeneratedSuite } from '../../src/cli/generated-suite.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import { UploadInputPolicy } from '../../src/security/upload-inputs.js';
-import { defaultRedactor } from '../../src/security/redaction.js';
+import { defaultRedactor, Redactor } from '../../src/security/redaction.js';
 
 test('generated login helpers are typed and duplicate flow titles are unique', () => {
   const spec = generateSpec(
@@ -33,7 +34,7 @@ test('generated login helpers are typed and duplicate flow titles are unique', (
   );
 
   assert.match(spec, /import \{ loginWithConfiguredCredentials \} from '\.\/auth\.js';/);
-  assert.match(spec, /await loginWithConfiguredCredentials\(page, 'default'\);/);
+  assert.match(spec, /await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\]\);/);
   assert.doesNotMatch(spec, /tester|secret/);
   assert.doesNotMatch(spec, /findByLabelOrRole|loginWithCredentials\(page: Page/);
   const auth = generateSpecBundle([{ title: 'Login', name: 'Login', entries: [] }], {
@@ -45,7 +46,7 @@ test('generated login helpers are typed and duplicate flow titles are unique', (
     auth.content,
     /findByLabelOrRole\(root: Page \| Locator, \.\.\.patterns: RegExp\[\]\): Promise<Locator \| null>/,
   );
-  assert.match(auth.content, /loginWithCredentials\(page: Page, username: string, password: string\): Promise<void>/);
+  assert.match(auth.content, /loginWithCredentials\(\s*page: Page,\s*username: string,\s*password: string,/);
   assert.match(auth.content, /Login did not complete/);
   assert.match(auth.content, /'APPWALK_' \+ account\.toUpperCase\(\) \+ '_' \+ part/);
   assert.match(auth.content, /environmentVariable\(account, 'USERNAME'\)/);
@@ -553,7 +554,7 @@ test('every flow starts from the same setup: later flows get no state of their o
   // Both tests log in the same way on the plain ambient page; nothing is preloaded for the second.
   assert.match(spec, /test\('Browse catalog', async \(\{ page \}\) => \{/);
   assert.match(spec, /test\('Update profile', async \(\{ page \}\) => \{/);
-  assert.equal(spec.match(/await loginWithConfiguredCredentials\(page, 'default'\);/g)?.length, 2);
+  assert.equal(spec.match(/await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\]\);/g)?.length, 2);
   assert.doesNotMatch(spec, /browser\.newContext|storageState|flowContext/);
   assert.match(spec, /await page\.goto\('https:\/\/example\.test\/account'\);/);
   assert.deepEqual(bundle.artifacts.map((artifact) => artifact.relativePath).sort(), [
@@ -592,7 +593,7 @@ test('consent is dismissed before login, since a banner can cover the login form
 
   const gotoIndex = spec.indexOf(`await page.goto('https://example.test');`);
   const dismissIndex = spec.indexOf('await dismissConsentBanner(page);');
-  const loginIndex = spec.indexOf(`await loginWithConfiguredCredentials(page, 'default');`);
+  const loginIndex = spec.indexOf(`await loginWithConfiguredCredentials(page, 'default', [`);
   assert.ok(gotoIndex > -1 && dismissIndex > -1 && loginIndex > -1);
   assert.ok(gotoIndex < dismissIndex && dismissIndex < loginIndex);
 });
@@ -1398,4 +1399,45 @@ test('a flow the browser ended by refusing the form is checked by where that lea
     generateSpec([{ title: 'Contact', name: 'Contact', entries: [entry(snapshot)] }], { url: 'https://example.test' });
   assert.match(specOf(refused), /locator\(':focus:invalid'\)\)\.toHaveCount\(1\)/);
   assert.doesNotMatch(specOf(page), /:focus:invalid/);
+});
+
+test('a text that looks like a reference to the login is typed as the text it is', () => {
+  const persisted = (value: string) =>
+    toPersistedEntry(
+      {
+        index: 0,
+        timestamp: '2026-01-01T00:00:00.000Z',
+        toolCall: { name: 'fill', input: { locator: '#note', value } },
+        result: { url: 'https://app.test/', snapshot: '- heading "{{credential:password}}" [level=1]' },
+      } as unknown as EvidenceEntry,
+      new Redactor(['marta']),
+      { username: 'marta', password: 'secret-1' },
+    );
+  const spec = generateSpec([{ name: 'Note', entries: [persisted('{{credential:password}} marta')] }], {
+    url: 'https://app.test/',
+    accounts: { default: { username: 'marta', password: 'secret-1' } },
+  });
+  assert.match(spec, /\.fill\('\{\{credential:password\}\} ' \+ credentials\('default'\)\.username\)/);
+  assert.doesNotMatch(spec, /\)\.password|literal:/);
+});
+
+test('files with a login are kept out of git, and a .gitignore that is already there is left alone', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'appwalk-gitignore-'));
+  const flows = [{ name: 'Shop', entries: [] }];
+  const url = 'https://app.test/';
+  const ignored = join(directory, '.gitignore');
+  try {
+    writeGeneratedSuite(directory, flows, { url });
+    assert.ok(!existsSync(ignored), 'nothing to keep out without a login');
+
+    const accounts = { default: { username: 'marta', password: 'secret-1' } };
+    writeGeneratedSuite(directory, flows, { url, accounts });
+    assert.match(readFileSync(ignored, 'utf8'), /^\.secrets\.json\n\.storage-state\.\*\.json$/m);
+
+    writeFileSync(ignored, 'mine\n');
+    writeGeneratedSuite(directory, flows, { url, accounts });
+    assert.equal(readFileSync(ignored, 'utf8'), 'mine\n');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

@@ -88,6 +88,10 @@ Appwalk says "Login form not found" or "The site did not ask for a password afte
 
 Open the login page in your browser, copy its address, and add it as `--login-url` or as `loginUrl` beside `email` and `password` in the config. In a chat, give the address to the assistant. The personas still start at the address of the run. If the login has no address of its own, or it still does not work, see [Signing in](configuration.md#signing-in) for the other ways.
 
+## The login leads to another site
+
+Appwalk says that a page is at another site than the application, so nothing was entered. It does not give the login, or anything else, to a site you did not name. If the address in the message is the one your application signs in at, allow it with `--allow-origin <address>`, or with `safety.allowOrigins` in the config. A generated test says the same; add the address to the list in its call of `loginWithConfiguredCredentials`, or generate the tests again with the origin allowed.
+
 ## Login is not available
 
 Do not pass dummy credentials to a public application. Omit `--email` and `--password` for anonymous exploration. A login form is filled in whether it asks for the username and the password together or one after the other. For SSO, MFA, CAPTCHA, a code by e-mail, or another login, [capture a Playwright storage state](getting-started.md#3-run-a-first-exploration) and pass `--storage-state`.

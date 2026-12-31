@@ -144,7 +144,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     kind: 'text',
     placeholder: 'origin',
     commands: COMMANDS,
-    help: 'Let navigate and apiRequest reach another origin (repeatable)',
+    help: 'Let the agent reach another origin, type there and sign in there (repeatable)',
     repeatable: true,
     read: readOrigin,
   },
