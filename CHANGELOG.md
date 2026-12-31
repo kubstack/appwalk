@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.10.0](https://github.com/kubstack/appwalk/compare/v0.9.0...v0.10.0) (2026-12-31)
+
+
+### Features
+
+* a plugin that brings Appwalk to Claude ([#133](https://github.com/kubstack/appwalk/issues/133)) ([d4cedfe](https://github.com/kubstack/appwalk/commit/d4cedfe41cf757b8ccb65d66e0d98aa5102f6e92))
+* check what is in a downloaded text file ([#140](https://github.com/kubstack/appwalk/issues/140)) ([120efd7](https://github.com/kubstack/appwalk/commit/120efd7e48b0db198ce2b29192a7cc4f1f658fa4))
+* read what the iframes of a page show ([#130](https://github.com/kubstack/appwalk/issues/130)) ([8faaff1](https://github.com/kubstack/appwalk/commit/8faaff174f74a8338d0dcb998b8834bbd948e453))
+* say what the checks of an expectation looked at instead of calling it met ([#128](https://github.com/kubstack/appwalk/issues/128)) ([783720f](https://github.com/kubstack/appwalk/commit/783720f47aed6d1968f8d1b0cc0f7ae4349270ef))
+* show each problem as a picture in the report when screenshots are on ([#125](https://github.com/kubstack/appwalk/issues/125)) ([27cf1c1](https://github.com/kubstack/appwalk/commit/27cf1c183dd7322894758b3617c7e15439b3a2bc))
+* sign in on a login page of its own with loginUrl ([#124](https://github.com/kubstack/appwalk/issues/124)) ([0de633e](https://github.com/kubstack/appwalk/commit/0de633ee9ba5221dba866f338a71da49dd3a8c97))
+* tell what browser dialogs say, answer prompts and check their text ([#121](https://github.com/kubstack/appwalk/issues/121)) ([0b44e9b](https://github.com/kubstack/appwalk/commit/0b44e9bc4dd4fff9aaf92fb14e482e7283a4bc4f))
+* upload through the control that opens the file window ([#138](https://github.com/kubstack/appwalk/issues/138)) ([1950e7d](https://github.com/kubstack/appwalk/commit/1950e7dfe0f813ea2747a9620a629f6be1038487))
+
+
+### Bug Fixes
+
+* begin the next flow with the action sent after an unfinished ending ([#137](https://github.com/kubstack/appwalk/issues/137)) ([aa63b7c](https://github.com/kubstack/appwalk/commit/aa63b7c8cc458727918403f9809ea1f8e0fbbe4f))
+* **chat:** do not take a detailed request for the user's yes ([#136](https://github.com/kubstack/appwalk/issues/136)) ([f9f6124](https://github.com/kubstack/appwalk/commit/f9f612440d6c487724d801b914eb72eb30e5b2bb))
+* keep long toolbars from filling the list of controls ([#139](https://github.com/kubstack/appwalk/issues/139)) ([4804080](https://github.com/kubstack/appwalk/commit/480408084225906c3f31424b9f35e43a1d040942))
+* let generated tests of a problem look at the settled page ([#141](https://github.com/kubstack/appwalk/issues/141)) ([fd92798](https://github.com/kubstack/appwalk/commit/fd92798822e91e546076c817825561d88a83167d))
+* measure the look of pages with list items without text ([#117](https://github.com/kubstack/appwalk/issues/117)) ([9e2a6cf](https://github.com/kubstack/appwalk/commit/9e2a6cf187eaed233692773d3f74edd4d5e9386c))
+* notice a covered button or field that shows no text ([#129](https://github.com/kubstack/appwalk/issues/129)) ([7eac5cd](https://github.com/kubstack/appwalk/commit/7eac5cd0d33202ceedf977ded906416442cde657))
+* notice content that is cut off on a phone or scrolled out of sight ([#122](https://github.com/kubstack/appwalk/issues/122)) ([d950b4e](https://github.com/kubstack/appwalk/commit/d950b4e7430048dc6fadaa8876569d7426ac88cb))
+* record no flow in which nothing was done, and refuse checks of expectations that do not exist ([#132](https://github.com/kubstack/appwalk/issues/132)) ([6febde3](https://github.com/kubstack/appwalk/commit/6febde3b6464497b204756158d2393dfcc72ab60))
+* say truthfully which expectations hold, and do not confirm a problem by a mistaken check ([#119](https://github.com/kubstack/appwalk/issues/119)) ([7f5bc9d](https://github.com/kubstack/appwalk/commit/7f5bc9dd4c6588f1c7dc840e373302925b04cfec))
+* show what is selected in screenshots, and cover typed text in frames too ([#123](https://github.com/kubstack/appwalk/issues/123)) ([2703fd7](https://github.com/kubstack/appwalk/commit/2703fd7fdf5dba057008ab3b2dc1efd73a4cf5b0))
+* sign in for every flow when the login lasts only as long as the page ([#127](https://github.com/kubstack/appwalk/issues/127)) ([ff3af37](https://github.com/kubstack/appwalk/commit/ff3af37b18878c3f85d1d5ef974decb282a3db77))
+* tell where to allow the tested site in ChatGPT ([#134](https://github.com/kubstack/appwalk/issues/134)) ([acf4bd3](https://github.com/kubstack/appwalk/commit/acf4bd3da9d5adbbedfe59044c200716fe0a1edd))
+* use the new number of a created record when a flow runs again ([#126](https://github.com/kubstack/appwalk/issues/126)) ([51c63ab](https://github.com/kubstack/appwalk/commit/51c63abdf0c02f3557148b0e39f347156828c1cd))
+* write no report when the application does not open ([#131](https://github.com/kubstack/appwalk/issues/131)) ([3262dde](https://github.com/kubstack/appwalk/commit/3262ddee4506c60c513683694acaf8b237f2ad64))
+
 ## [0.9.0](https://github.com/kubstack/appwalk/compare/v0.8.0...v0.9.0) (2026-12-30)
 
 
