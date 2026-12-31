@@ -153,6 +153,9 @@ function flowOutcome(flow: ReportFlow): string {
   if (flow.repeatedWithout) {
     return `came to the same result when repeated, but Appwalk did not send ${flow.repeatedWithout.join(', ')}`;
   }
+  if (flow.uncheckedRepeats) {
+    return `not confirmed: the application accepted the same request several times (${flow.uncheckedRepeats.join(', ')}), and no check shows whether something was made twice`;
+  }
   if (flow.replayFailure?.changedData) {
     return 'seemed to work, but could not be repeated, probably because exploring had already changed the data it needs';
   }

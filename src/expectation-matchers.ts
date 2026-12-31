@@ -62,6 +62,17 @@ export function isFileCheck(assertion: ExpectationAssertion | undefined): boolea
   return assertion === 'fileContains' || assertion === 'fileLacks';
 }
 
+/** Whether a check that something is gone or switched off holds as well on a page that has not loaded its data yet. */
+export function holdsBeforeLoading({
+  assertion,
+  expectedCount,
+}: {
+  assertion?: ExpectationAssertion;
+  expectedCount?: number;
+}): boolean {
+  return assertion === 'hidden' || assertion === 'unchecked' || (assertion === 'count' && expectedCount === 0);
+}
+
 /** Whether a check is decided by a measurement and a fixed limit, so that its result does not depend on what the agent
  * chose to look for. */
 export function isMeasured(assertion: ExpectationAssertion | undefined): boolean {

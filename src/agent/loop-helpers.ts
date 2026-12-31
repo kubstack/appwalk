@@ -33,8 +33,23 @@ const MOVING_ON =
 
 /** The answer to a `flowComplete` that no check of the flow supports. */
 export const MISSING_CHECK =
-  'Not completed yet. This flow has no check that shows its outcome, so it can neither be confirmed nor become a test. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone; for a problem, a check that fails shows it too), then call flowComplete again. If there is nothing to check, call flowComplete again as it was. ' +
+  'Not completed yet. This flow has no check that shows its outcome. Without one it may not be confirmed, and its test would not notice when the application stops doing this. While the page still shows the outcome, call verifyExpectation on a concrete sign of it (a message, the new or changed value, an address, an item that is gone; for a problem, a check that fails shows it too), then call flowComplete again. If there is nothing to check, call flowComplete again as it was. ' +
   MOVING_ON;
+
+const REPEATED_WRITES = (writes: readonly string[]): string =>
+  `The application accepted the same request several times:\n${pageContent(writes.join('\n'))}`;
+
+/** What an agent is told right after a burst, while it can still go and look at what came of it. */
+export function repeatedWritesNote(writes: readonly string[]): string | undefined {
+  if (writes.length === 0) return undefined;
+  return `${REPEATED_WRITES(writes)}\nEach of them may have saved something, whatever the page says. Before you complete this flow, go where the result is listed and check how many there are, or which value it ended on, with a count, value or containsText check that has the number in it.`;
+}
+
+/** The answer to an agent that calls a flow fine without having looked at what its burst repeated. */
+export function repeatsQuestion(writes: readonly string[]): string | undefined {
+  if (writes.length === 0) return undefined;
+  return `Not completed yet: you say that the application behaved as expected. ${REPEATED_WRITES(writes)}\nNo check of this flow shows whether that is right. If this page shows how many were made, or which value it ended on, call verifyExpectation with a count, value or containsText check that has the number in it, then call flowComplete again. If more came of it than should have, call flowComplete with outcome \`problem\`. If this page does not show it, call flowComplete with outcome \`not_tested\` and say so. ${MOVING_ON}`;
+}
 
 /** Steps a flow may still take for the check it was sent back for when the action budget is spent: without a check the
  * whole flow could not be confirmed. */
@@ -217,7 +232,7 @@ export function actionDescription(name: string, input: Record<string, unknown>):
 /** The state the page was left in by the last step that produced one, or undefined when none did. Checks result
  * *presence*, not field truthiness — a step with a real but empty snapshot must not be skipped; only a step with
  * no result at all (an error) falls through to an earlier entry. */
-export function lastStepResult(history: LoopStep[]): StepResult | undefined {
+export function lastStepResult(history: readonly LoopStep[]): StepResult | undefined {
   for (let i = history.length - 1; i >= 0; i--) {
     const result = history[i]?.result;
     if (result) return result;

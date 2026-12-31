@@ -29,6 +29,8 @@ import {
   pageObservation,
   readCompletion,
   remainingBudgetLine,
+  repeatedWritesNote,
+  repeatsQuestion,
   UNREPORTED,
 } from './loop-helpers.js';
 import type { AgentLoopOptions } from './loop-options.js';
@@ -446,6 +448,8 @@ export class Exploration {
     const steps = this.history.slice(flow.startIndex);
     const contradiction = flow.ending ? undefined : contradictionIn(this.completionOf(flow, ending).outcome, steps);
     if (contradiction) return contradiction;
+    const repeats = flow.ending ? undefined : repeatsQuestion(this.uncheckedRepeats(flow, ending));
+    if (repeats) return repeats;
     if (this.lacksCheck(flow, ending)) return MISSING_CHECK + this.uncheckedExpectations();
     if (flow.askedAboutProblem) return undefined;
     const announced = flow.pageFaults(steps).map((sighting) => {
@@ -463,13 +467,17 @@ export class Exploration {
     return questions;
   }
 
+  private uncheckedRepeats(flow: ActiveFlow, ending: FlowEnding): string[] {
+    return flow.uncheckedRepeats(this.history.slice(flow.startIndex), this.completionOf(flow, ending).outcome);
+  }
+
   /** Whether to send a flow back for a check of its outcome. Once per flow: it may have nothing to check. */
   private lacksCheck(flow: ActiveFlow, ending: FlowEnding): boolean {
     if (flow.ending) return false;
     const { outcome } = this.completionOf(flow, ending);
     const steps = this.history.slice(flow.startIndex);
     if (outcome === 'not_tested' || !finalStateOf(steps) || hasCheckOf(outcome, steps)) return false;
-    return !flow.verify(steps, outcome, this.options.persona, this.mode);
+    return !flow.endsOnOwnSign(steps) || !flow.verify(steps, outcome, this.options.persona, this.mode);
   }
 
   private async sendBack(flow: ActiveFlow, ending: FlowEnding, request: string): Promise<ProviderTurn> {
@@ -496,6 +504,7 @@ export class Exploration {
     const verified = flow.verify(steps, completion.outcome, persona, this.mode);
     const { finalText, title, problem, problemChecks } = completion;
     const problemPicture = problem === undefined ? undefined : await flow.pictures.ofProblem(steps, problemChecks);
+    const repeats = flow.uncheckedRepeats(steps, completion.outcome);
     const result = await toStepResult(this.page, this.redactor);
     await this.record({ finalText, result, toolCall: { name: toolCall.name, input } }, flow);
     this.flows.push({
@@ -503,6 +512,7 @@ export class Exploration {
       endIndex: this.history.length - 1,
       ...completion,
       verified,
+      ...(repeats.length > 0 ? { uncheckedRepeats: repeats } : {}),
       startUrl: flow.startUrl,
       startAddress: flow.startAddress,
       startSnapshot: flow.startSnapshot,
@@ -555,7 +565,7 @@ export class Exploration {
       logger?.debug('agent.tool_call_failed', 'Browser action failed', { ...context, error });
     }
     const durationMs = Date.now() - startedAt;
-    if (toolCall.name === 'burst' && !error) flow.burstFinished(before);
+    if (toolCall.name === 'burst' && !error) flow.burstFinished(before, this.history.slice(flow.startIndex));
 
     const blocked = getBlockedRequests?.().slice(blockedBefore) ?? [];
     this.blockedTold = blockedBefore + blocked.length;
@@ -730,6 +740,10 @@ function notesOn(
   if (!result) return notes;
   const calls = pageRequestsNote(flow.networkSince(before));
   if (calls) notes.push(calls);
+  const repeats = repeatedWritesNote(
+    steps.at(-1)!.toolCall?.name === 'burst' ? flow.uncheckedRepeats(steps, 'as_expected') : [],
+  );
+  if (repeats) notes.push(repeats);
   flow.actionFinished(result, before);
   return notes;
 }

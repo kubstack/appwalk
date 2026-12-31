@@ -45,6 +45,17 @@ export function isSuccessfulStateChange(entry: NetworkEntry, origins: ReadonlySe
   );
 }
 
+/** The writes among these requests that went through more than once, each as "POST", the address and how many times. */
+export function repeatedWrites(network: readonly NetworkEntry[], origins: ReadonlySet<string>): string[] {
+  const counts = new Map<string, number>();
+  for (const entry of network) {
+    if (!isSuccessfulStateChange(entry, origins)) continue;
+    const write = `${entry.method} ${entry.url}`;
+    counts.set(write, (counts.get(write) ?? 0) + 1);
+  }
+  return [...counts].flatMap(([write, count]) => (count > 1 ? [`${write} (${count}×)`] : []));
+}
+
 export function hasSuccessfulStateChange(network: readonly NetworkEntry[], origins: ReadonlySet<string>): boolean {
   return network.some((entry) => isSuccessfulStateChange(entry, origins));
 }

@@ -67,6 +67,7 @@ function withBatch(
       runtimeErrors: [],
       replayFailures: {},
       repeatedWithout: {},
+      uncheckedRepeats: {},
     }));
     run(
       {

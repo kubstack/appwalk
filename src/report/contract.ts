@@ -189,6 +189,9 @@ export interface ReportFlow {
    * address) in it. That keeps the flow from being confirmed, because only the application's owner knows whether
    * anything depends on them; `safety.ignoreBlocked` says that nothing does. */
   repeatedWithout?: string[];
+  /** Set when the persona called the flow fine although its rapid repetition sent these writes several times ("POST", the
+   * address and how often) and no check shows whether that is right. Such a flow is not confirmed. */
+  uncheckedRepeats?: string[];
   /** The problem the persona reported. */
   finding?: {
     status: 'confirmed' | 'suspected';

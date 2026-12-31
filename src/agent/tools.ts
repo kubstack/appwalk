@@ -9,16 +9,24 @@ import { textsOf } from '../browser/element-text.js';
 import { observedFramePath } from '../browser/embedded-frames.js';
 import { forgetKey, framesOfLastKey, hasKeyboardFocus, whyNoFocusToKeep } from '../browser/keyboard-focus.js';
 import { pageFitsWidth } from '../browser/page-width.js';
+import { pageErrorStatus } from '../browser/server-error.js';
 import { toStepResult } from '../browser/snapshot.js';
 import { resolveLocator } from '../browser/locator.js';
 import type { ToolCall } from '../providers/provider.js';
-import type { BrowserDialog, ExpectationAssertion, ExpectationObservation, StepResult } from '../types.js';
+import type {
+  BrowserDialog,
+  ExpectationAssertion,
+  ExpectationObservation,
+  FailedCheckFindings,
+  StepResult,
+} from '../types.js';
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { entersData } from './entering.js';
 import { assertEntryAllowed, assertOriginAllowed } from '../safety/origin-policy.js';
 import { checkDownloadedFile } from './file-check.js';
 import {
+  countAtFirst,
   downloadedFiles,
   firstShown,
   markLocatorSeen,
@@ -373,6 +381,25 @@ async function evaluateCheck(
   }
 }
 
+/** What a replay needs to tell whether the check fails there the same way. Only a note on the check, so what cannot be
+ * read is left out. */
+async function findingsOfFailure(
+  page: Page,
+  { assertion, locator }: ExpectationCheck,
+  usesEarlierPages: boolean,
+): Promise<FailedCheckFindings> {
+  const read = (reading: Promise<number | undefined>) => reading.catch(() => undefined);
+  const pageStatus = await read(pageErrorStatus(page));
+  const matched = locator ? await read(resolveLocator(page, locator).count()) : undefined;
+  const countsFromStart = locator && assertion === 'count' && usesEarlierPages;
+  const matchedAtFirst = countsFromStart ? await read(countAtFirst(page, locator)) : undefined;
+  return {
+    ...(pageStatus === undefined ? {} : { pageStatus }),
+    ...(matched === undefined ? {} : { matched }),
+    ...(matchedAtFirst === undefined ? {} : { matchedAtFirst }),
+  };
+}
+
 /**
  * Evaluates an expectation against the page and reports it as met, violated, or unknown. It runs the Playwright
  * assertion a generated test writes for the same check (`EXPECTATION_MATCHERS`), which waits up to `pollTimeoutMs`
@@ -399,6 +426,7 @@ export async function verifyExpectation(
     detail = `Could not evaluate the signal: ${(error as Error).message}`;
   }
 
+  const found = status === 'violated' ? await findingsOfFailure(page, check, usesEarlierPages) : undefined;
   const result = await toStepResult(page);
   return {
     ...result,
@@ -411,6 +439,7 @@ export async function verifyExpectation(
       expectedCount,
       ...(matchedText ? { matchedText } : {}),
       ...(shownAfter === undefined ? {} : { shownAfter }),
+      ...(found ? { found } : {}),
       detail,
     },
   };

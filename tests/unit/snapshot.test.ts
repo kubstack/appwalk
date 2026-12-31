@@ -31,6 +31,7 @@ function fakePage(evaluateResults: Array<(() => unknown) | Error>): { page: Page
     waitForLoadState: async () => {
       state.waitForLoadStateCalls.push(1);
     },
+    waitForTimeout: async () => undefined,
     url: () => 'https://app.test/',
   };
   return { page: page as unknown as Page, waitForLoadStateCalls: state.waitForLoadStateCalls };

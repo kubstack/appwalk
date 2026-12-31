@@ -7,7 +7,8 @@ import test from 'node:test';
 import { listen, runCli, scriptedModel, type ScriptedStep } from '../scripted-model.js';
 
 // What a problem gets wrong is often right for a moment: a page before its styles have come, a list before its second
-// entry. A test that looks then would pass although the problem is there.
+// entry. And what should be gone is not there until the page has loaded its data. A test that looks then would pass
+// although the problem is there.
 
 const ANSWER_MS = 300;
 
@@ -108,6 +109,70 @@ test('a test of a problem fails until it is fixed, also when the page looks righ
     assert.deepEqual(await failedTests(execution), ['Wide prices', 'Held twice', 'Order not cancelled']);
     state.fixed = true;
     assert.deepEqual(await failedTests(execution), []);
+  } finally {
+    server.close();
+    model.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+/** Notes that come a moment after the page, are deleted a moment after the click, and stay once `broken` is set. */
+function notesApplication() {
+  const state = { broken: false, notes: [] as string[] };
+  const server = createServer((req, res) => {
+    if (req.url !== '/notes') {
+      return res.setHeader('content-type', 'text/html').end(`<main><h1>Notes</h1><input aria-label="Note">
+        <button onclick="send('POST')">Add</button><button onclick="send('DELETE')">Delete all</button><ul></ul></main><script>
+        const list = document.querySelector('ul');
+        const load = async () => { const notes = await (await fetch('/notes')).json();
+          list.replaceChildren(...notes.map((text) => Object.assign(document.createElement('li'), { textContent: text }))); };
+        const send = async (method) => {
+          if (method === 'DELETE') await new Promise((resolve) => setTimeout(resolve, 100));
+          await fetch('/notes', { method, body: method === 'POST' ? document.querySelector('input').value : undefined });
+          if (method === 'POST') await load(); else list.replaceChildren(); };
+        load();</script>`);
+    }
+    if (req.method === 'GET')
+      return setTimeout(
+        () => res.setHeader('content-type', 'application/json').end(JSON.stringify(state.notes)),
+        ANSWER_MS,
+      );
+    let body = '';
+    req.on('data', (data) => (body += data));
+    return req.on('end', () => {
+      if (req.method === 'POST') state.notes.push(body);
+      else if (!state.broken) state.notes = [];
+      res.end();
+    });
+  });
+  return { server, state };
+}
+
+test('a test that something is gone lets the page save it first, and fails when it comes back with the data', async () => {
+  const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-run-'));
+  const { server, state } = notesApplication();
+  const base = `http://127.0.0.1:${await listen(server)}`;
+  const model = scriptedModel([
+    call('fill', { locator: 'role=textbox[name="Note"]', value: 'Buy oat milk' }),
+    click('role=button[name="Add"]'),
+    check({ assertion: 'visible', locator: 'text="Buy oat milk"' }),
+    click('role=button[name="Delete all"]'),
+    call('reload', {}),
+    check({ assertion: 'hidden', locator: 'text="Buy oat milk"' }),
+    call('flowComplete', { title: 'Delete a note', summary: 'Deleted a note.', outcome: 'as_expected' }),
+  ]);
+  try {
+    await runCli(
+      [
+        ...['run', `${base}/`, '--provider', 'anthropic', '--model', 'test-model', '--persona', 'casey'],
+        ...['--output', join(directory, 'out'), '--max-steps', '6', '--allow-destructive'],
+      ],
+      { cwd: directory, modelPort: await listen(model) },
+    );
+    const execution = join(directory, 'out', readdirSync(join(directory, 'out'))[0]!);
+    assert.deepEqual(await failedTests(execution), []);
+    state.broken = true;
+    assert.deepEqual(await failedTests(execution), ['Delete a note']);
   } finally {
     server.close();
     model.close();

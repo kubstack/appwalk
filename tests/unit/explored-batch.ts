@@ -119,6 +119,7 @@ export function exploredBatch(directory: string, options: ExploredBatchOptions):
       runtimeErrors: [],
       replayFailures: {},
       repeatedWithout: {},
+      uncheckedRepeats: {},
     };
   });
   return {

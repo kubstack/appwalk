@@ -46,7 +46,7 @@ import {
   UNIQUE_VARIABLE,
   useTestVariables,
 } from './test-variables.js';
-import { EXPECTATION_MATCHERS, isFileCheck, isMeasured } from '../expectation-matchers.js';
+import { EXPECTATION_MATCHERS, holdsBeforeLoading, isFileCheck, isMeasured } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { DISPLAY_FAULTS_NAME, DISPLAY_FAULTS_SOURCE } from '../browser/display-faults.js';
 import { checksOfProblem } from '../agent/flow-checks.js';
@@ -441,18 +441,34 @@ function checkStatements(
 /**
  * Whether a check says something only once the page has settled. A measurement is taken of whatever is there, so right
  * after an action it holds on a page whose styles are still to come. And what a problem gets wrong is often right for a
- * moment, as a list with the first of two doubled entries. The run looks at a settled page, so its test has to as well.
+ * moment, as a list with the first of two doubled entries. What should be gone is not there either until a page has loaded
+ * its data. The run looks at a settled page, so its test has to as well.
  */
 function needsSettledPage(entry: EvidenceEntry, problemChecks: ProblemChecks): boolean {
-  return (
-    isMeasured(validateCodegenExpectation(entry.result?.expectation)?.assertion) || Boolean(problemChecks?.has(entry))
-  );
+  const observation = validateCodegenExpectation(entry.result?.expectation);
+  if (!observation) return false;
+  return isMeasured(observation.assertion) || holdsBeforeLoading(observation) || Boolean(problemChecks?.has(entry));
+}
+
+const SETTLED = 'await requests.settled(page);';
+
+/** The steps that leave the document that is open. */
+const LEAVES_DOCUMENT = new Set(['reload', 'navigate', 'goBack', 'goForward', 'openInNewTab', 'reopenBrowser']);
+
+/**
+ * Whether a step leaves the page right after one that may still be saving something there. The browser drops what the
+ * page has not sent yet, so the test would look for a change that was never made. The run waits after every step.
+ */
+function cutsOffAnswers(toolCalls: readonly EvidenceEntry[], index: number): boolean {
+  if (!LEAVES_DOCUMENT.has(toolCalls[index]!.toolCall!.name)) return false;
+  const before = toolCalls.slice(0, index).findLast(({ toolCall }) => !LOOKING.has(toolCall!.name));
+  return before !== undefined && !LEAVES_DOCUMENT.has(before.toolCall!.name);
 }
 
 /** The lines of the checks after one step, which wait once for the page to settle before the first that needs it. */
 function settledFirst(checks: ReadonlyArray<{ needsSettling: boolean; lines: string[] }>): string[] {
   const first = checks.findIndex(({ needsSettling, lines }) => needsSettling && lines.length > 0);
-  return checks.flatMap(({ lines }, index) => (index === first ? ['await requests.settled(page);', ...lines] : lines));
+  return checks.flatMap(({ lines }, index) => (index === first ? [SETTLED, ...lines] : lines));
 }
 
 /** Whether a flow has a check that waits for the page to settle. */
@@ -946,6 +962,7 @@ function flowToTest(
   };
   const bodyLines = toolCalls
     .flatMap((entry, index) => [
+      waitsForPages && cutsOffAnswers(toolCalls, index) ? SETTLED : null,
       actionToStatement(
         entry.toolCall!.name,
         validateCodegenToolInput(entry.toolCall!.name, entry.toolCall!.input),

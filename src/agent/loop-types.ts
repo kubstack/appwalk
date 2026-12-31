@@ -24,6 +24,8 @@ export interface FlowResult {
   finalText: string;
   title?: string;
   verified: boolean;
+  /** Set when the agent calls the flow fine although a burst repeated these writes and no check looked into them. */
+  uncheckedRepeats?: string[];
   /** The agent's own judgement of how the application behaved, given when it completed the flow. */
   outcome: FlowOutcome;
   /** What the agent says is wrong, when the outcome is `problem`. */

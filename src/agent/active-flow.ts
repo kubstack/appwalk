@@ -1,17 +1,23 @@
 import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
 import type { ToolCall } from '../providers/provider.js';
-import type { StepResult } from '../types.js';
+import type { ExpectationObservation, StepResult } from '../types.js';
 import { pageFaultSightings, type PageFaultSighting } from '../verify/page-fault-sightings.js';
+import { showsBrowserMessage } from '../browser/browser-message.js';
 import { usedFramesOf } from '../browser/frame-sections.js';
 import { lastStepResult } from './loop-helpers.js';
 import type { FlowOutcome, LoopStep } from './loop-types.js';
 import type { Persona } from './personas.js';
+import { flowOrigins } from './state-change.js';
+import { hasNewSuccessLine } from './success.js';
 import type { ProblemPictures } from './problem-pictures.js';
 import {
   FinalPageMarks,
+  networkOfBursts,
   performedAnyAction,
+  uncheckedRepeats,
   verificationModesFor,
   verifyFlow,
+  type BurstRecord,
   type VerificationMode,
 } from './verification.js';
 
@@ -29,8 +35,12 @@ export function markRecords(recorder: EvidenceRecorder | undefined): RecordMarks
  * The state a flow's last action left. A flow in which no action succeeded has none and nothing to verify — otherwise
  * `preservation` mode (Blake, Della) would pass it as "nothing changed" when really nothing was done.
  */
-export function finalStateOf(steps: LoopStep[]): StepResult | undefined {
+export function finalStateOf(steps: readonly LoopStep[]): StepResult | undefined {
   return performedAnyAction(steps) ? lastStepResult(steps) : undefined;
+}
+
+function checksIn(steps: readonly LoopStep[]): ExpectationObservation[] {
+  return steps.flatMap(({ result }) => result?.expectation ?? []);
 }
 
 /** The `flowComplete` call that ends a flow, with its checked input. */
@@ -54,9 +64,8 @@ export class ActiveFlow {
   askedToReport = false;
   private readonly startMarks: RecordMarks;
   private readonly finalPage: FinalPageMarks;
-  /** Network activity of this flow's `burst` steps alone — see `looksLikeStability` in verification.ts for why the
-   * `stability` mode needs this narrower scope instead of the whole flow's network. */
-  private burstNetwork: NetworkEntry[] | undefined;
+  /** Kept apart from the rest of the flow's network: see `looksLikeStability` in verification.ts. */
+  private readonly bursts: BurstRecord[] = [];
 
   constructor(
     readonly index: number,
@@ -77,8 +86,22 @@ export class ActiveFlow {
   }
 
   /** Keeps the traffic of a burst that ran. A failed one pressed nothing, so its traffic says nothing about duplicates. */
-  burstFinished(before: RecordMarks): void {
-    this.burstNetwork = (this.burstNetwork ?? []).concat(this.networkSince(before));
+  burstFinished(before: RecordMarks, steps: readonly LoopStep[]): void {
+    this.bursts.push({ network: this.networkSince(before), checksBefore: checksIn(steps).length });
+  }
+
+  /** The writes a burst repeated that the flow has not looked into, though the agent says that all is fine. */
+  uncheckedRepeats(steps: readonly LoopStep[], outcome: FlowOutcome): string[] {
+    if (outcome !== 'as_expected') return [];
+    const origins = flowOrigins(this.startUrl, lastStepResult(steps)?.url ?? this.startUrl);
+    return uncheckedRepeats(this.bursts, checksIn(steps), origins);
+  }
+
+  /** Whether the flow ended on a sign that its test looks for by itself: a new message of a success, or a form the browser
+   * refused. Any other sign, such as an alert or a refused request, is in the test only if the agent checks it. */
+  endsOnOwnSign(steps: readonly LoopStep[]): boolean {
+    const snapshot = finalStateOf(steps)?.snapshot;
+    return snapshot !== undefined && (showsBrowserMessage(snapshot) || hasNewSuccessLine(this.startSnapshot, snapshot));
   }
 
   /** Records where a successful action led. */
@@ -109,19 +132,19 @@ export class ActiveFlow {
     mode: VerificationMode | VerificationMode[],
   ): boolean {
     const finalState = finalStateOf(steps);
-    if (!finalState) return false;
+    if (!finalState || this.uncheckedRepeats(steps, outcome).length > 0) return false;
     return verifyFlow(verificationModesFor(mode, outcome, persona, steps), {
       flowStartUrl: this.startUrl,
       flowStartSnapshot: this.startSnapshot,
       finalUrl: finalState.url,
       finalSnapshot: finalState.snapshot,
       network: this.networkSince(this.startMarks),
-      burstNetwork: this.burstNetwork,
+      burstNetwork: networkOfBursts(this.bursts),
       snapshots: steps.flatMap((step) => (step.result?.snapshot ? [step.result.snapshot] : [])),
       usedFrames: usedFramesOf(steps.flatMap(({ result }) => result ?? [])),
       completedDownloads: steps.filter((step) => !step.error && step.result?.download).length,
       runtimeErrors: this.recorder?.runtimeErrors.slice(this.startMarks.runtimeErrors) ?? [],
-      expectations: steps.flatMap((step) => (step.result?.expectation ? [step.result.expectation] : [])),
+      expectations: checksIn(steps),
       finalPage: this.finalPage.of(this.recorder?.network ?? [], this.recorder?.runtimeErrors ?? []),
     });
   }
