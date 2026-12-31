@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.10.1](https://github.com/kubstack/appwalk/compare/v0.10.0...v0.10.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* ask before personas that test access, and say in the plugin what happens with a login ([#143](https://github.com/kubstack/appwalk/issues/143)) ([688b572](https://github.com/kubstack/appwalk/commit/688b572c705b548bcae9adb684942e19d4600941))
+
 ## [0.10.0](https://github.com/kubstack/appwalk/compare/v0.9.0...v0.10.0) (2026-12-31)
 
 
