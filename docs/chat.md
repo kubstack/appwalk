@@ -6,7 +6,7 @@
 
 **With the plugin in Claude**, from Appwalk 0.10.0 on, ask in your own words, such as "Find bugs on https://your-app.example". Add it once, and it is there in chats, in Cowork and in Claude Code:
 
-- On the web or in the desktop app: open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace**, and enter `kubstack/appwalk`. Then click Appwalk in the list and choose **Add** there too: Claude uses it only after that.
+- On the web or in the desktop app: open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace**, and enter `kubstack/appwalk`. Then open Appwalk in the list and click **Add** once more, and it's ready.
 - In Claude Code: `/plugin install appwalk --marketplace kubstack/appwalk`
 
 Each version of the plugin runs the version of Appwalk it was made for. A new release of Appwalk brings a new version of both.
