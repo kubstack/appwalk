@@ -14,7 +14,7 @@ In Claude Code:
 /plugin install appwalk --marketplace kubstack/appwalk
 ```
 
-In Claude on the web or in the desktop app, open **Plugins**, choose **Add > Add marketplace**, enter `kubstack/appwalk` and add Appwalk.
+In Claude on the web or in the desktop app, open **Plugins**, choose **Add > Add marketplace**, and enter `kubstack/appwalk`. Then click Appwalk in the list and choose **Add** there too: Claude uses it only after that.
 
 ## Use it
 
