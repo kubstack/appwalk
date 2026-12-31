@@ -343,6 +343,8 @@ function showsSomethingNew(expectation: ExpectationObservation, ctx: Verificatio
   if (expectation.status !== 'met') return false;
   const { assertion, locator, value, expectedCount, matchedText } = expectation;
   if (assertion === 'urlContains' || assertion === 'urlEquals') return !ctx.flowStartUrl.includes(value ?? '');
+  // The numbers moved from what the flow first saw.
+  if (expectation.asChange) return true;
   // The flow made the file, and the tool reports a text as left out only when another file of the flow has it.
   if (isFileCheck(assertion)) return true;
   // The tool reports an element as gone only when the flow saw it before.

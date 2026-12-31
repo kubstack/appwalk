@@ -27,7 +27,7 @@ const BY_ROLE = /^role=([a-z]+)\[name="([^"\\]*)"\]((?: >> nth=\d+)?)$/;
 const BY_TEXT = /^text="([^"\\]*)"$/;
 
 /** An element that a locator finds by its whole name, or by its whole text when it has no role. */
-interface NamedElement {
+export interface NamedElement {
   frames: string[];
   role?: string;
   name: string;
@@ -35,7 +35,7 @@ interface NamedElement {
   by: (pattern: string) => string;
 }
 
-function namedElement(locator: unknown): NamedElement | undefined {
+export function namedElement(locator: unknown): NamedElement | undefined {
   if (typeof locator !== 'string') return undefined;
   const { frames, inner } = parseFramePath(locator);
   const [, role, name, position] = BY_ROLE.exec(inner) ?? [];

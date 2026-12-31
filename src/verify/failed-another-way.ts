@@ -1,5 +1,6 @@
 import { EXPECTATION_MATCHERS } from '../expectation-matchers.js';
-import type { ExpectationAssertion, ExpectationObservation } from '../types.js';
+import type { ExpectationAssertion, ExpectationObservation, NumbersAtFirst } from '../types.js';
+import { changedBy, expectedChange } from './checked-numbers.js';
 
 /**
  * Why a check that failed while exploring and failed again in the replay does not show the same problem there, or
@@ -35,16 +36,12 @@ function asksAboutState(assertion: ExpectationAssertion): boolean {
 }
 
 /**
- * What the exploration saved is still there in the replay, so a total can be wrong only because of that. Then the
- * change tells: when the replay changed the count by exactly as many as was expected, the application was right.
+ * What the exploration saved is still there in the replay, so a number can be wrong only because of that. Then the
+ * change tells: when it was the expected one in the replay, the application was right.
  */
-function rightChange(
-  { assertion, locator, expectedCount = 0, found: before }: ExpectationObservation,
-  { found: now }: ExpectationObservation,
-) {
-  if (assertion !== 'count' || before?.matchedAtFirst === undefined || now?.matchedAtFirst === undefined)
-    return undefined;
-  const expectedChange = expectedCount - before.matchedAtFirst;
-  if (expectedChange === 0 || now.matched !== now.matchedAtFirst + expectedChange) return undefined;
-  return `The replay did not show the problem again: the count of ${locator} went from ${now.matchedAtFirst} to ${now.matched}, which is the expected change. While exploring it went from ${before.matchedAtFirst} to ${before.matched}, and ${expectedCount} was expected.`;
+function rightChange(explored: ExpectationObservation, { asChange, numbersAtFirst }: ExpectationObservation) {
+  const change = expectedChange(explored, explored.numbersAtFirst);
+  if (!asChange || !numbersAtFirst || !change) return undefined;
+  const fromTo = ({ values }: NumbersAtFirst) => `from ${values.join(', ')} to ${changedBy(values, change).join(', ')}`;
+  return `The replay did not show the problem again: ${explored.locator} went ${fromTo(numbersAtFirst)}, which is the expected change. While exploring it was expected to go ${fromTo(explored.numbersAtFirst!)}, and did not.`;
 }

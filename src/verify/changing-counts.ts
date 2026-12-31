@@ -9,6 +9,9 @@ export interface TextPart {
 
 /** A number by itself, with its thousands or decimals: not one inside a code, an address, a time or an amount. */
 const NUMBER = /(?<![\p{L}\p{N}#№/:_+-]|[\p{N}\p{L}][.,]|\p{Sc}\s?)\d+(?:[.,]\d+)*(?![\p{L}\p{N}/:_%-]|\s?\p{Sc})/gu;
+/** A number beside the sign, the abbreviation or the code of a currency. */
+const AMOUNT =
+  /(?:(?<=\p{Sc}\s?)|(?<![\p{L}\p{N}#№/:_+.,-])(?=[\d.,]+\s?(?:\p{Sc}|(?:Kč|kr|zł|Ft|lei|[A-Z]{3})(?!\p{L}))))\d+(?:[.,]\d+)*/gu;
 const YEAR = /^(?:19|20)\d\d$/;
 /** What stands beside the number of a date, a time or an amount, apart from the names of months. */
 const WORDS_OF_VALUES = ['am', 'pm', 'kč', 'kr', 'zł', 'ft', 'lei'];
@@ -44,6 +47,15 @@ export function changeableNumbersIn(text: string): TextPart[] {
     if (isCurrencyCode || beside.some((word) => word && wordsOfValues().has(word[1]!.toLowerCase()))) return [];
     return [{ start, end }];
   });
+}
+
+/** The numbers of a text that say how much there is: those that can change, and amounts such as "$40". */
+export function quantitiesIn(text: string): TextPart[] {
+  const amounts = [...text.matchAll(AMOUNT)].map(({ 0: number, index: start }) => ({
+    start,
+    end: start + number.length,
+  }));
+  return [...changeableNumbersIn(text), ...amounts].sort((left, right) => left.start - right.start);
 }
 
 /**

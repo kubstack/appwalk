@@ -51,6 +51,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
         ownNames: confirmed?.ownNames,
         createdNumbers: confirmed?.createdNumbers,
         lastingLocators: confirmed?.lastingLocators,
+        changeChecks: confirmed?.changeChecks,
         responseFixtures: confirmed?.responseFixtures,
         origin: 'discovered',
         finding: manifestFinding(problemOfFlow(run, runFlowIndex)),

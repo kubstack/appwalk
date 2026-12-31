@@ -21,6 +21,7 @@ appwalk-output/
     dialogs.ts                # answers the dialogs of the browser, when a flow prepared answers or checked what they said
     requests.ts               # waits for a page to settle before a check that would hold too early, when a test has one
     created-number.ts         # reads the number the application gives to a record, when a test works with one it created
+    number-change.ts          # reads a number before the test changes it, when a test checks by how much it changed
     suite-file.ts             # finds the login, session, response and upload files next to the tests, when they need one
     fixtures.ts               # shared response fixture loader, when response mocking is used
     fixtures/                 # baseline JSON and compact variant patch descriptors
@@ -46,6 +47,7 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | `dialogs.ts`                    | Playwright users              | Answers the dialogs of the browser (alert, confirm, prompt) as the run did and keeps what they said for the checks.                                                                                 |
 | `requests.ts`                   | Playwright users              | Waits until a page has got what it asked for, before a check of its look, of a problem, or that something is gone.                                                                                  |
 | `created-number.ts`             | Playwright users              | Reads the number the application gives to a record the test creates, such as an order, for the steps after it.                                                                                      |
+| `number-change.ts`              | Playwright users              | Reads a number before the test changes it, such as how many tasks a button counts, and checks by how much it changed.                                                                               |
 | `suite-file.ts`                 | Playwright users              | Finds the files that belong to the tests in the folder of the running test, in CommonJS and ES module projects alike.                                                                               |
 | `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                      |
 
@@ -168,7 +170,7 @@ A problem is confirmed when the check that shows it fails in the replay too. Ano
 
 - The server answered the page with an error (HTTP 400 and above, such as "Too many requests") only in the replay.
 - The check asks what an element is like (its text, value or state), and in the replay that element is not on the page at all.
-- The count is wrong only because of what the exploration left there. When one click should add one item and the exploration got two, the replay starts with two: three after its click is the expected change, four is the same problem again.
+- A number (how many there are, or one in a text) is wrong only because of what the exploration left there. When one click should add one item and the exploration got two, the replay starts with two: three after its click is the expected change, four is the same problem again.
 
 The note on the flow says which one it was.
 

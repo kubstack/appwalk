@@ -22,6 +22,7 @@ import {
   belongsToCheck,
   checkpointInput,
   contradictionIn,
+  countsQuestion,
   DEFAULT_CONTEXT_CHECKPOINT_ACTIONS,
   hasCheckOf,
   lastStepResult,
@@ -30,6 +31,7 @@ import {
   MISSING_CHECK,
   NOTHING_DONE,
   unknownExpectation,
+  uncheckedCountsNote,
   uncheckedExpectationsNote,
   nextFlowInput,
   openQuestionsAbout,
@@ -52,6 +54,7 @@ import { checksOf } from './flow-checks.js';
 import { executeToolCall, TOOL_DEFINITIONS, type TabRegistryHandle, type ToolRuntime } from './tools.js';
 import { validateToolInput } from './validation.js';
 import { SharedAddress, sharedAddressNote } from './shared-address.js';
+import type { UncheckedCount } from './unchecked-counts.js';
 import { distinctRequests, type BlockedRequest } from '../safety/guard.js';
 import { tellPageFault } from '../verify/page-fault-sightings.js';
 import type { VerificationMode } from './verification.js';
@@ -538,7 +541,13 @@ export class Exploration {
     if (contradiction) return contradiction;
     const repeats = flow.ending ? undefined : repeatsQuestion(this.uncheckedRepeats(flow, ending));
     if (repeats) return repeats;
-    if (this.lacksCheck(flow, ending)) return MISSING_CHECK + this.uncheckedExpectations();
+    const counts = flow.ending ? [] : this.uncheckedCounts(flow, ending);
+    if (this.lacksCheck(flow, ending)) {
+      const note = uncheckedCountsNote(counts);
+      return MISSING_CHECK + (note && `\n\n${note}`) + this.uncheckedExpectations();
+    }
+    const aboutCounts = countsQuestion(counts);
+    if (aboutCounts) return aboutCounts;
     if (flow.askedAboutProblem) return undefined;
     const announced = flow
       .pageFaults(steps)
@@ -552,6 +561,10 @@ export class Exploration {
     );
     flow.askedAboutProblem = questions !== undefined;
     return questions;
+  }
+
+  private uncheckedCounts(flow: ActiveFlow, ending: FlowEnding): UncheckedCount[] {
+    return flow.uncheckedCounts(this.history.slice(flow.startIndex), this.completionOf(flow, ending).outcome);
   }
 
   private uncheckedRepeats(flow: ActiveFlow, ending: FlowEnding): string[] {

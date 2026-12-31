@@ -28,6 +28,8 @@ export interface DiscoveryManifestFlow {
   createdNumbers?: CreatedNumberSource[];
   /** What lasts of the names its steps look for (see `findLastingLocators`), by the locator with the whole name. */
   lastingLocators?: LastingLocators;
+  /** The checks its test makes by the change of their numbers, by their number in the flow (`checksOf`). */
+  changeChecks?: number[];
   responseFixtures?: ResponseFixture[];
   origin?: 'discovered' | 'derived';
   sourceFlowId?: number;
@@ -122,6 +124,7 @@ export function flowsFromManifest(
       ownNames: flow.ownNames,
       createdNumbers: flow.createdNumbers,
       lastingLocators: flow.lastingLocators,
+      changeChecks: flow.changeChecks,
       responseFixtures: flow.responseFixtures,
       origin: flow.origin,
       fixtureBaseId: fixtureBaseId(flow.runId, flow.runFlowIndex),

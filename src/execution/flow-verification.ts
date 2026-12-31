@@ -289,7 +289,7 @@ export class FlowVerification {
     }
     logger.success(`Flow ${index + 1} replay confirmed`);
     this.results.replayConfirmedIds.push(index + 1);
-    const confirmed = this.confirmedFlow(replay);
+    const confirmed = this.confirmedFlow(replay, result);
     this.results.confirmedFlows.push(confirmed);
     await this.tryResponseScenarios(replay, confirmed, result);
     await closeTrackedContexts(this.contexts, logger, `flow ${index + 1} finalization`);
@@ -453,8 +453,13 @@ export class FlowVerification {
     logger.warn(`Flow ${index + 1}: finding confirmed`);
   }
 
-  private confirmedFlow({ flow, index, entries, renamed, createdNumbers }: FlowReplay): ConfirmedFlow {
+  private confirmedFlow(
+    { flow, index, entries, renamed, createdNumbers }: FlowReplay,
+    result: ReplayResult,
+  ): ConfirmedFlow {
     const { args, credentials, guardOptions, persona, redactor, runId } = this.session;
+    const checks = result.steps.flatMap(({ expectation }) => expectation ?? []);
+    const changeChecks = checks.flatMap(({ status, asChange }, at) => (status === 'met' && asChange ? [at + 1] : []));
     return {
       name: flow.finalText || 'Flow ' + (index + 1),
       title: flow.title,
@@ -462,6 +467,7 @@ export class FlowVerification {
       ownNames: renamed.ownNames.length > 0 ? renamed.ownNames : undefined,
       createdNumbers: nonEmpty(createdNumbers.sourcesForTest()),
       lastingLocators: Object.keys(renamed.lastingLocators).length > 0 ? renamed.lastingLocators : undefined,
+      changeChecks: changeChecks.length > 0 ? changeChecks : undefined,
       startUrl: codegenStartUrl(index, toPersistedAddress(flow.startAddress, redactor, credentials), args.loginUrl),
       responseFixtures: extractResponseFixtures(
         entries,

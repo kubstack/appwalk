@@ -28,7 +28,6 @@ import { actionDescription } from './loop-helpers.js';
 import { assertEntryAllowed, assertOriginAllowed } from '../safety/origin-policy.js';
 import { checkDownloadedFile } from './file-check.js';
 import {
-  countAtFirst,
   downloadedFiles,
   firstShown,
   markLocatorSeen,
@@ -41,6 +40,7 @@ import { defaultRedactor } from '../security/redaction.js';
 import { framePathText, framesOfLocator, locatorAcrossElements } from '../locator-syntax.js';
 import { EXPECTATION_MATCHERS, type ExpectationMatcher } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
+import { numbersAtFirst, repeatChange, saysNumbers, type ExploredCheck } from './number-change.js';
 import { onlyChecks, preparesNextStep, unknownStep, type StepName } from './steps.js';
 import { validateToolInput } from './validation.js';
 import { TOOL_DEFINITIONS } from './tool-definitions.js';
@@ -66,6 +66,8 @@ export interface ToolRuntime {
   uploadInputs?: UploadInputPolicy;
   /** How long a check waits for its condition, if not as long as an action. */
   checkTimeoutMs?: number;
+  /** What the check found while exploring, when a replay repeats it. */
+  exploredCheck?: ExploredCheck;
 }
 
 /** One expectation to evaluate against the page as it is. */
@@ -405,20 +407,13 @@ async function evaluateCheck(
 
 /** What a replay needs to tell whether the check fails there the same way. Only a note on the check, so what cannot be
  * read is left out. */
-async function findingsOfFailure(
-  page: Page,
-  { assertion, locator }: ExpectationCheck,
-  usesEarlierPages: boolean,
-): Promise<FailedCheckFindings> {
+async function findingsOfFailure(page: Page, { locator }: ExpectationCheck): Promise<FailedCheckFindings> {
   const read = (reading: Promise<number | undefined>) => reading.catch(() => undefined);
   const pageStatus = await read(pageErrorStatus(page));
   const matched = locator ? await read(resolveLocator(page, locator).count()) : undefined;
-  const countsFromStart = locator && assertion === 'count' && usesEarlierPages;
-  const matchedAtFirst = countsFromStart ? await read(countAtFirst(page, locator)) : undefined;
   return {
     ...(pageStatus === undefined ? {} : { pageStatus }),
     ...(matched === undefined ? {} : { matched }),
-    ...(matchedAtFirst === undefined ? {} : { matchedAtFirst }),
   };
 }
 
@@ -427,27 +422,34 @@ async function findingsOfFailure(
  * assertion a generated test writes for the same check (`EXPECTATION_MATCHERS`), which waits up to `pollTimeoutMs`
  * for the condition, since the page may still be rendering; `0` reads the page once. The `verifyExpectation` tool
  * uses the default; replay calls this directly for its own checks, which are not recorded actions and must neither
- * clean up after them nor wait on them.
+ * clean up after them nor wait on them. `explored` is the check a replay repeats.
  */
 export async function verifyExpectation(
   page: Page,
   check: ExpectationCheck,
   pollTimeoutMs: number = ACTION_TIMEOUT_MS,
-  { usesEarlierPages = true }: { usesEarlierPages?: boolean } = {},
+  { usesEarlierPages = true, explored }: { usesEarlierPages?: boolean; explored?: ExploredCheck } = {},
 ): Promise<ToolCallResult> {
   const { expectationIndex, assertion, locator: locatorInput, value, expectedCount } = check;
   let status: ExpectationObservation['status'] = 'unknown';
   let detail = 'No reliable observable signal was supplied.';
-  let notes: Omit<CheckOutcome, 'status' | 'detail'> = {};
+  let notes: Partial<ExpectationObservation> = {};
   try {
-    const outcome = await evaluateCheck(page, check, pollTimeoutMs, usesEarlierPages);
+    const first = usesEarlierPages ? await numbersAtFirst(page, check) : undefined;
+    const asItIs = (timeoutMs: number) => evaluateCheck(page, check, timeoutMs, usesEarlierPages);
+    const repeated =
+      explored && (await repeatChange(page, check, { explored, first, timeoutMs: pollTimeoutMs }, () => asItIs(0)));
+    const outcome = repeated ?? (await asItIs(pollTimeoutMs));
     if (outcome) ({ status, detail, ...notes } = outcome);
+    // `containsText` also finds the 5 of "15 open", and then nothing is known about the number it names.
+    const knowsNumbers = first && (status !== 'met' || notes.asChange || (await saysNumbers(page, check)));
+    if (knowsNumbers) notes = { ...notes, numbersAtFirst: first };
   } catch (error) {
     status = 'unknown';
     detail = `Could not evaluate the signal: ${(error as Error).message}`;
   }
 
-  const found = status === 'violated' ? await findingsOfFailure(page, check, usesEarlierPages) : undefined;
+  const found = status === 'violated' ? await findingsOfFailure(page, check) : undefined;
   const result = await toStepResult(page);
   return {
     ...result,
@@ -726,6 +728,7 @@ async function dispatchToolCall(
           expectedCount: input.expectedCount as number | undefined,
         },
         checkTimeoutMs,
+        { explored: runtime.exploredCheck },
       );
     case 'flowComplete':
       throw new Error('Unknown tool: flowComplete');

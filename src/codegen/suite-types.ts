@@ -57,6 +57,9 @@ export interface FlowEntries {
   /** The failed checks that show that problem, by their number in the flow (`checksOf`). Undefined when the agent did
    * not say which. */
   problemChecks?: number[];
+  /** The checks whose numbers changed in the replay by as much as while exploring, by their number in the flow
+   * (`checksOf`). The test looks for that change, not for the numbers. */
+  changeChecks?: number[];
   /** Name of a Playwright `devices` entry the flow was discovered/replayed under (e.g. "iPhone 17").
    * A device profile is only settable at context creation, so a flow that needs one gets its own
    * explicit context in the generated test instead of the shared ambient `page` fixture — otherwise

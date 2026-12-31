@@ -4,6 +4,7 @@ import type { DownloadedFile } from '../browser/downloaded-file.js';
 import { containsText, textsOf } from '../browser/element-text.js';
 import { answerOf, goesDeeper, withFramesIn } from '../browser/embedded-frames.js';
 import { resolveLocator } from '../browser/locator.js';
+import type { NumbersAtFirst } from '../types.js';
 
 /** What a flow has seen: the locators that matched an element, the pages it went through, and the files it downloaded. */
 interface FlowSightings {
@@ -171,10 +172,18 @@ export async function firstShown(
   });
 }
 
-/** How many elements the locator matched when the flow first had the page open that is open now, if that was kept. */
-export function countAtFirst(page: Page, locator: string): Promise<number | undefined> {
-  const first = sightingsOf(page).pages.find(({ url }) => url === page.url());
-  return findInPages(page, locator, first ? [first] : [], (keptPage) => resolveLocator(keptPage, locator).count());
+/** The first numbers that the kept pages give, each asked by `read`, and how many actions were done by then. */
+export async function firstReading(
+  page: Page,
+  locator: string,
+  { onThisPage }: { onThisPage: boolean },
+  read: (keptPage: Page) => Promise<number[] | undefined>,
+): Promise<NumbersAtFirst | undefined> {
+  const pages = sightingsOf(page).pages.filter(({ url }) => !onThisPage || url === page.url());
+  return findInPages(page, locator, pages, async (keptPage, { after }) => {
+    const values = await read(keptPage);
+    return values && { values, after };
+  });
 }
 
 /** How long the frames of a kept page may take to open. They are part of it, so nothing is loaded. */
