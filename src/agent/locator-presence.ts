@@ -18,6 +18,7 @@ interface FlowSightings {
 }
 
 interface KeptPage {
+  url: string;
   /** With `SHOWN` on every element that was visible: without its styles and scripts, the page cannot tell. */
   html: string;
   /** How many actions were done by then. */
@@ -75,11 +76,12 @@ export async function rememberPage(page: Page): Promise<void> {
   const timeout = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => resolve(undefined), PAGE_READ_TIMEOUT_MS);
   });
+  const url = page.url();
   const html = await Promise.race([htmlOf(page.mainFrame()).catch(() => undefined), timeout]);
   clearTimeout(timer);
   const { pages, actions } = sightingsOf(page);
   if (html === undefined || html.length > MAX_PAGE_CHARS || html === pages.at(-1)?.html) return;
-  pages.push({ html, after: actions });
+  pages.push({ url, html, after: actions });
   if (pages.length > MAX_PAGES) pages.shift();
 }
 
@@ -168,6 +170,12 @@ export async function firstShown(
     if (text !== undefined && !(await containsText(shown, text))) return undefined;
     return { after, texts: await textsOf(shown) };
   });
+}
+
+/** How many elements the locator matched when the flow first had the page open that is open now, if that was kept. */
+export function countAtFirst(page: Page, locator: string): Promise<number | undefined> {
+  const first = sightingsOf(page).pages.find(({ url }) => url === page.url());
+  return findInPages(page, locator, first ? [first] : [], (keptPage) => resolveLocator(keptPage, locator).count());
 }
 
 /** By the rule of the check itself. */

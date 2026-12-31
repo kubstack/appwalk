@@ -38,7 +38,18 @@ export interface ExpectationObservation {
   matchedText?: string[];
   /** Set when the element is gone but was visible earlier in the flow: the number of actions done by then. */
   shownAfter?: number;
+  /** How a check that failed found the page. A replay whose check fails too tells by it whether it failed the same way. */
+  found?: FailedCheckFindings;
   detail: string;
+}
+
+export interface FailedCheckFindings {
+  /** The error (400 and above) the server answered the open page with. */
+  pageStatus?: number;
+  /** How many elements the locator of the check matched. */
+  matched?: number;
+  /** For a `count`: how many it matched when the flow first had this page open. */
+  matchedAtFirst?: number;
 }
 
 /** A dialog the browser itself opened over the page, and the answer it got. */

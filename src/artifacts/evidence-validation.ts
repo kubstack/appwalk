@@ -57,6 +57,7 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
       'expectedCount',
       'matchedText',
       'shownAfter',
+      'found',
       'detail',
     ]),
     path,
@@ -75,7 +76,16 @@ function validateExpectation(value: unknown, path: string, issues: ArtifactValid
   optionalText(object, 'value', path, issues);
   optionalInteger(object, 'expectedCount', path, issues, 0);
   optionalInteger(object, 'shownAfter', path, issues, 0);
+  if (has(object, 'found')) validateFailedCheckFindings(object.found, `${path}.found`, issues);
   requiredString(object, 'detail', path, issues);
+}
+
+function validateFailedCheckFindings(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
+  const object = recordAt(value, path, issues);
+  if (!object) return;
+  const numbers = ['pageStatus', 'matched', 'matchedAtFirst'];
+  knownKeys(object, new Set(numbers), path, issues);
+  for (const key of numbers) optionalInteger(object, key, path, issues, 0);
 }
 
 function validateStepResult(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {

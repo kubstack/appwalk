@@ -299,6 +299,7 @@ export function suspectedFindings(
  * The discovered flows worth replaying: verified ones, plus unverified ones for a challenge persona that
  * performed its defining action, since a condition the application did not meet can itself be a finding, and any flow
  * that came across a faulty page. One the persona ended without having tested anything has no such condition.
+ * One whose burst repeated a write that no check looked into is left out as well.
  * A flow in which no action succeeded is never replayed, and neither is an unverified one that lacks the
  * persona's defining action: there is nothing to reproduce, and replay (which applies no gate of its own)
  * could only "confirm" it on the strength of nothing having been tested.
@@ -315,6 +316,8 @@ export function selectFlowsForReplay(
       const entries = entriesOfFlow(index);
       if (!performedAnyAction(entries)) return false;
       if (flow.verified || hasPageFault(index)) return true;
+      // Repeating it would only repeat the writes; what is missing is a look at what came of them.
+      if (flow.uncheckedRepeats) return false;
       return (
         persona?.intent === 'challenge' &&
         flow.outcome !== 'not_tested' &&

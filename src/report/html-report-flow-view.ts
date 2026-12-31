@@ -240,6 +240,11 @@ function renderUnverified(steps: ReportStep[], sharedAddress?: string): string {
   return `<p>The persona did not reach a result that could be verified, so there was nothing to confirm.</p>${notSent.length > 0 ? renderStopped(notSent, sharedAddress) : ''}`;
 }
 
+/** Why a flow is not confirmed that sent the same writes several times and did not look at what came of them. */
+function renderUncheckedRepeats(writes: string[]): string {
+  return `<p>The persona repeated one action quickly, and the application accepted the same request several times:</p>${renderRequests(writes)}<p>The persona said that all is fine, but no check shows how many records that made. Look into the application for doubled ones.</p>`;
+}
+
 /** What is wrong, first on the page. The badge above says how sure it is, unless the flow tells of more than one thing. */
 function renderProblems({ flow }: FlowView, { pictures }: ReportView): string {
   const { finding, pageFaults = [] } = flow;
@@ -295,6 +300,8 @@ function renderStory({ flow, state, run }: FlowView): string {
     if (flow.replayFailure) parts.push(renderReplayFailure(flow.replayFailure, 'How the replay ended', sharedAddress));
   } else if (flow.replayFailure) {
     parts.push(renderReplayFailure(flow.replayFailure, heading, sharedAddress));
+  } else if (state === 'open' && flow.uncheckedRepeats) {
+    parts.push(`<h4>${heading}</h4>${renderUncheckedRepeats(flow.uncheckedRepeats)}`);
   } else if (state === 'open' && !flow.discoveryVerified) {
     parts.push(`<h4>${heading}</h4>${renderUnverified(flow.steps, sharedAddress)}`);
   }

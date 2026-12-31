@@ -50,6 +50,7 @@ export interface ExplorationRun {
   runtimeErrors: ReportRuntimeError[];
   replayFailures: Record<number, NonNullable<ReportFlow['replayFailure']>>;
   repeatedWithout: Record<number, NonNullable<ReportFlow['repeatedWithout']>>;
+  uncheckedRepeats: Record<number, string[]>;
   error?: string;
   /** The page that did not open, when the run ended by that before it had anything of the application. */
   notOpened?: string;
@@ -294,6 +295,7 @@ export async function exploreRuns(
         runtimeErrors: [],
         replayFailures: {},
         repeatedWithout: {},
+        uncheckedRepeats: {},
         ...outcome,
       });
       if (signal?.aborted) {

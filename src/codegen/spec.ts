@@ -46,7 +46,7 @@ import {
   UNIQUE_VARIABLE,
   useTestVariables,
 } from './test-variables.js';
-import { EXPECTATION_MATCHERS, isFileCheck, isMeasured } from '../expectation-matchers.js';
+import { EXPECTATION_MATCHERS, holdsBeforeLoading, isFileCheck, isMeasured } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { DISPLAY_FAULTS_NAME, DISPLAY_FAULTS_SOURCE } from '../browser/display-faults.js';
 import { checksOfProblem } from '../agent/flow-checks.js';
@@ -441,12 +441,13 @@ function checkStatements(
 /**
  * Whether a check says something only once the page has settled. A measurement is taken of whatever is there, so right
  * after an action it holds on a page whose styles are still to come. And what a problem gets wrong is often right for a
- * moment, as a list with the first of two doubled entries. The run looks at a settled page, so its test has to as well.
+ * moment, as a list with the first of two doubled entries. What should be gone is not there either until a page has loaded
+ * its data. The run looks at a settled page, so its test has to as well.
  */
 function needsSettledPage(entry: EvidenceEntry, problemChecks: ProblemChecks): boolean {
-  return (
-    isMeasured(validateCodegenExpectation(entry.result?.expectation)?.assertion) || Boolean(problemChecks?.has(entry))
-  );
+  const observation = validateCodegenExpectation(entry.result?.expectation);
+  if (!observation) return false;
+  return isMeasured(observation.assertion) || holdsBeforeLoading(observation) || Boolean(problemChecks?.has(entry));
 }
 
 /** The lines of the checks after one step, which wait once for the page to settle before the first that needs it. */

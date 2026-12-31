@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
-import { checksOfProblem } from '../agent/flow-checks.js';
+import { checksOf, checksOfProblem } from '../agent/flow-checks.js';
 import type { FlowResult, LoopResult } from '../agent/loop.js';
 import { BROKEN_VALUE_TEXT, faultLabelOf } from '../browser/page-faults.js';
 import { flowOrigins } from '../agent/state-change.js';
@@ -14,6 +14,7 @@ import type { ReportFlow, ReportResponseVariantAudit } from '../report/contract.
 import { extractResponseFixtures } from '../response/variants.js';
 import { findChangedData, type ChangedData } from '../verify/changed-data.js';
 import { CreatedNumberReader, findCreatedNumbers, type CreatedNumberSource } from '../verify/created-numbers.js';
+import { failedAnotherWay } from '../verify/failed-another-way.js';
 import { renameForReplay, type RenamedReplay } from '../verify/own-names.js';
 import {
   expectedObservations,
@@ -63,6 +64,8 @@ export interface VerificationResults {
   replayFailures: Record<number, NonNullable<ReportFlow['replayFailure']>>;
   /** What was not sent in the flows that came to the same result all the same, by flow. */
   repeatedWithout: Record<number, NonNullable<ReportFlow['repeatedWithout']>>;
+  /** The writes that a burst repeated only in the replay, with no check that looks into them, by flow. */
+  uncheckedRepeats: Record<number, string[]>;
   runtimeErrors: RuntimeErrorPhaseEntry[];
   /** Why the replays stopped before every flow was verified. */
   error?: string;
@@ -92,6 +95,7 @@ export class FlowVerification {
     responseVariantAudits: [],
     replayFailures: {},
     repeatedWithout: {},
+    uncheckedRepeats: {},
     runtimeErrors: [],
     cancelled: false,
   };
@@ -209,10 +213,10 @@ export class FlowVerification {
     }
     const { result, recorder } = replayed;
     const changedData = this.changedData(replay, result);
+    const { problemChecks, anotherWay } = this.repeatedProblemChecks(replay, result);
     // An unverified challenge flow is replayed for the problem it may show: the application did not meet its condition.
     const findingCandidate = this.session.persona?.intent === 'challenge' && !flow.verified;
-    const problemConfirmed = findingCandidate && this.confirmsFinding(replay, result, recorder);
-    const problemChecks = expectedObservations(checksOfProblem(renamed.steps, flow.problemChecks));
+    const problemConfirmed = findingCandidate && !anotherWay && this.confirmsFinding(replay, result, recorder);
     const ruleBroken =
       flow.problem !== undefined &&
       result.reproduced &&
@@ -230,8 +234,21 @@ export class FlowVerification {
     // A problem that is the fault of the page is told with that fault, and not a second time.
     if (reported.length === 0 && (problemConfirmed || ruleBroken)) this.addConfirmedFinding(replay);
     if (problemConfirmed) return;
+    if (anotherWay) {
+      if (reported.length > 0) return;
+      this.unconfirmedReasons[index] = anotherWay;
+      logger.warn(`Flow ${index + 1} not confirmed: ${anotherWay}`);
+      return;
+    }
     if (flow.outcome === 'not_tested') {
       logger.warn(`Flow ${index + 1} not confirmed: the persona could not tell whether it works`);
+      return;
+    }
+    if (flow.outcome === 'as_expected' && result.uncheckedRepeats.length > 0) {
+      this.results.uncheckedRepeats[index] = result.uncheckedRepeats;
+      logger.warn(
+        `Flow ${index + 1} not confirmed: nothing in it checks what these repeated requests made: ${result.uncheckedRepeats.join(', ')}`,
+      );
       return;
     }
     if (!result.reproduced) {
@@ -323,6 +340,27 @@ export class FlowVerification {
       trackedContexts: this.contexts,
       browsers: session.browsers,
     };
+  }
+
+  /**
+   * The failed checks of the reported problem without the ones that failed in the replay for a reason of its own, and
+   * that reason when none is left: then the replay did not show the problem.
+   */
+  private repeatedProblemChecks(
+    { flow, renamed }: FlowReplay,
+    result: ReplayResult,
+  ): { problemChecks: ExpectationObservation[]; anotherWay?: string } {
+    const failed = checksOfProblem(renamed.steps, flow.problemChecks);
+    if (flow.problem === undefined || !result.expectationsReproduced || result.blockedRequests.length > 0)
+      return { problemChecks: expectedObservations(failed) };
+    const checks = checksOf(renamed.steps);
+    const repeated = result.steps.flatMap(({ expectation }) => (expectation ? [expectation] : []));
+    const compared = expectedObservations(failed).map((check, at) => ({
+      check,
+      reason: failedAnotherWay(check, repeated[checks.indexOf(failed[at]!)]),
+    }));
+    const problemChecks = compared.flatMap(({ check, reason }) => (reason === undefined ? [check] : []));
+    return { problemChecks, ...(problemChecks.length === 0 ? { anotherWay: compared[0]?.reason } : {}) };
   }
 
   /** Whether the replay shows the problem the agent reported. If not, the reason is kept for the report. */

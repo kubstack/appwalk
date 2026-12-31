@@ -124,6 +124,7 @@ function reportFlowsForRun(
       brokenExpectations: flow.brokenExpectations,
       replayFailure: run.replayFailures[index],
       repeatedWithout: run.repeatedWithout[index],
+      uncheckedRepeats: flow.uncheckedRepeats ?? run.uncheckedRepeats[index],
       finding: finding && { ...finding, picture: pictures.add(id, flow.problemPicture) },
       pageFaults: pageFaults.get(index)?.map((fault) => ({ ...fault, picture: pictures.add(id, fault.picture) })),
       test: testOf(run.confirmedFlows.findIndex((base) => base.origin !== 'derived' && base.sourceFlowIndex === index)),

@@ -5,7 +5,7 @@ import { withOnlyFrames } from '../browser/frame-sections.js';
 import { CONTENT_OVERFLOWS, leavesOutElements } from '../browser/snapshot.js';
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
 import { hasNewSuccessLine, looksLikeSuccessBySnapshot, looksLikeSuccessByUrl } from './success.js';
-import { flowOrigins, hasSuccessfulStateChange, isFlowRequest, isSuccessfulStateChange } from './state-change.js';
+import { flowOrigins, hasSuccessfulStateChange, isFlowRequest, repeatedWrites } from './state-change.js';
 import type { FlowOutcome } from './loop-types.js';
 import type { Persona } from './personas.js';
 import type { ExpectationAssertion, ExpectationObservation } from '../types.js';
@@ -208,18 +208,37 @@ function hasFailedRequest(
   return httpFailure || transportFailure;
 }
 
-/** A generic proxy for "probably an unwanted duplicate side effect" — the same state-changing endpoint
- * hit more than once with a successful status (see `isSuccessfulStateChange`). Not a precise business-rule check (knowing the *correct*
- * count for a given flow needs domain knowledge this function doesn't have); this only catches the
- * structurally-suspicious case. */
-function hasSuspiciousDuplicateRequest(network: NetworkEntry[], origins: ReadonlySet<string>): boolean {
-  const successCounts = new Map<string, number>();
-  for (const entry of network) {
-    if (!isSuccessfulStateChange(entry, origins)) continue;
-    const key = `${entry.method} ${entry.url}`;
-    successCounts.set(key, (successCounts.get(key) ?? 0) + 1);
-  }
-  return [...successCounts.values()].some((count) => count > 1);
+/** One `burst` of a flow: what it sent, and how many checks the flow had made before it. */
+export interface BurstRecord {
+  network: readonly NetworkEntry[];
+  checksBefore: number;
+}
+
+/** What all bursts of a flow sent, or undefined when none ran. */
+export function networkOfBursts(bursts: readonly BurstRecord[]): NetworkEntry[] | undefined {
+  return bursts.length === 0 ? undefined : bursts.flatMap(({ network }) => network);
+}
+
+/** Whether a check that held says how much of something there is or in which state it ended. That a message is shown
+ * says only that the action went through, not how many times. */
+function tellsAmount({ status, assertion, value }: ExpectationObservation): boolean {
+  if (status !== 'met' || !CONSISTENCY_ASSERTIONS.has(assertion)) return false;
+  return assertion !== 'containsText' || /\d/.test(value ?? '');
+}
+
+/**
+ * The writes that a burst repeated and no check after it looked into. Whether five of them are right cannot be told from
+ * the requests: a "+" button is meant to send each one, an order is not. So a flow that is said to be fine has to show it.
+ */
+export function uncheckedRepeats(
+  bursts: readonly BurstRecord[],
+  checks: readonly ExpectationObservation[],
+  origins: ReadonlySet<string>,
+): string[] {
+  const unchecked = bursts.flatMap(({ network, checksBefore }) =>
+    checks.slice(checksBefore).some(tellsAmount) ? [] : repeatedWrites(network, origins),
+  );
+  return [...new Set(unchecked)];
 }
 
 // A generic verifier cannot know which object was removed. Removal therefore needs an explicit
@@ -298,7 +317,7 @@ function looksLikePreservation(ctx: VerificationContext): boolean {
 // as "no duplicates" would verify any flow that merely lists this mode — a persona that never bursts would
 // be verified whatever else happened, or didn't.
 function looksLikeStability(ctx: VerificationContext): boolean {
-  return ctx.burstNetwork !== undefined && !hasSuspiciousDuplicateRequest(ctx.burstNetwork, originsOf(ctx));
+  return ctx.burstNetwork !== undefined && repeatedWrites(ctx.burstNetwork, originsOf(ctx)).length === 0;
 }
 
 function looksLikeRecovery(ctx: VerificationContext): boolean {

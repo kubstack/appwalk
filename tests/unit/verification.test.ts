@@ -6,6 +6,7 @@ import type { ExpectationObservation } from '../../src/types.js';
 import {
   performedAnyAction,
   performedCoreAction,
+  uncheckedRepeats,
   verificationModesFor,
   verifyFlow,
   type VerificationContext,
@@ -857,4 +858,28 @@ test('only the frames a flow used say how it ended', () => {
   assert.equal(ends('completion', 'status: Your order has been placed'), false);
   assert.equal(ends('rejection', 'alert: Your card was declined', [payment]), true);
   assert.equal(ends('rejection', 'alert: Last chance to buy'), false, 'an advertisement');
+});
+
+test('writes a burst repeated stay unchecked until a check after it says how much came of them', () => {
+  const orders = [write('https://example.test/orders'), write('https://example.test/orders')];
+  const origins = new Set(['https://example.test']);
+  const check = (assertion: ExpectationObservation['assertion'], value?: string): ExpectationObservation => ({
+    expectationIndex: 1,
+    status: 'met',
+    assertion,
+    value,
+    detail: '',
+  });
+  const unchecked = (checks: ExpectationObservation[], checksBefore = 0, network = orders) =>
+    uncheckedRepeats([{ network, checksBefore }], checks, origins);
+
+  const repeated = ['POST https://example.test/orders (2×)'];
+  assert.deepEqual(unchecked([]), repeated);
+  assert.deepEqual(unchecked([check('visible')]), repeated, 'a message says it went through, not how many times');
+  assert.deepEqual(unchecked([check('containsText', 'Order placed')]), repeated);
+  assert.deepEqual(unchecked([{ ...check('count'), status: 'violated' }]), repeated);
+  assert.deepEqual(unchecked([check('count')], 1), repeated, 'a check from before the burst says nothing about it');
+  assert.deepEqual(unchecked([check('count')]), []);
+  assert.deepEqual(unchecked([check('containsText', '1 order')]), []);
+  assert.deepEqual(unchecked([], 0, orders.slice(1)), [], 'the application took only one of them');
 });

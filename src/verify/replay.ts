@@ -2,13 +2,19 @@ import type { Page } from 'playwright';
 import { executeToolCall, verifyExpectation } from '../agent/tools.js';
 import type { TabRegistryHandle, ToolRuntime } from '../agent/tools.js';
 import type { VerificationMode } from '../agent/verification.js';
-import { FinalPageMarks, verifyFlow } from '../agent/verification.js';
+import {
+  FinalPageMarks,
+  networkOfBursts,
+  uncheckedRepeats,
+  verifyFlow,
+  type BurstRecord,
+} from '../agent/verification.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { usedFramesOf, withOnlyFrames } from '../browser/frame-sections.js';
 import { captureSnapshot, toStepResult } from '../browser/snapshot.js';
 import { isEmptyFault, lastingEmptyFault } from '../browser/page-faults.js';
 import { isApplicationError } from '../evidence/application-error.js';
-import type { EvidenceRecorder, NetworkEntry } from '../evidence/recorder.js';
+import type { EvidenceRecorder } from '../evidence/recorder.js';
 import type { ToolCall } from '../providers/provider.js';
 import type { ResponseExpectation, ResponseFixtureSelector } from '../response/variants.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
@@ -31,6 +37,8 @@ export interface ReplayResult {
   expectationsReproduced: boolean;
   /** Whether everything but `blockedRequests` speaks for a confirmation: the replay got where the recording did. */
   sameResult: boolean;
+  /** The writes that a burst repeated here and no check looked into (see `uncheckedRepeats`). */
+  uncheckedRepeats: string[];
   /** What the safety policy did not send during this replay. */
   blockedRequests: readonly BlockedRequest[];
   finalSnapshot: string;
@@ -56,7 +64,7 @@ export interface ReplayableStep {
   error?: string;
   /** How long after the step before it this one was over. */
   elapsedMs?: number;
-  result?: { expectation?: { status: ExpectationObservation['status']; detail: string } };
+  result?: { expectation?: Pick<ExpectationObservation, 'status' | 'detail' | 'found'> };
 }
 
 /** A step to run again. */
@@ -101,7 +109,7 @@ export function extractActions(steps: readonly ReplayableStep[]): ReplayAction[]
 /**
  * What the agent observed from its `verifyExpectation` checks, to compare with what replay observes. The checked
  * locator, value and count are the tool's own input, echoed back unchanged by the tool, so they are taken from
- * there; only the outcome (status, detail) comes from the recorded result.
+ * there; only the outcome (status, detail, what it found) comes from the recorded result.
  */
 export function expectedObservations(steps: readonly ReplayableStep[]): ExpectationObservation[] {
   return steps.flatMap((step) => {
@@ -122,6 +130,7 @@ export function expectedObservations(steps: readonly ReplayableStep[]): Expectat
         locator: input.locator,
         value: input.value,
         expectedCount: input.expectedCount,
+        ...(recorded.found ? { found: recorded.found } : {}),
         detail: recorded.detail,
       },
     ];
@@ -168,7 +177,7 @@ export async function replay(
   const steps: StepResult[] = [];
   // Same scope `stability` mode uses during discovery (see `looksLikeStability` in verification.ts):
   // only the burst step(s)' own network, not the whole flow's.
-  let burstNetwork: NetworkEntry[] | undefined;
+  const bursts: BurstRecord[] = [];
   let variantExpectationResult: import('../agent/tools.js').ToolCallResult | undefined;
   let variantExpectationStep: number | undefined;
   let finalUrl = flowStartUrl;
@@ -236,7 +245,10 @@ export async function replay(
         await onActivePageChange?.(page);
       }
       if (action.name === 'burst') {
-        burstNetwork = (burstNetwork ?? []).concat(recorder?.network.slice(networkBeforeStep) ?? []);
+        bursts.push({
+          network: recorder?.network.slice(networkBeforeStep) ?? [],
+          checksBefore: steps.filter(({ expectation }) => expectation).length,
+        });
       }
       await checkVariantExpectation(index, index === actions.length - 1);
       logger?.debug('replay.step_completed', 'Replay action completed', {
@@ -261,6 +273,7 @@ export async function replay(
         pageFaults: pageFaults(),
         failedAt: { step: index + 1, action: action.name, error: (err as Error).message },
         sameResult: false,
+        uncheckedRepeats: [],
         blockedRequests: blockedSinceStart(),
         finalPage: page,
         variantSourceMatched: variantSource ? sourceMatched() : undefined,
@@ -296,7 +309,7 @@ export async function replay(
     finalUrl,
     finalSnapshot,
     network: recorder?.network.slice(replayNetworkStart) ?? [],
-    burstNetwork,
+    burstNetwork: networkOfBursts(bursts),
     snapshots: steps.map((step) => step.snapshot),
     usedFrames: usedFramesOf(steps),
     completedDownloads: steps.filter((step) => step.download).length,
@@ -347,6 +360,7 @@ export async function replay(
     pageFaults: pageFaults(emptyFault),
     finalPage: page,
     sameResult,
+    uncheckedRepeats: uncheckedRepeats(bursts, replayedExpectations, flowOrigins(flowStartUrl, finalUrl)),
     blockedRequests,
     variantExpectationResult,
     variantExpectationStep,

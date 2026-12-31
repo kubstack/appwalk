@@ -13,6 +13,7 @@ function result(overrides: Partial<ReplayResult> = {}): ReplayResult {
     steps: [],
     expectationsReproduced: true,
     sameResult: false,
+    uncheckedRepeats: [],
     blockedRequests: [],
     finalSnapshot: '- main\n  - heading "Products"',
     pageFaults: [],

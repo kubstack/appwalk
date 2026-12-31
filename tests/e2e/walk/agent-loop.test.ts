@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import type { BlockedRequest } from '../../../src/safety/guard.js';
 import { chromium } from 'playwright';
+import { watchBrowserMessages } from '../../../src/browser/browser-message.js';
 import { buildSystemPrompt, runAgentLoop } from '../../../src/agent/loop.js';
 import { captureSnapshot } from '../../../src/browser/snapshot.js';
 import { attachPopupDetection } from '../../../src/cli/orchestrate.js';
@@ -1147,6 +1148,52 @@ test('every action result tells the agent how much of its budget is left, and th
     assert.match(results[1]!, /Remaining loop budget: 1 steps\.$/);
     assert.match(results[2]!, /Remaining loop budget: 0 steps\. That was the last action: call `flowComplete` now/);
   });
+});
+
+test('a refusal of the page is asked for a check too, one of the browser and a message of success are not', async () => {
+  const browser = await chromium.launch({ headless: true });
+  const askedAfter = async (html: string, persona: 'freddie' | 'noah') => {
+    let asked = 0;
+    const fill: ProviderTurn = {
+      type: 'tool_call',
+      toolCall: { id: 'fill', name: 'fill', input: { locator: 'input', value: 'abc' } },
+    };
+    const turns: ProviderTurn[] = [
+      { type: 'tool_call', toolCall: { id: 'click', name: 'click', input: { locator: 'button' } } },
+    ];
+    const complete: ProviderTurn = {
+      type: 'tool_call',
+      toolCall: { id: 'done', name: 'flowComplete', input: { outcome: 'as_expected', summary: 'Sent the form.' } },
+    };
+    const provider: LlmProvider = {
+      start: async () => fill,
+      continue: async ({ result }) => {
+        if (result.startsWith('Not completed yet')) asked += 1;
+        return turns.shift() ?? complete;
+      },
+    };
+    const context = await browser.newContext();
+    await watchBrowserMessages(context);
+    const page = await context.newPage();
+    await page.goto(`data:text/html,${encodeURIComponent(html)}`);
+    const { flows } = await runAgentLoop(page, provider, { maxSteps: 2, persona: PERSONAS[persona] });
+    return { asked, verified: flows[0]?.verified };
+  };
+  const says = (html: string) =>
+    `<h1>Sign up</h1><input><button onclick="document.querySelector('div').innerHTML = '${html}'">Send</button><div></div>`;
+  try {
+    assert.deepEqual(await askedAfter(says('<p role=alert>This is not an e-mail</p>'), 'freddie'), {
+      asked: 1,
+      verified: true,
+    });
+    assert.deepEqual(await askedAfter('<form><input type=email><button>Send</button></form>', 'freddie'), {
+      asked: 0,
+      verified: true,
+    });
+    assert.deepEqual(await askedAfter(says('<p>Successfully saved</p>'), 'noah'), { asked: 0, verified: true });
+  } finally {
+    await browser.close();
+  }
 });
 
 test('a flow completed without a check of its outcome is sent back once, and verified once it has one', async () => {
