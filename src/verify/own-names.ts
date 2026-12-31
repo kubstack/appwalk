@@ -7,7 +7,7 @@ import { escapeRegExp } from '../regexp.js';
 import { findCredentialReferences } from '../security/credential-references.js';
 import { containsRedactedValue } from '../security/redaction.js';
 import type { StepResult } from '../types.js';
-import { withoutRelativeTimes } from './relative-times.js';
+import { findLastingLocators, withLastingLocators, type LastingLocators } from './lasting-names.js';
 
 /**
  * A clean browser is not a clean application: what a flow created while it was explored is still there when the flow
@@ -62,29 +62,38 @@ export interface RenamedReplay<Step> {
   ownNames: string[];
   /** The letters that make those names new in this replay. */
   freshPart: string;
+  /** What lasts of the names the steps look for, as the generated test needs it. */
+  lastingLocators: LastingLocators;
   /** The steps to replay. */
   steps: Step[];
+  /** The same under the names the flow was explored with, for a replay on the responses captured then. */
+  stepsAsExplored: Step[];
   /** The result of that replay under the names the flow was explored with, to compare the pages of the two. */
   asExplored<Result extends { finalSnapshot: string; steps: StepResult[] }>(result: Result): Result;
 }
 
 /**
- * Prepares the replay of a flow under new names, and without the relative times that have changed since. `steps` are the
- * ones that ran and `evidence` is their record, entry by entry: evidence has secrets taken out of its inputs, so it can
- * say what the pages showed but not be replayed.
+ * Prepares the replay of a flow under new names, and by what lasts of the names of elements. `steps` are the ones that ran
+ * and `evidence` is their record, entry by entry: evidence has secrets taken out of its inputs, so it can say what the
+ * pages showed but not be replayed. `walk` holds the pages of the other flows of the same walk.
  */
 export function renameForReplay<Step extends Omit<NamedStep, 'result'>>(
   steps: readonly Step[],
   evidence: readonly NamedStep[],
   flow: { startUrl: string; startSnapshot: string },
+  walk: ReadonlyArray<Pick<StepResult, 'url' | 'snapshot'>> = [],
 ): RenamedReplay<Omit<Step, 'result'> & Pick<NamedStep, 'result'>> {
   const ownNames = findOwnNames(evidence, flow);
   const freshPart = createFreshPart();
   const withPages = steps.map((step, position) => ({ ...step, result: evidence[position]?.result }));
+  const pages = [{ url: flow.startUrl, snapshot: flow.startSnapshot }, ...walk];
+  const marked = withFreshNames(withPages, ownNames);
   return {
     ownNames,
     freshPart,
-    steps: fillFreshNames(withoutRelativeTimes(withFreshNames(withPages, ownNames)), freshPart),
+    lastingLocators: findLastingLocators(withFreshNames(evidence, ownNames), pages),
+    steps: fillFreshNames(withLastingLocators(marked, findLastingLocators(marked, pages)), freshPart),
+    stepsAsExplored: withLastingLocators(withPages, findLastingLocators(withPages, pages)),
     asExplored: (result) => ({
       ...result,
       finalSnapshot: withExploredNames(result.finalSnapshot, ownNames, freshPart),

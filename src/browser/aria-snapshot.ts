@@ -36,23 +36,35 @@ function yamlScalar(value: string): string | undefined {
   }
 }
 
+/** One element of the accessibility tree, as its line says it. */
+interface TreeLine {
+  role: string;
+  name?: string;
+  value?: string;
+}
+
+/** Reads a line of the accessibility tree. Undefined when it is no element. What cannot be decoded is left out. */
+export function treeLineOf(line: string): TreeLine | undefined {
+  const match = TREE_LINE.exec(line.trim());
+  if (!match) return undefined;
+  const [, quote, role, escapedName, , rawValue] = match;
+  const value = rawValue?.trim() ? yamlScalar(rawValue.trim()) : undefined;
+  if (escapedName === undefined) return { role: role!, value };
+  try {
+    const name = JSON.parse(`"${quote === "'" ? escapedName.replaceAll("''", "'") : escapedName}"`) as string;
+    return { role: role!, name, value };
+  } catch {
+    return { role: role!, value };
+  }
+}
+
 /**
  * The text a reader sees for one line of the accessibility tree: its value (`- status: Saved`) or else its accessible
  * name (`- heading "Order confirmed" [level=1]`). Undefined when the line carries neither or cannot be decoded.
  */
 export function treeLineText(line: string): string | undefined {
-  const match = TREE_LINE.exec(line.trim());
-  if (!match) return undefined;
-  const [, quote, , escapedName, , rawValue] = match;
-  const value = rawValue?.trim() ? yamlScalar(rawValue.trim()) : undefined;
-  if (value) return value;
-  if (escapedName === undefined) return undefined;
-  const name = quote === "'" ? escapedName.replaceAll("''", "'") : escapedName;
-  try {
-    return (JSON.parse(`"${name}"`) as string) || undefined;
-  } catch {
-    return undefined;
-  }
+  const { name, value } = treeLineOf(line) ?? {};
+  return value || name || undefined;
 }
 
 /** The accessibility tree part of an observation, without the element inventory and frames that follow it. */
