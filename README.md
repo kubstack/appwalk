@@ -14,7 +14,7 @@ In Claude Code:
 /plugin install appwalk --marketplace kubstack/appwalk
 ```
 
-In Claude on the web or in the desktop app, open **Plugins**, choose **Add > Add marketplace**, enter `kubstack/appwalk` and add Appwalk.
+In Claude on the web or in the desktop app, open **Plugins**, choose **Add > Add marketplace**, and enter `kubstack/appwalk`. Then open Appwalk in the list and click **Add** once more, and it's ready.
 
 ## Use it
 
@@ -24,9 +24,11 @@ Ask in your own words, with the address of your app:
 - "Test the sign-up form of https://your-app.example on a phone."
 - "Walk through the checkout of https://your-app.example. The total should include shipping."
 
+No app at hand? Try it on the website of Appwalk: "Find bugs on https://appwalk.dev." It needs no account.
+
 The assistant offers personas, shows you the whole setup and starts after you agree. At the end you get the problems with the steps to repeat them, the report as an HTML file, and Playwright tests of what was confirmed, which run without AI.
 
-Test only apps you own or have permission to test. By default Appwalk only reads: it stops whatever would change data in your app until you allow it.
+Test only apps you own or have permission to test. The assistant asks about it before a walk that may change something, enters unusual data or tries to open what should be closed. By default Appwalk only reads: it stops whatever would change data in your app until you allow it.
 
 ## What it needs
 
@@ -36,12 +38,13 @@ Test only apps you own or have permission to test. By default Appwalk only reads
 
 ## What it runs and where your data goes
 
-The plugin itself is only instructions. They have the assistant run one program, the npm package [`@kubstack/appwalk`](https://www.npmjs.com/package/@kubstack/appwalk), in the exact version that belongs to this version of the plugin. The package is open source and published by the same authors, from [this repository](https://github.com/kubstack/appwalk). It opens your app in Chromium. Where no browser starts, on Linux, it also installs the npm package `@sparticuz/chromium`.
+The plugin itself is only instructions. They have the assistant run one program, the npm package [`@kubstack/appwalk`](https://www.npmjs.com/package/@kubstack/appwalk), in the exact version that belongs to this version of the plugin. The package is open source and published by the same authors, from [this repository](https://github.com/kubstack/appwalk). It opens your app in a browser of its own: Playwright's Chromium, or a Chrome or Chromium that is installed. Where none starts, on Linux, it also installs the npm package `@sparticuz/chromium`. What it prints while it runs is the page, the task of the persona and the actions it can take, all from that same version.
 
 - **To the authors of Appwalk: nothing.** There is no telemetry.
 - **To your assistant:** what the pages of the tested app show, because it decides the next step from that.
 - **To the tested app, and to the sites its pages load from:** what any browser sends when somebody uses the app.
-- **Where the assistant runs code:** the setup of the walk, with a login if you gave one, is kept in `~/.appwalk` and removed by the first new walk after a day without use. The report and the tests are in the folder `appwalk-output`.
+- **A login, only if you give one:** it is for the app you want to test, and is typed only into the sign-in of that app. To keep the password out of the conversation, you can put it into an environment variable and tell the assistant its name, such as `SHOP_PASSWORD`. The assistant uses only the variable you name. For Sign-in with Google and the like, on your own computer, it can open a browser window where you sign in yourself, and the session is stored in a file there. Use an account made only for testing.
+- **Where the assistant runs code:** the setup of the walk, with a login if you gave one, is kept in `~/.appwalk` and removed by the first new walk after a day without use. The report and the tests are in the folder `appwalk-output`, with the login for the tests in a file beside them.
 
 More in the [privacy page](https://appwalk.dev/privacy) and in [Where your data goes](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#where-your-data-goes).
 
