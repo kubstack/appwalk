@@ -6,7 +6,7 @@ import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { describeDialogs, watchDialogs } from '../browser/dialog.js';
 import { FILE_WINDOW_NOTE, watchFileWindows } from '../browser/file-window.js';
 import { DISPLAY_FAULTS, displayFaultsOf, isDisplayFault } from '../browser/display-faults.js';
-import { textsOf } from '../browser/element-text.js';
+import { containsTextAcrossElements, textsOf } from '../browser/element-text.js';
 import { observedFramePath } from '../browser/embedded-frames.js';
 import { forgetKey, framesOfLastKey, hasKeyboardFocus, whyNoFocusToKeep } from '../browser/keyboard-focus.js';
 import { pageFitsWidth } from '../browser/page-width.js';
@@ -38,7 +38,7 @@ import {
   wasLocatorSeen,
 } from './locator-presence.js';
 import { defaultRedactor } from '../security/redaction.js';
-import { framePathText, framesOfLocator } from '../locator-syntax.js';
+import { framePathText, framesOfLocator, locatorAcrossElements } from '../locator-syntax.js';
 import { EXPECTATION_MATCHERS, type ExpectationMatcher } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
 import { onlyChecks, preparesNextStep, unknownStep, type StepName } from './steps.js';
@@ -77,7 +77,10 @@ export interface ExpectationCheck {
   expectedCount?: number;
 }
 
-export type CheckOutcome = Pick<ExpectationObservation, 'status' | 'detail' | 'matchedText' | 'shownAfter'>;
+export type CheckOutcome = Pick<
+  ExpectationObservation,
+  'status' | 'detail' | 'matchedText' | 'acrossElements' | 'shownAfter'
+>;
 
 /** Why a check cannot be evaluated as given, or undefined when it has what its assertion needs. */
 function incompleteCheck(check: ExpectationCheck, matcher: ExpectationMatcher): string | undefined {
@@ -290,6 +293,12 @@ async function outcomeOfAppeared(page: Page, locator: string): Promise<CheckOutc
   );
 }
 
+/** Whether the page shows the text of a `text="..."` locator that matches nothing, spread over several elements. */
+async function isShownAcrossElements(page: Page, locator: string): Promise<boolean> {
+  const spread = locatorAcrossElements(locator);
+  return spread !== undefined && (await resolveLocator(page, spread).filter({ visible: true }).count()) > 0;
+}
+
 async function evaluateCheck(
   page: Page,
   check: ExpectationCheck,
@@ -341,10 +350,11 @@ async function evaluateCheck(
   const timeout = Math.max(1, timeoutMs);
   const metOutcome = async (received?: unknown): Promise<CheckOutcome> => {
     const present = await countNow();
+    const matchedText = locator && present > 0 ? await textOf(locator, present) : undefined;
     return {
       status: 'met',
       detail: outcomeDetail(check, true, received),
-      ...(locator && present > 0 ? { matchedText: await textOf(locator, present) } : {}),
+      ...(matchedText ? { matchedText } : {}),
     };
   };
 
@@ -368,6 +378,9 @@ async function evaluateCheck(
   } catch (error) {
     const failure = assertionFailure(error);
     if (!failure) throw error;
+    if (assertion === 'containsText' && (await containsTextAcrossElements(locator!, check.value!))) {
+      return { ...(await metOutcome()), acrossElements: true };
+    }
     const present = await countNow();
     const inapplicable = present > 0 ? inapplicableReason(failure) : undefined;
     if (inapplicable) {
@@ -380,6 +393,12 @@ async function evaluateCheck(
     const gone = usesEarlierPages && (present === 0 || assertion !== 'containsText');
     const goneOutcome = gone ? await outcomeOfGone(page, check) : undefined;
     if (goneOutcome) return goneOutcome;
+    if (locatorInput && present === 0 && (await isShownAcrossElements(page, locatorInput))) {
+      return {
+        status: 'unknown',
+        detail: `Locator ${locatorInput} matched nothing, but the page shows this text: it goes over several elements next to each other, and no single element says it. Check it with containsText, with the text as value and the element around it as locator.`,
+      };
+    }
     return { status: 'violated', detail: outcomeDetail(check, false, failure.actual) };
   }
 }
@@ -419,11 +438,10 @@ export async function verifyExpectation(
   const { expectationIndex, assertion, locator: locatorInput, value, expectedCount } = check;
   let status: ExpectationObservation['status'] = 'unknown';
   let detail = 'No reliable observable signal was supplied.';
-  let matchedText: string[] | undefined;
-  let shownAfter: number | undefined;
+  let notes: Omit<CheckOutcome, 'status' | 'detail'> = {};
   try {
     const outcome = await evaluateCheck(page, check, pollTimeoutMs, usesEarlierPages);
-    if (outcome) ({ status, detail, matchedText, shownAfter } = outcome);
+    if (outcome) ({ status, detail, ...notes } = outcome);
   } catch (error) {
     status = 'unknown';
     detail = `Could not evaluate the signal: ${(error as Error).message}`;
@@ -440,8 +458,7 @@ export async function verifyExpectation(
       locator: locatorInput,
       value,
       expectedCount,
-      ...(matchedText ? { matchedText } : {}),
-      ...(shownAfter === undefined ? {} : { shownAfter }),
+      ...notes,
       ...(found ? { found } : {}),
       detail,
     },

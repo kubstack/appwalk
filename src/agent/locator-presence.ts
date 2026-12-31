@@ -1,8 +1,7 @@
-import type { BrowserContext, ElementHandle, Frame, Locator, Page } from 'playwright';
-import { expect } from 'playwright/test';
+import type { BrowserContext, ElementHandle, Frame, Page } from 'playwright';
 import { framesOfLocator, inFrames } from '../locator-syntax.js';
 import type { DownloadedFile } from '../browser/downloaded-file.js';
-import { textsOf } from '../browser/element-text.js';
+import { containsText, textsOf } from '../browser/element-text.js';
 import { answerOf, goesDeeper, withFramesIn } from '../browser/embedded-frames.js';
 import { resolveLocator } from '../browser/locator.js';
 
@@ -176,16 +175,6 @@ export async function firstShown(
 export function countAtFirst(page: Page, locator: string): Promise<number | undefined> {
   const first = sightingsOf(page).pages.find(({ url }) => url === page.url());
   return findInPages(page, locator, first ? [first] : [], (keptPage) => resolveLocator(keptPage, locator).count());
-}
-
-/** By the rule of the check itself. */
-function containsText(locator: Locator, text: string): Promise<boolean> {
-  return expect(locator)
-    .toContainText(text, { timeout: 1 })
-    .then(
-      () => true,
-      () => false,
-    );
 }
 
 /** How long the frames of a kept page may take to open. They are part of it, so nothing is loaded. */

@@ -39,6 +39,7 @@ export const EXPECTATION_MATCHERS: Record<Exclude<ExpectationAssertion, 'unknown
   appeared: { subject: 'locator', negated: false, matcher: 'toBeVisible', argument: 'none', oneElement: true },
   stayed: { subject: 'locator', negated: false, matcher: 'toBeVisible', argument: 'none', oneElement: true },
   hidden: { subject: 'locator', negated: true, matcher: 'toBeVisible', argument: 'none', oneElement: true },
+  // Read once more with optional spaces when it does not hold: see `containsTextAcrossElements`.
   containsText: { subject: 'locator', negated: false, matcher: 'toContainText', argument: 'value', oneElement: true },
   urlContains: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'urlSubstring', oneElement: false },
   urlEquals: { subject: 'page', negated: false, matcher: 'toHaveURL', argument: 'value', oneElement: false },

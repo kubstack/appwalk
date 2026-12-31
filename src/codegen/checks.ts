@@ -11,7 +11,7 @@ import {
   isMeasured,
 } from '../expectation-matchers.js';
 import { framesOfLocator } from '../locator-syntax.js';
-import { escapeRegExp } from '../regexp.js';
+import { acrossElements, escapeRegExp } from '../regexp.js';
 import { findCredentialReferences } from '../security/credential-references.js';
 import type { ExpectationObservation } from '../types.js';
 import { withoutNumbers } from './changing-numbers.js';
@@ -140,7 +140,9 @@ function expectationToStatement(observation: ExpectationObservation, keyFrames: 
       break;
     case 'value':
       if (value === undefined) return null;
-      argument = `'${escapeJsString(value)}'`;
+      argument = needsRoomForGaps(observation)
+        ? `new RegExp('${escapeJsString(acrossElements(value))}')`
+        : `'${escapeJsString(value)}'`;
       break;
     case 'count':
       if (expectedCount === undefined) return null;
@@ -161,6 +163,22 @@ function expectationToStatement(observation: ExpectationObservation, keyFrames: 
   // That the newest file leaves the text out says something only while an earlier one has it, in the test as in the run.
   const showsInEarlier = matcher.negated && observation.status === 'met';
   return showsInEarlier ? `expect(downloads.earlierOfSameType()).toContain(${argument}); ${statement}` : statement;
+}
+
+/**
+ * Whether a text is looked for with its spaces optional: when the run found it only that way, or did not find it. The
+ * application may show the right text over several elements once the problem is fixed, and the test has to pass then. A
+ * reference to a credential is only resolved in a plain text.
+ */
+function needsRoomForGaps({
+  assertion,
+  status,
+  value = '',
+  acrossElements: foundAcross,
+}: ExpectationObservation): boolean {
+  if (assertion !== 'containsText' || !/\s/.test(value.trim()) || findCredentialReferences(value).length > 0)
+    return false;
+  return status === 'violated' || foundAcross === true;
 }
 
 function numberlessStatement(observation: ExpectationObservation): string | null {
