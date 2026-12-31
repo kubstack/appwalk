@@ -1,8 +1,7 @@
 import { accountsOf, DEFAULT_ACCOUNT } from '../accounts.js';
 import { PERSONAS, usualAccountOf } from '../agent/personas.js';
 import { resolveAuthMethod } from '../auth-method.js';
-import type { CliArgs } from '../cli/args.js';
-import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../cli/run-options.js';
+import { assertRunnable, defaultRunOptions, optionsFromConfig, type RunOptions } from '../execution/run-options.js';
 import { CONFIG_KEYS, expandStrings, validateConfig, type AppwalkConfig } from '../config.js';
 import { assistedAccounts, withStoredSessions, type SessionFile } from './login-settings.js';
 
@@ -46,7 +45,7 @@ export const SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
 export function planWalk(
   settings: Record<string, unknown>,
   sessionFile: SessionFile = (account) => `session-${account}.json`,
-): CliArgs {
+): RunOptions {
   const refused = Object.entries(UNAVAILABLE_SETTINGS).find(([key]) => key in settings);
   if (refused) throw new Error(`"${refused[0]}" cannot be set: ${refused[1]}.`);
   const { url, runs } = settings;
@@ -69,13 +68,10 @@ export function planWalk(
     expandStrings({ version: 1, ...withStoredSessions(settings, sessionFile), runs: named }),
     'the settings',
   );
-  const args: CliArgs = {
-    command: 'run',
+  const args: RunOptions = {
     url: '',
     ...defaultRunOptions(),
     ...optionsFromConfig(config, (path) => path),
-    cliSpecified: new Set(),
-    logLevel: 'normal',
   };
   assertRunnable(args);
   assertPersonasReady(args);
@@ -84,7 +80,7 @@ export function planWalk(
 }
 
 /** Some personas need a login from the user first. */
-function assertPersonasReady(args: CliArgs): void {
+function assertPersonasReady(args: RunOptions): void {
   for (const { persona = '', account = usualAccountOf(persona) } of args.runs ?? []) {
     if (PERSONAS[persona]?.login === 'required' && resolveAuthMethod(accountsOf(args)[account] ?? {}) === 'anonymous') {
       throw new Error(`${PERSONAS[persona].name} needs a login. Ask the user for one, as the guide says.`);
@@ -92,7 +88,7 @@ function assertPersonasReady(args: CliArgs): void {
   }
 }
 
-function assertPossibleInChat({ url, allowOrigins }: CliArgs, { browser, safety }: AppwalkConfig): void {
+function assertPossibleInChat({ url, allowOrigins }: RunOptions, { browser, safety }: AppwalkConfig): void {
   if (browser !== undefined && browser !== 'chromium') throw new Error('Only chromium can be used in a chat.');
   if (safety?.config !== undefined)
     throw new Error('Write the rules into safety.allow, safety.block and safety.ignoreBlocked.');
@@ -104,7 +100,7 @@ function assertPossibleInChat({ url, allowOrigins }: CliArgs, { browser, safety 
 }
 
 /** The whole setup in words, defaults included, for the user to agree to. */
-export function describeSetup(args: CliArgs, settings: Record<string, unknown>): string {
+export function describeSetup(args: RunOptions, settings: Record<string, unknown>): string {
   const line = (label: string, value: string, setting: Setting) =>
     `${label}: ${value}${setting in settings ? '' : ' (default)'}`;
   const assisted = assistedAccounts(settings);
@@ -150,7 +146,7 @@ export function describeSetup(args: CliArgs, settings: Record<string, unknown>):
 }
 
 /** Who a persona is on the site, without the password. */
-function describeLogin(args: CliArgs, account: string): string {
+function describeLogin(args: RunOptions, account: string): string {
   const login = accountsOf(args)[account] ?? {};
   const method = resolveAuthMethod(login);
   if (method === 'anonymous') return 'nobody';
@@ -158,12 +154,12 @@ function describeLogin(args: CliArgs, account: string): string {
   return login.loginUrl ? `${login.email}, on the page ${login.loginUrl}` : login.email!;
 }
 
-function describeLoading({ loadOnlyFrom }: CliArgs): string {
+function describeLoading({ loadOnlyFrom }: RunOptions): string {
   if (!loadOnlyFrom) return 'the application and any other site they ask for, such as statistics or fonts (default)';
   return ['only the application', ...loadOnlyFrom].join(', ');
 }
 
-function describeChanges({ allowDestructive, safetyRules }: CliArgs): string {
+function describeChanges({ allowDestructive, safetyRules }: RunOptions): string {
   const blocked = safetyRules?.block?.length ? `; never reaches ${safetyRules.block.join(', ')}` : '';
   if (allowDestructive) return `everything a visitor of the site can change${blocked}`;
   const allowed = safetyRules?.allow ?? [];

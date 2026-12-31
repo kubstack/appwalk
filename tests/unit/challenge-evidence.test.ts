@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasMinimumChallengeEvidence } from '../../src/cli/orchestrate.js';
+import { hasMinimumChallengeEvidence } from '../../src/execution/orchestrate.js';
 import type { NetworkEntry, RuntimeErrorEntry } from '../../src/evidence/recorder.js';
 import type { ExpectationObservation } from '../../src/types.js';
 

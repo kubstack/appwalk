@@ -1,9 +1,9 @@
 import type { ExecutionReport } from '../report/contract.js';
-import type { CliArgs } from './args.js';
-import type { createExecutionDirectory } from './execution.js';
+import type { RunOptions } from './run-options.js';
+import type { createExecutionDirectory } from './execution-directory.js';
 import { skippedTestsNotice, type GeneratedSuiteOutput } from './generated-suite.js';
 import { generateTestSuite } from './generation-step.js';
-import { appLogger } from './logger-state.js';
+import { appLogger } from '../logging/logger-state.js';
 import { runOutcome, writeDiscoveryArtifacts, type ExplorationBatch } from './orchestrate.js';
 import { writeExecutionReport } from './report.js';
 
@@ -14,14 +14,15 @@ export interface FinishedExecution {
   generatedFlows: number;
 }
 
-/** Everything after the exploration: the discovery files, the tests of what was confirmed, and the report. */
+/** Everything after the exploration: the discovery files, the tests of what was confirmed, and the report. With
+ * `explore` no tests are generated. */
 export function finishExecution(
   batch: ExplorationBatch,
-  args: CliArgs,
+  args: RunOptions,
   execution: ReturnType<typeof createExecutionDirectory>,
+  command: ExecutionReport['command'],
 ): FinishedExecution {
   writeDiscoveryArtifacts(batch);
-  const command = args.command === 'explore' ? 'explore' : 'run';
   const withoutTests = () => ({ report: writeExecutionReport(batch, command, execution), generatedFlows: 0 });
 
   // A cancellation that arrived after every run had finished cut nothing short, so it changes nothing.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { EXIT_CODES } from '../exit-codes.js';
 import { logError } from '../logging/logger.js';
-import { appLogger } from './logger-state.js';
+import { appLogger } from '../logging/logger-state.js';
 
 /** Loads only what the command needs. Each step of a chat starts this program again, and most of these starts only hand
  * a message to the walk that already runs, so they must not wait for the browser and model libraries. */

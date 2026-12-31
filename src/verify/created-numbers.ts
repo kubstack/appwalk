@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { flowOrigins, isSuccessfulStateChange } from '../agent/state-change.js';
+import { onlyChecks } from '../agent/steps.js';
 import { accessibilityTreeOf } from '../browser/aria-snapshot.js';
 import { escapeRegExp } from '../regexp.js';
 import type { StepResult } from '../types.js';
@@ -95,7 +96,7 @@ export function findCreatedNumbers(
     if (!toolCall || error || toolCall.name === 'flowComplete') continue;
     position += 1;
     if (!result) continue;
-    const isCheck = toolCall.name === 'verifyExpectation' || toolCall.name === 'waitFor';
+    const isCheck = onlyChecks(toolCall.name);
     for (const [key, input] of Object.entries(toolCall.input)) {
       // "250 results" in a check and 250 typed into a field are values, unless another step names the record by them.
       const isValue = isCheck || key === 'value';

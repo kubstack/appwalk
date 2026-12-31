@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateSpecBundle } from '../../src/codegen/spec.js';
-import { flowsFromManifest, type DiscoveryManifest, type DiscoveryManifestFlow } from '../../src/cli/manifest.js';
-import { fixtureBaseId } from '../../src/cli/run-types.js';
+import { flowsFromManifest, type DiscoveryManifest, type DiscoveryManifestFlow } from '../../src/execution/manifest.js';
+import { fixtureBaseId } from '../../src/execution/run-types.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 
 // A base flow and the response variants derived from it are grouped by one id, and `run` and `generate` must form

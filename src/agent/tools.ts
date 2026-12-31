@@ -39,6 +39,7 @@ import { defaultRedactor } from '../security/redaction.js';
 import { framePathText, framesOfLocator } from '../locator-syntax.js';
 import { EXPECTATION_MATCHERS, type ExpectationMatcher } from '../expectation-matchers.js';
 import { escapeRegExp } from '../regexp.js';
+import { onlyChecks, preparesNextStep, unknownStep, type StepName } from './steps.js';
 import { validateToolInput } from './validation.js';
 import { TOOL_DEFINITIONS } from './tool-definitions.js';
 
@@ -456,16 +457,6 @@ async function usedFrameOf(page: Page, input: Record<string, unknown>): Promise<
   return path && defaultRedactor.text(framePathText(path));
 }
 
-/** What may come between a key and the check of where it left the focus. */
-const KEEPS_LAST_KEY = new Set(['verifyExpectation', 'waitFor']);
-
-/** The actions that only prepare something for the next one. */
-export const PREPARES_NEXT_ACTION: ReadonlySet<string> = new Set([
-  'handleDialog',
-  'simulateFailure',
-  'simulateLatency',
-]);
-
 /**
  * Tracks every page that has ever been the active tab within one flow, keyed by a stable id assigned
  * in opening order ("tab-0" is the tab the flow started on). Only `openTab`/`switchTab` (Talia) read
@@ -491,7 +482,7 @@ async function finishAction(page: Page, name: string): Promise<{ dialogs: Browse
   const shown = watchDialogs(page.context()).takeNew();
   const notes = describeDialogs(shown);
   if (watchFileWindows(page.context()).takeClosed()) notes.push(FILE_WINDOW_NOTE);
-  if (!PREPARES_NEXT_ACTION.has(name)) {
+  if (!preparesNextStep(name)) {
     const unused = await actions.clearUnusedTransientHandlers(page);
     if (unused.dialog)
       notes.push('No browser dialog opened during this action, so the answer prepared for it was discarded.');
@@ -533,12 +524,13 @@ export async function executeToolCall(
     throw withNotes(error, (await finishAction(page, call.name)).notes);
   }
   if (call.name !== 'verifyExpectation') await rememberPage(page);
-  if (!KEEPS_LAST_KEY.has(call.name)) forgetKey(page);
+  // Where a key left the focus can still be asked for after a step that only looks.
+  if (!onlyChecks(call.name)) forgetKey(page);
   const framesBefore = await usedFrameOf(page, validatedInput);
   const tabsBefore = tabs ? new Set(tabs.keys()) : undefined;
   let result: ToolCallResult;
   try {
-    result = await dispatchToolCall(page, { ...call, input: validatedInput }, tabs, runtime);
+    result = await dispatchToolCall(page, { name: definition.name, input: validatedInput }, tabs, runtime);
   } catch (error) {
     throw withNotes(error, (await finishAction(page, call.name)).notes);
   }
@@ -575,7 +567,7 @@ export async function executeToolCall(
 
 async function dispatchToolCall(
   page: Page,
-  call: ToolCall,
+  call: { name: StepName; input: Record<string, unknown> },
   tabs: TabRegistry | undefined,
   runtime: ToolRuntime,
 ): Promise<ToolCallResult> {
@@ -713,7 +705,9 @@ async function dispatchToolCall(
         },
         checkTimeoutMs,
       );
+    case 'flowComplete':
+      throw new Error('Unknown tool: flowComplete');
     default:
-      throw new Error(`Unknown tool: ${call.name}`);
+      return unknownStep(call.name);
   }
 }

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { chromium, type Page } from 'playwright';
 import { executeToolCall } from '../../../src/agent/tools.js';
-import { BrowserTracker, createBrowserLifecycle } from '../../../src/cli/browser-lifecycle.js';
+import { BrowserTracker, createBrowserLifecycle } from '../../../src/execution/browser-lifecycle.js';
 import { EvidenceRecorder } from '../../../src/evidence/recorder.js';
 import { replay } from '../../../src/verify/replay.js';
 
@@ -130,7 +130,7 @@ test('a replay confirms what a file held, and does not when it is gone', () => {
         { id: '2', name: 'verifyExpectation', input },
       ];
       const recorded = [{ ...input, status: 'met', detail: '' } as const];
-      return replay(page, steps, 'completion', new EvidenceRecorder(page.context()), recorded);
+      return replay(page, steps, { recorder: new EvidenceRecorder(page.context()), expectedExpectations: recorded });
     };
     assert.equal((await again()).reproduced, true);
     files['orders.csv'] = 'id,total\n1,10\n';

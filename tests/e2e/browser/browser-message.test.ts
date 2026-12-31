@@ -7,7 +7,7 @@ import { pageContent } from '../../../src/agent/page-content.js';
 import { verifyFlow } from '../../../src/agent/verification.js';
 import { verifyExpectation } from '../../../src/agent/tools.js';
 import { shortenPage } from '../../../src/chat/page-update.js';
-import { BrowserTracker, createBrowserLifecycle } from '../../../src/cli/browser-lifecycle.js';
+import { BrowserTracker, createBrowserLifecycle } from '../../../src/execution/browser-lifecycle.js';
 
 const FORM = `<form action="/sent">
   <label>Your name <input id="name" required></label>

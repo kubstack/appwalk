@@ -1,246 +1,154 @@
 /** Runtime validation for evidence.jsonl entries. */
 
+import type { EvidenceEntry } from '../evidence/log.js';
+import type {
+  ConsoleEntry,
+  NetworkEntry,
+  RuntimeErrorEntry,
+  RuntimeErrorKind,
+  WebSocketFrameEntry,
+} from '../evidence/recorder.js';
+import { EXPECTATION_ASSERTIONS } from '../expectation-matchers.js';
+import type { BrowserDialog, ExpectationObservation, FailedCheckFindings, StepResult } from '../types.js';
 import {
   type ArtifactValidationIssue,
-  arrayAt,
-  enumValue,
-  has,
+  arrayOf,
+  type FieldCheck,
+  type FieldChecks,
+  integerFrom,
   issue,
-  knownKeys,
+  jsonValue,
+  keysOf,
+  oneOf,
+  optional,
   optionalBoolean,
   optionalInteger,
   optionalStatus,
   optionalString,
   optionalText,
   recordAt,
+  recordOf,
+  requiredBoolean,
   requiredInteger,
   requiredString,
   validateJsonValue,
+  validateRecord,
 } from './validation-primitives.js';
 
-const EXPECTATION_ASSERTIONS = new Set([
-  'visible',
-  'appeared',
-  'stayed',
-  'hidden',
-  'containsText',
-  'urlContains',
-  'urlEquals',
-  'value',
-  'checked',
-  'unchecked',
-  'disabled',
-  'enabled',
-  'count',
-  'fitsWidth',
-  'lacksFault',
-  'keepsFocus',
-  'dialogSaid',
-  'fileContains',
-  'fileLacks',
-  'unknown',
-]);
-const DIALOG_TYPES = new Set(['alert', 'confirm', 'prompt', 'beforeunload']);
-const RUNTIME_ERROR_KINDS = new Set(['console_error', 'page_error', 'request_failed', 'http_error', 'page_crash']);
+// One row for every field of a type, with how it is checked: a field that is added to the type and forgotten here does
+// not compile. Otherwise every entry with it would be thrown out as invalid.
 
-function validateExpectation(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
-  const object = recordAt(value, path, issues);
-  if (!object) return;
-  knownKeys(
-    object,
-    new Set([
-      'expectationIndex',
-      'status',
-      'assertion',
-      'locator',
-      'value',
-      'expectedCount',
-      'matchedText',
-      'shownAfter',
-      'found',
-      'detail',
-    ]),
-    path,
-    issues,
-  );
-  if (has(object, 'matchedText')) {
-    arrayAt(object.matchedText, `${path}.matchedText`, issues)?.forEach((text, index) => {
-      if (typeof text !== 'string') issue(issues, `${path}.matchedText[${index}]`, 'must be a string');
-    });
-  }
-  requiredInteger(object, 'expectationIndex', path, issues, 0);
-  enumValue(object, 'status', path, new Set(['met', 'violated', 'unknown']), issues, true);
-  enumValue(object, 'assertion', path, EXPECTATION_ASSERTIONS, issues, true);
-  optionalString(object, 'locator', path, issues);
+/** A list of texts, each of which may be empty. */
+const texts = arrayOf((item, path, issues) => {
+  if (typeof item !== 'string') issue(issues, path, 'must be a string');
+});
+
+const toolInput: FieldCheck = (object, key, path, issues) => {
+  const input = recordAt(object[key], `${path}.${key}`, issues);
+  if (input) validateJsonValue(input, `${path}.${key}`, issues);
+};
+
+const FOUND: FieldChecks<FailedCheckFindings> = {
+  pageStatus: optionalInteger,
+  matched: optionalInteger,
+  matchedAtFirst: optionalInteger,
+};
+
+const EXPECTATION: FieldChecks<ExpectationObservation> = {
+  matchedText: optional(texts),
+  expectationIndex: requiredInteger,
+  status: oneOf(keysOf<ExpectationObservation['status']>({ met: true, violated: true, unknown: true })),
+  assertion: oneOf(EXPECTATION_ASSERTIONS),
+  locator: optionalString,
   // An empty value is a real expectation: a cleared field.
-  optionalText(object, 'value', path, issues);
-  optionalInteger(object, 'expectedCount', path, issues, 0);
-  optionalInteger(object, 'shownAfter', path, issues, 0);
-  if (has(object, 'found')) validateFailedCheckFindings(object.found, `${path}.found`, issues);
-  requiredString(object, 'detail', path, issues);
-}
+  value: optionalText,
+  expectedCount: optionalInteger,
+  shownAfter: optionalInteger,
+  found: optional(recordOf(FOUND)),
+  detail: requiredString,
+};
 
-function validateFailedCheckFindings(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
-  const object = recordAt(value, path, issues);
-  if (!object) return;
-  const numbers = ['pageStatus', 'matched', 'matchedAtFirst'];
-  knownKeys(object, new Set(numbers), path, issues);
-  for (const key of numbers) optionalInteger(object, key, path, issues, 0);
-}
-
-function validateStepResult(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
-  const object = recordAt(value, path, issues);
-  if (!object) return;
-  knownKeys(
-    object,
-    new Set(['url', 'snapshot', 'expectation', 'download', 'dialogs', 'throughFileWindow', 'usedFrame']),
-    path,
-    issues,
-  );
-  requiredString(object, 'url', path, issues);
-  requiredString(object, 'snapshot', path, issues);
-  if (has(object, 'throughFileWindow') && object.throughFileWindow !== true)
-    issue(issues, `${path}.throughFileWindow`, 'must be true');
-  if (has(object, 'usedFrame')) requiredString(object, 'usedFrame', path, issues);
-  if (has(object, 'expectation')) validateExpectation(object.expectation, `${path}.expectation`, issues);
-  if (has(object, 'dialogs')) {
-    arrayAt(object.dialogs, `${path}.dialogs`, issues)?.forEach((dialog, index) =>
-      validateDialog(dialog, `${path}.dialogs[${index}]`, issues),
-    );
-  }
-  if (has(object, 'download')) {
-    const download = recordAt(object.download, `${path}.download`, issues);
-    if (download) {
-      knownKeys(download, new Set(['bytes']), `${path}.download`, issues);
-      requiredInteger(download, 'bytes', `${path}.download`, issues, 1);
-    }
-  }
-}
-
-function validateDialog(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
-  const object = recordAt(value, path, issues);
-  if (!object) return;
-  knownKeys(object, new Set(['type', 'message', 'accepted', 'text']), path, issues);
-  enumValue(object, 'type', path, DIALOG_TYPES, issues, true);
+const DIALOG: FieldChecks<BrowserDialog> = {
+  type: oneOf(keysOf<BrowserDialog['type']>({ alert: true, confirm: true, prompt: true, beforeunload: true })),
   // A page can open a dialog that says nothing, and send an empty answer.
-  if (typeof object.message !== 'string') issue(issues, `${path}.message`, 'must be a string');
-  if (typeof object.accepted !== 'boolean') issue(issues, `${path}.accepted`, 'must be a boolean');
-  optionalText(object, 'text', path, issues);
-}
+  message: (object, key, path, issues) => {
+    if (typeof object[key] !== 'string') issue(issues, `${path}.${key}`, 'must be a string');
+  },
+  accepted: requiredBoolean,
+  text: optionalText,
+};
 
-function validateNetworkEntry(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
-  const object = recordAt(value, path, issues);
-  if (!object) return;
-  knownKeys(
-    object,
-    new Set(['method', 'url', 'status', 'body', 'bodyReadTimedOut', 'simulated', 'fromScript']),
-    path,
-    issues,
-  );
-  requiredString(object, 'method', path, issues);
-  requiredString(object, 'url', path, issues);
-  optionalStatus(object, 'status', path, issues);
-  optionalBoolean(object, 'bodyReadTimedOut', path, issues);
-  optionalBoolean(object, 'simulated', path, issues);
-  optionalBoolean(object, 'fromScript', path, issues);
-  if (has(object, 'body')) validateJsonValue(object.body, `${path}.body`, issues);
-}
+const STEP_RESULT: FieldChecks<StepResult> = {
+  url: requiredString,
+  snapshot: requiredString,
+  throughFileWindow: optional((object, key, path, issues) => {
+    if (object[key] !== true) issue(issues, `${path}.${key}`, 'must be true');
+  }),
+  usedFrame: optional(requiredString),
+  expectation: optional(recordOf(EXPECTATION)),
+  dialogs: optional(arrayOf((dialog, path, issues) => validateRecord(dialog, DIALOG, path, issues))),
+  download: optional(recordOf<NonNullable<StepResult['download']>>({ bytes: integerFrom(1) })),
+};
 
-function validateRuntimeError(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
-  const object = recordAt(value, path, issues);
-  if (!object) return;
-  knownKeys(
-    object,
-    new Set(['kind', 'message', 'method', 'url', 'status', 'safetyRelated', 'lifecycle', 'simulated']),
-    path,
-    issues,
-  );
-  enumValue(object, 'kind', path, RUNTIME_ERROR_KINDS, issues, true);
-  requiredString(object, 'message', path, issues);
-  optionalString(object, 'method', path, issues);
-  optionalString(object, 'url', path, issues);
-  optionalStatus(object, 'status', path, issues);
-  optionalBoolean(object, 'safetyRelated', path, issues);
-  optionalBoolean(object, 'lifecycle', path, issues);
-  optionalBoolean(object, 'simulated', path, issues);
-}
+const NETWORK_ENTRY: FieldChecks<NetworkEntry> = {
+  method: requiredString,
+  url: requiredString,
+  status: optionalStatus,
+  bodyReadTimedOut: optionalBoolean,
+  simulated: optionalBoolean,
+  fromScript: optionalBoolean,
+  body: optional(jsonValue),
+};
+
+const CONSOLE_ENTRY: FieldChecks<ConsoleEntry> = { type: requiredString, text: requiredString };
+
+const RUNTIME_ERROR: FieldChecks<RuntimeErrorEntry> = {
+  kind: oneOf(
+    keysOf<RuntimeErrorKind>({
+      console_error: true,
+      page_error: true,
+      request_failed: true,
+      http_error: true,
+      page_crash: true,
+    }),
+  ),
+  message: requiredString,
+  method: optionalString,
+  url: optionalString,
+  status: optionalStatus,
+  safetyRelated: optionalBoolean,
+  lifecycle: optionalBoolean,
+  simulated: optionalBoolean,
+};
+
+const WEB_SOCKET_FRAME: FieldChecks<WebSocketFrameEntry> = {
+  url: requiredString,
+  direction: oneOf(keysOf<WebSocketFrameEntry['direction']>({ sent: true, received: true })),
+  payload: requiredString,
+};
+
+const EVIDENCE_ENTRY: FieldChecks<EvidenceEntry> = {
+  index: requiredInteger,
+  flowIndex: requiredInteger,
+  runId: optionalString,
+  scenarioId: optionalString,
+  origin: optional(oneOf(keysOf<NonNullable<EvidenceEntry['origin']>>({ discovered: true, derived: true }))),
+  timestamp: requiredString,
+  error: optionalString,
+  finalText: optionalString,
+  durationMs: optionalInteger,
+  safetyBlocked: optionalInteger,
+  notSent: optional(texts),
+  toolCall: optional(recordOf<NonNullable<EvidenceEntry['toolCall']>>({ name: requiredString, input: toolInput })),
+  result: optional(recordOf(STEP_RESULT)),
+  network: arrayOf((entry, path, issues) => validateRecord(entry, NETWORK_ENTRY, path, issues)),
+  console: arrayOf((entry, path, issues) => validateRecord(entry, CONSOLE_ENTRY, path, issues)),
+  runtimeErrors: optional(arrayOf((entry, path, issues) => validateRecord(entry, RUNTIME_ERROR, path, issues))),
+  webSocketFrames: optional(arrayOf((frame, path, issues) => validateRecord(frame, WEB_SOCKET_FRAME, path, issues))),
+};
 
 export function validateEvidenceEntry(value: unknown, line: number): ArtifactValidationIssue[] {
   const issues: ArtifactValidationIssue[] = [];
-  const path = `evidence line ${line}`;
-  const object = recordAt(value, path, issues);
-  if (!object) return issues;
-  knownKeys(
-    object,
-    new Set([
-      'index',
-      'flowIndex',
-      'runId',
-      'scenarioId',
-      'origin',
-      'timestamp',
-      'toolCall',
-      'result',
-      'error',
-      'durationMs',
-      'finalText',
-      'network',
-      'console',
-      'runtimeErrors',
-      'safetyBlocked',
-      'notSent',
-      'webSocketFrames',
-    ]),
-    path,
-    issues,
-  );
-  requiredInteger(object, 'index', path, issues, 0);
-  requiredInteger(object, 'flowIndex', path, issues, 0);
-  optionalString(object, 'runId', path, issues);
-  optionalString(object, 'scenarioId', path, issues);
-  enumValue(object, 'origin', path, new Set(['discovered', 'derived']), issues);
-  requiredString(object, 'timestamp', path, issues);
-  optionalString(object, 'error', path, issues);
-  optionalString(object, 'finalText', path, issues);
-  optionalInteger(object, 'durationMs', path, issues, 0);
-  optionalInteger(object, 'safetyBlocked', path, issues, 0);
-  const notSent = has(object, 'notSent') ? arrayAt(object.notSent, `${path}.notSent`, issues) : undefined;
-  notSent?.forEach((request, index) => {
-    if (typeof request !== 'string') issue(issues, `${path}.notSent[${index}]`, 'must be a string');
-  });
-
-  const toolCall = has(object, 'toolCall') ? recordAt(object.toolCall, `${path}.toolCall`, issues) : undefined;
-  if (toolCall) {
-    knownKeys(toolCall, new Set(['name', 'input']), `${path}.toolCall`, issues);
-    requiredString(toolCall, 'name', `${path}.toolCall`, issues);
-    const input = recordAt(toolCall.input, `${path}.toolCall.input`, issues);
-    if (input) validateJsonValue(input, `${path}.toolCall.input`, issues);
-  }
-  if (has(object, 'result')) validateStepResult(object.result, `${path}.result`, issues);
-  const network = arrayAt(object.network, `${path}.network`, issues);
-  network?.forEach((entry, index) => validateNetworkEntry(entry, `${path}.network[${index}]`, issues));
-  const consoleEntries = arrayAt(object.console, `${path}.console`, issues);
-  consoleEntries?.forEach((entry, index) => {
-    const item = recordAt(entry, `${path}.console[${index}]`, issues);
-    if (!item) return;
-    knownKeys(item, new Set(['type', 'text']), `${path}.console[${index}]`, issues);
-    requiredString(item, 'type', `${path}.console[${index}]`, issues);
-    requiredString(item, 'text', `${path}.console[${index}]`, issues);
-  });
-  const runtimeErrors = has(object, 'runtimeErrors')
-    ? arrayAt(object.runtimeErrors, `${path}.runtimeErrors`, issues)
-    : undefined;
-  runtimeErrors?.forEach((entry, index) => validateRuntimeError(entry, `${path}.runtimeErrors[${index}]`, issues));
-  const frames = has(object, 'webSocketFrames')
-    ? arrayAt(object.webSocketFrames, `${path}.webSocketFrames`, issues)
-    : undefined;
-  frames?.forEach((entry, index) => {
-    const item = recordAt(entry, `${path}.webSocketFrames[${index}]`, issues);
-    if (!item) return;
-    knownKeys(item, new Set(['url', 'direction', 'payload']), `${path}.webSocketFrames[${index}]`, issues);
-    requiredString(item, 'url', `${path}.webSocketFrames[${index}]`, issues);
-    enumValue(item, 'direction', `${path}.webSocketFrames[${index}]`, new Set(['sent', 'received']), issues, true);
-    requiredString(item, 'payload', `${path}.webSocketFrames[${index}]`, issues);
-  });
+  validateRecord(value, EVIDENCE_ENTRY, `evidence line ${line}`, issues);
   return issues;
 }

@@ -6,8 +6,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { writeGeneratedSuite } from '../../../src/cli/generated-suite.js';
-import type { CodegenOptions } from '../../../src/codegen/spec.js';
+import { writeGeneratedSuite } from '../../../src/execution/generated-suite.js';
+import type { CodegenOptions } from '../../../src/codegen/suite-types.js';
 import type { EvidenceEntry } from '../../../src/evidence/log.js';
 import type { ResponseFixture, ResponseVariant } from '../../../src/response/types.js';
 import { defaultRedactor } from '../../../src/security/redaction.js';
@@ -584,6 +584,37 @@ test('the test of a flow that reports a problem fails while the application has 
   assert.equal(broken.status, 1, broken.output);
   assert.match(broken.output, /toHaveCount/);
   assert.equal(fixed.status, 0, fixed.output);
+});
+
+test('a check that something is gone waits for the answers of the page, also in a tab or browser opened later', async () => {
+  const gone = { expectationIndex: 1, assertion: 'hidden', locator: 'text="Old note"' };
+  const isGone = {
+    ...entry('verifyExpectation', gone),
+    result: { url: '', snapshot: '', expectation: { ...gone, status: 'met', detail: '' } },
+  } as EvidenceEntry;
+  const showAll = entry('click', { locator: 'role=button[name="Show all"]' });
+  const flows: SuiteFlows = [
+    { name: 'Looks in a second tab', entries: [entry('openInNewTab'), showAll, isGone] },
+    { name: 'Looks after a restart', entries: [entry('reopenBrowser'), showAll, isGone] },
+  ];
+  const keeping =
+    (notes: string): RequestListener =>
+    (request, response) => {
+      if (request.url === '/notes') return void setTimeout(() => response.end(notes), 1_200);
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<!doctype html><h1>Notes</h1><p></p>
+        <button onclick="show()">Show all</button>
+        <script>async function show() {
+          document.querySelector('p').textContent = await (await fetch('/notes')).text();
+        }</script>`);
+    };
+
+  const [stillThere, removed] = await Promise.all([
+    runGeneratedSuite(flows, '', keeping('Old note')),
+    runGeneratedSuite(flows, '', keeping('')),
+  ]);
+  assert.match(stillThere.output, /2 failed/, stillThere.output);
+  assert.equal(removed.status, 0, removed.output);
 });
 
 test('copy buttons work in generated tests, whichever context they run in', async () => {

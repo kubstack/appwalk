@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateConfig } from '../../src/config.js';
-import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../../src/cli/run-options.js';
+import { assertRunnable, defaultRunOptions, optionsFromConfig } from '../../src/execution/run-options.js';
 
 const inConfigFolder = (path: string) => `/config/${path}`;
 

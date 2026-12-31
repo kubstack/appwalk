@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { writeGeneratedSuite } from '../../src/cli/generated-suite.js';
-import type { FlowEntries } from '../../src/codegen/spec.js';
+import { writeGeneratedSuite } from '../../src/execution/generated-suite.js';
+import type { FlowEntries } from '../../src/codegen/suite-types.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 
 // One flow that cannot be turned into a test must not take the others, or the report of the whole run, with it.

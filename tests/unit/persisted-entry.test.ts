@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { toPersistedAddress, toPersistedEntry } from '../../src/cli/persisted-entry.js';
+import { toPersistedAddress, toPersistedEntry } from '../../src/execution/persisted-entry.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import { findCredentialReferences, restoreLiteralText } from '../../src/security/credential-references.js';
 import { Redactor } from '../../src/security/redaction.js';

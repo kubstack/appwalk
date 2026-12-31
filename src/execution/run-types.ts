@@ -1,6 +1,6 @@
 import type { PageFaultSighting } from '../verify/page-fault-sightings.js';
 import type { BlockedRequest } from '../safety/guard.js';
-import type { FlowEntries } from '../codegen/spec.js';
+import type { FlowEntries } from '../codegen/suite-types.js';
 import type { ResponseVariant } from '../response/variants.js';
 import type { RuntimeErrorEntry } from '../evidence/recorder.js';
 

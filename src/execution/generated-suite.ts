@@ -1,16 +1,15 @@
 import { DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import {
-  GENERATED_CREDENTIALS_FILE,
-  generatedStorageStateFile,
-  generateSpecBundle,
-  type CodegenAccount,
-  type CodegenOptions,
-  type FlowEntries,
-  type GeneratedSpecBundle,
-  type GeneratedTest,
-} from '../codegen/spec.js';
+import { GENERATED_CREDENTIALS_FILE, generatedStorageStateFile } from '../codegen/generated-file-names.js';
+import { generateSpecBundle } from '../codegen/spec.js';
+import type {
+  CodegenAccount,
+  CodegenOptions,
+  FlowEntries,
+  GeneratedSpecBundle,
+  GeneratedTest,
+} from '../codegen/suite-types.js';
 import { GENERATED_IGNORE_CONTENT, GENERATED_IGNORE_FILE } from '../codegen/generated-file-names.js';
 
 /** A flow that could not be turned into a test; `index` is its position in the flows that were passed in. */

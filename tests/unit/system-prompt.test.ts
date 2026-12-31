@@ -38,7 +38,7 @@ test('a created record is reached at the end of its list, not at a position that
 });
 
 test('a persona may use every action its brief names', () => {
-  const actions = new Set(TOOL_DEFINITIONS.map(({ name }) => name));
+  const actions = new Set<string>(TOOL_DEFINITIONS.map(({ name }) => name));
   for (const [key, { goal, forbiddenTools = [], coreActionTypes = [] }] of Object.entries(PERSONAS)) {
     for (const action of coreActionTypes) assert.ok(actions.has(action), `${key}: ${action}`);
     for (const [, action] of goal.matchAll(/use(?: the)? `(\w+)`/gi)) {

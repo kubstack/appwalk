@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { loadAppwalkConfig, validateResolvedOptions, type AppwalkConfig } from '../config.js';
-import { assertRunnable, defaultRunOptions, optionsFromConfig, type RunOptions } from './run-options.js';
+import { assertRunnable, defaultRunOptions, optionsFromConfig, type RunOptions } from '../execution/run-options.js';
 import { EXIT_CODES } from '../exit-codes.js';
 import type { LogLevel } from '../logging/logger.js';
 import packageJson from '../../package.json' with { type: 'json' };

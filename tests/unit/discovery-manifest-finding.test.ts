@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { writeDiscoveryArtifacts } from '../../src/cli/discovery-manifest-writer.js';
-import { loadManifest } from '../../src/cli/manifest.js';
+import { writeDiscoveryArtifacts } from '../../src/execution/discovery-manifest-writer.js';
+import { loadManifest } from '../../src/execution/manifest.js';
 import { exploredBatch } from './explored-batch.js';
 
 test('a manifest whose flow carries a finding is read back by generate', () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { FlowResult } from '../../src/agent/loop-types.js';
-import { suspectedFindings, unconfirmedFindingReason } from '../../src/cli/run-summaries.js';
+import { suspectedFindings, unconfirmedFindingReason } from '../../src/execution/run-summaries.js';
 import type { ReplayResult } from '../../src/verify/replay.js';
 
 const flow = (overrides: Partial<FlowResult> = {}): FlowResult => ({

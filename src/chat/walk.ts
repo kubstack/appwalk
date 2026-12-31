@@ -3,11 +3,11 @@ import { resolve } from 'node:path';
 import type { LaunchOptions } from 'playwright';
 import { pageContent } from '../agent/page-content.js';
 import { NotOpenedError } from '../browser/open-page.js';
-import type { CliArgs } from '../cli/args.js';
-import { createExecutionDirectory } from '../cli/execution.js';
-import { finishExecution } from '../cli/finish-execution.js';
-import { appLogger } from '../cli/logger-state.js';
-import { exploreRuns } from '../cli/orchestrate.js';
+import type { RunOptions } from '../execution/run-options.js';
+import { createExecutionDirectory } from '../execution/execution-directory.js';
+import { finishExecution } from '../execution/finish-execution.js';
+import { appLogger } from '../logging/logger-state.js';
+import { exploreRuns } from '../execution/orchestrate.js';
 import { logError } from '../logging/logger.js';
 import type { Redactor } from '../security/redaction.js';
 import { ChatAgent, type Question } from './chat-agent.js';
@@ -23,7 +23,7 @@ export interface Answer {
 }
 
 export interface WalkPlan {
-  args: CliArgs;
+  args: RunOptions;
   /** What the assistant signs in to before the first persona. */
   signIns: Array<Pick<SignInOptions, 'account' | 'file'>>;
 }
@@ -145,7 +145,7 @@ export class Walk {
       runFailed: (persona: string, reason: string) => this.agent.runFailed(persona, reason),
     };
     const batch = await exploreRuns(args, execution.id, signal, redactor, driver);
-    const { report } = finishExecution(batch, args, execution);
+    const { report } = finishExecution(batch, args, execution, 'run');
     return {
       text: describeResult(report, this.directory),
       completed: !this.abandoned && !report.summary.cancelled,

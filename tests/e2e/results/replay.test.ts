@@ -55,9 +55,16 @@ async function runVariantReplay(fetchOnClick: boolean) {
   await page.goto(startUrl);
   const recorder = new EvidenceRecorder(page.context());
   const actions: ToolCall[] = [{ id: 'click', name: 'click', input: { locator: 'role=button[name="Load state"]' } }];
-  const result = await replay(page, actions, 'preservation', recorder, [], variant.expectation, undefined, undefined, {
-    selector: { method: variant.sourceMethod, url: variant.sourceUrl, occurrence: variant.sourceOccurrence },
-    isMatched: () => sourceMatched,
+  const result = await replay(page, actions, {
+    mode: 'preservation',
+    recorder,
+    scenario: {
+      expectation: variant.expectation,
+      source: {
+        selector: { method: variant.sourceMethod, url: variant.sourceUrl, occurrence: variant.sourceOccurrence },
+        isMatched: () => sourceMatched,
+      },
+    },
   });
   await browser.close();
   return result;
@@ -144,7 +151,7 @@ test('replay does not pass stability verification for actions that contain no bu
     const recorder = new EvidenceRecorder(page.context());
     const actions: ToolCall[] = [{ id: '1', name: 'click', input: { locator: 'role=button[name="Save"]' } }];
 
-    const result = await replay(page, actions, 'stability', recorder);
+    const result = await replay(page, actions, { mode: 'stability', recorder });
 
     assert.equal(result.verificationPassed, false);
   } finally {
@@ -171,17 +178,10 @@ async function replayVariant(
     const page = await browser.newPage();
     await page.setContent(VARIANT_PAGE);
     const startedAt = Date.now();
-    const result = await replay(
-      page,
-      actions,
-      'completion',
-      new EvidenceRecorder(page.context()),
-      [],
-      expectation,
-      undefined,
-      undefined,
-      variantSource,
-    );
+    const result = await replay(page, actions, {
+      recorder: new EvidenceRecorder(page.context()),
+      scenario: { expectation, source: variantSource },
+    });
     return { result, elapsedMs: Date.now() - startedAt, output: await page.locator('#out').textContent() };
   } finally {
     await browser.close();
@@ -242,19 +242,15 @@ async function replayOutOfStock(options: { withExpectation: boolean; responseApp
   try {
     const page = await browser.newPage();
     await page.setContent(OUT_OF_STOCK_PAGE);
-    return await replay(
-      page,
-      [{ id: '1', name: 'click', input: { locator: '#buy' } }],
-      'completion',
-      new EvidenceRecorder(page.context()),
-      [],
-      options.withExpectation ? { assertion: 'containsText', locator: '#notice', value: 'Out of stock' } : undefined,
-      undefined,
-      undefined,
-      options.withExpectation
-        ? { selector: variantSource.selector, isMatched: () => options.responseApplied }
+    return await replay(page, [{ id: '1', name: 'click', input: { locator: '#buy' } }], {
+      recorder: new EvidenceRecorder(page.context()),
+      scenario: options.withExpectation
+        ? {
+            expectation: { assertion: 'containsText', locator: '#notice', value: 'Out of stock' },
+            source: { selector: variantSource.selector, isMatched: () => options.responseApplied },
+          }
         : undefined,
-    );
+    });
   } finally {
     await browser.close();
   }
@@ -302,13 +298,10 @@ async function replayContactForm(email: string) {
         result: { expectation: { status: 'met' as const, detail: 'Locator #verdict contains the expected text.' } },
       },
     ];
-    return await replay(
-      page,
-      extractActions(steps),
-      'completion',
-      new EvidenceRecorder(page.context()),
-      expectedObservations(steps),
-    );
+    return await replay(page, extractActions(steps), {
+      recorder: new EvidenceRecorder(page.context()),
+      expectedExpectations: expectedObservations(steps),
+    });
   } finally {
     await browser.close();
   }
@@ -346,13 +339,11 @@ async function replayRemoval(checked: { before?: string; after: string }) {
       { toolCall: { name: 'click', input: { locator: '#remove' } } },
       expectation('hidden', checked.after),
     ];
-    return await replay(
-      page,
-      extractActions(steps),
-      'removal',
-      new EvidenceRecorder(page.context()),
-      expectedObservations(steps),
-    );
+    return await replay(page, extractActions(steps), {
+      mode: 'removal',
+      recorder: new EvidenceRecorder(page.context()),
+      expectedExpectations: expectedObservations(steps),
+    });
   } finally {
     await browser.close();
   }
@@ -386,7 +377,7 @@ test('a failed replay step is numbered from 1, the way a person counts the recor
       { toolCall: { name: 'click', input: { locator: '#ok' } } },
       { toolCall: { name: 'click', input: { locator: '#missing' } } },
     ];
-    const result = await replay(page, extractActions(steps), 'completion', new EvidenceRecorder(page.context()), []);
+    const result = await replay(page, extractActions(steps), { recorder: new EvidenceRecorder(page.context()) });
     assert.equal(result.failedAt?.step, 2);
     assert.equal(result.failedAt?.action, 'click');
   } finally {
@@ -413,21 +404,17 @@ test('replay judges a rejection on the page the flow ended on, not on one it tri
     });
 
     await page.goto('https://example.test/');
-    const shown = await replay(
-      page,
-      [navigate('1', '/orders'), navigate('2', '/picks')],
-      'rejection',
-      new EvidenceRecorder(page.context()),
-    );
+    const shown = await replay(page, [navigate('1', '/orders'), navigate('2', '/picks')], {
+      mode: 'rejection',
+      recorder: new EvidenceRecorder(page.context()),
+    });
     assert.equal(shown.verificationPassed, false);
 
     await page.goto('https://example.test/');
-    const refused = await replay(
-      page,
-      [navigate('1', '/picks'), navigate('2', '/orders')],
-      'rejection',
-      new EvidenceRecorder(page.context()),
-    );
+    const refused = await replay(page, [navigate('1', '/picks'), navigate('2', '/orders')], {
+      mode: 'rejection',
+      recorder: new EvidenceRecorder(page.context()),
+    });
     assert.equal(refused.verificationPassed, true);
   } finally {
     await browser.close();
@@ -467,9 +454,11 @@ test('a replay confirms what a dialog said, and does not when it says something 
           { id: '1', name: 'click', input: { locator: 'text="Finish"' } },
           { id: '2', name: 'verifyExpectation', input: check },
         ],
-        'rejection',
-        new EvidenceRecorder(page.context()),
-        [{ ...check, status: 'met', detail: '' }],
+        {
+          mode: 'rejection',
+          recorder: new EvidenceRecorder(page.context()),
+          expectedExpectations: [{ ...check, status: 'met', detail: '' }],
+        },
       );
     };
     assert.equal((await refusalBy('Cannot finish: no owner')).reproduced, true);

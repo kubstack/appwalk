@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import type { Persona } from '../agent/personas.js';
 import { verificationModesFor } from '../agent/verification.js';
@@ -7,12 +6,12 @@ import type { BrowserLifecycle } from '../browser/actions.js';
 import { openStartPage } from '../browser/open-page.js';
 import { isEmptyFault } from '../browser/page-faults.js';
 import type { FlowResult } from '../agent/loop.js';
-import type { CliArgs } from './args.js';
+import type { RunOptions } from './run-options.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { ExpectationObservation } from '../types.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { installDestructiveActionGuard, type BlockedRequest, type SafetyRequestOptions } from '../safety/guard.js';
-import { replay, type ReplayAction, type ReplayResult } from '../verify/replay.js';
+import { replay, type ReplayAction, type ReplayResult, type ReplayScenario } from '../verify/replay.js';
 import type { Logger } from '../logging/logger.js';
 import { resolveAuthMethod } from '../auth-method.js';
 import type { CreatedNumberReader } from '../verify/created-numbers.js';
@@ -32,20 +31,17 @@ import {
   type FlowBaselineState,
 } from './browser-lifecycle.js';
 
-export interface ReplayExecutionInput {
+/** What every replay in a run uses, whether it repeats a flow or a scenario derived from it. */
+export interface ReplaySetup {
   replayBrowser: Browser;
   flow: FlowResult;
   flowIndex: number;
-  runId: string;
-  actions: ReplayAction[];
-  expectedExpectations: ExpectationObservation[];
-  args: CliArgs;
+  args: RunOptions;
   persona?: Persona;
   redactor: Redactor;
   flowLogger: Logger;
   guardOptions: SafetyRequestOptions;
   uploadInputs: UploadInputPolicy;
-  createdNumbers: CreatedNumberReader;
   /** Browser storage right after the run's setup; every flow after the first starts from it. */
   baselineStorageState: FlowBaselineState;
   /** Set when the baseline signs nobody in, as a flow ended its session (see `endsSession`) or the application keeps
@@ -54,7 +50,7 @@ export interface ReplayExecutionInput {
   getBlockedRequests: () => readonly BlockedRequest[];
   navigateOrLogin: (
     page: Page,
-    args: CliArgs,
+    args: RunOptions,
     hasPreloadedState?: boolean,
     startUrl?: string,
     logger?: Logger,
@@ -64,6 +60,25 @@ export interface ReplayExecutionInput {
   trackedContexts: Set<BrowserContext>;
   /** The run's record of launched browsers, shared with every lifecycle the run creates. */
   browsers: BrowserTracker;
+}
+
+/** What one replay does: the steps, and all in which the replay of a flow and the one of a scenario differ. */
+export interface ReplayPlan {
+  actions: ReplayAction[];
+  expectedExpectations: ExpectationObservation[];
+  /** Names the replay in the log of the cleanup after it. */
+  label: string;
+  /** The logger of the steps, when they need a more precise one than the rest of the flow. */
+  logger?: Logger;
+  /** Where to save the trace, when there is to be one. */
+  tracePath?: string;
+  /** Gives the steps the numbers that the records of this replay get. A scenario has none: it answers with the responses
+   * captured while exploring, which hold the numbers used then. */
+  createdNumbers?: CreatedNumberReader;
+  scenario?: ReplayScenario & {
+    /** Makes the changed response ready on a page, before the page asks for anything. */
+    preparePage: (page: Page) => Promise<void>;
+  };
 }
 
 export interface ReplayExecutionResult {
@@ -91,9 +106,9 @@ export function endsSession(steps: readonly NamedStep[]): boolean {
   );
 }
 
-/** What a replay needs to start where its flow did, whether it repeats the flow or a scenario derived from it. */
+/** What a replay needs to start where its flow did. */
 type ReplayStart = Pick<
-  ReplayExecutionInput,
+  ReplaySetup,
   'args' | 'flow' | 'flowIndex' | 'flowLogger' | 'baselineStorageState' | 'signInAgain' | 'navigateOrLogin'
 >;
 
@@ -103,13 +118,13 @@ function repeatsSetup({ args, flowIndex, signInAgain }: ReplayStart): boolean {
   return flowIndex === 0 || (signInAgain === true && signsInWithPassword(args));
 }
 
-function signsInWithPassword({ storageStatePath: storageState, email, password }: CliArgs): boolean {
+function signsInWithPassword({ storageStatePath: storageState, email, password }: RunOptions): boolean {
   return resolveAuthMethod({ storageState, email, password }) === 'credentials';
 }
 
 /** Puts a new context under the safety rules before its first page opens, unless it signs in there: that has to send
  * something, and the rules follow right after it. */
-export async function guardReplayStart(
+async function guardReplayStart(
   context: BrowserContext,
   start: ReplayStart,
   options: SafetyRequestOptions,
@@ -118,11 +133,11 @@ export async function guardReplayStart(
   await installDestructiveActionGuard(context, options);
 }
 
-export function replayStorage(start: ReplayStart): FlowBaselineState | string | undefined {
+function replayStorage(start: ReplayStart): FlowBaselineState | string | undefined {
   return repeatsSetup(start) ? start.args.storageStatePath : start.baselineStorageState;
 }
 
-export async function openReplayStart(page: Page, start: ReplayStart): Promise<void> {
+async function openReplayStart(page: Page, start: ReplayStart): Promise<void> {
   const { args, flow, flowIndex, flowLogger, navigateOrLogin } = start;
   const { startAddress } = flow;
   if (!repeatsSetup(start)) return navigateOrLogin(page, args, true, startAddress, flowLogger);
@@ -130,30 +145,17 @@ export async function openReplayStart(page: Page, start: ReplayStart): Promise<v
   if (flowIndex > 0 && page.url() !== startAddress) await openStartPage(page, startAddress);
 }
 
-/** Owns the browser mechanics of one clean replay. Reporting and response variants consume its
- * result, but do not need to know how contexts, pages, listeners, or trace cleanup are managed. */
-export async function executeReplay(input: ReplayExecutionInput): Promise<ReplayExecutionResult> {
-  const {
-    replayBrowser: initialBrowser,
-    flow,
-    flowIndex,
-    runId,
-    actions,
-    args,
-    persona,
-    redactor,
-    flowLogger,
-    guardOptions,
-    uploadInputs,
-    getBlockedRequests,
-    setActiveRecorder,
-    trackedContexts,
-    browsers,
-  } = input;
-  let replayRecorder: EvidenceRecorder | undefined;
-  let runtimeServicesReady = false;
+/** Owns the browser mechanics of one clean replay, of a flow or of a scenario: its context, pages, listeners, trace and
+ * their cleanup. What to make of the result is up to the caller. */
+export async function executeReplay(setup: ReplaySetup, plan: ReplayPlan): Promise<ReplayExecutionResult> {
+  const { args, flow, persona, redactor, flowLogger, guardOptions, uploadInputs, getBlockedRequests } = setup;
+  const { trackedContexts, browsers } = setup;
+  const { actions, expectedExpectations, tracePath, createdNumbers, scenario } = plan;
+  let recorder: EvidenceRecorder | undefined;
   let traceSession: TraceSession | undefined;
-  const replayTabRegistryHandle: TabRegistryHandle = { tabs: new Map() };
+  /** Off until the start page is open: getting there is not part of the flow. */
+  let servicesReady = false;
+  const tabRegistryHandle: TabRegistryHandle = { tabs: new Map() };
   const browserLifecycle: BrowserLifecycle = createBrowserLifecycle({
     browsers,
     browserEngine: args.browserEngine,
@@ -161,70 +163,65 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     persona,
     safety: guardOptions,
     prepareContext: async (context) => {
-      if (!runtimeServicesReady) return;
+      if (!servicesReady) return;
       await installDestructiveActionGuard(context, guardOptions);
     },
     preparePage: async (page) => {
-      if (!runtimeServicesReady || !replayRecorder) return;
-      replayRecorder.reattach(page);
-      attachPopupDetection(page, flowLogger, replayTabRegistryHandle);
-      attachCrashDetection(page, replayRecorder);
-      attachWebSocketCapture(page, replayRecorder);
+      await scenario?.preparePage(page);
+      if (!servicesReady || !recorder) return;
+      recorder.reattach(page);
+      attachPopupDetection(page, flowLogger, tabRegistryHandle);
+      attachCrashDetection(page, recorder);
+      attachWebSocketCapture(page, recorder);
       await traceSession?.switchTo(page);
     },
   });
-  const replayContext = await browserLifecycle.createContext(initialBrowser, replayStorage(input));
-  trackedContexts.add(replayContext);
-  await guardReplayStart(replayContext, input, guardOptions);
-  const blockedBefore = getBlockedRequests?.().length ?? 0;
-  const replayPage = await browserLifecycle.createPage(replayContext);
+  const context = await browserLifecycle.createContext(setup.replayBrowser, replayStorage(setup));
+  trackedContexts.add(context);
 
   let replayResult: ReplayResult | undefined;
-  let replayBrowser = initialBrowser;
   try {
+    await guardReplayStart(context, setup, guardOptions);
+    const blockedBefore = getBlockedRequests().length;
+    const page = await browserLifecycle.createPage(context);
+    await browserLifecycle.preparePage(page);
     try {
-      await openReplayStart(replayPage, input);
+      await openReplayStart(page, setup);
     } catch (error) {
       throw new SessionStartError((error as Error).message, { cause: error });
     }
-    replayRecorder = new EvidenceRecorder(replayContext, flowLogger, { redactor });
-    setActiveRecorder(replayRecorder);
-    if (args.trace) {
-      traceSession = await createTraceSession(replayContext, joinTracePath(args, runId, flowIndex), flowLogger);
-    }
-    const openedInFull = (getBlockedRequests?.().length ?? 0) === blockedBefore;
-    runtimeServicesReady = true;
-    await browserLifecycle.prepareContext(replayContext);
-    await browserLifecycle.preparePage(replayPage);
-    replayResult = await replay(
-      replayPage,
-      actions,
-      verificationModesFor(
+    recorder = new EvidenceRecorder(context, flowLogger, { redactor });
+    setup.setActiveRecorder(recorder);
+    if (tracePath) traceSession = await createTraceSession(context, tracePath, flowLogger);
+    const openedInFull = getBlockedRequests().length === blockedBefore;
+    servicesReady = true;
+    await browserLifecycle.prepareContext(context);
+    await browserLifecycle.preparePage(page);
+    replayResult = await replay(page, actions, {
+      mode: verificationModesFor(
         persona?.verificationMode ?? 'completion',
         flow.outcome,
         persona,
         actions.map((toolCall) => ({ toolCall })),
       ),
-      replayRecorder,
-      input.expectedExpectations,
-      undefined,
-      flowLogger,
+      recorder,
+      expectedExpectations,
+      scenario,
+      logger: plan.logger ?? flowLogger,
       getBlockedRequests,
-      undefined,
-      async (newPage) => {
+      onActivePageChange: async (newPage) => {
         trackedContexts.add(newPage.context());
         await browserLifecycle.prepareContext(newPage.context());
         await browserLifecycle.preparePage(newPage);
       },
-      replayTabRegistryHandle,
-      { safety: guardOptions, browserRestartHooks: traceSession, browserLifecycle, uploadInputs },
-      input.createdNumbers,
-    );
+      tabRegistryHandle,
+      runtime: { safety: guardOptions, browserRestartHooks: traceSession, browserLifecycle, uploadInputs },
+      createdNumbers,
+    });
     // A page that could not ask for its content is empty because of Appwalk.
     if (!openedInFull) replayResult.pageFaults = replayResult.pageFaults.filter(({ fault }) => !isEmptyFault(fault));
-    const activeBrowser = replayResult.finalPage.context().browser();
-    if (activeBrowser && activeBrowser !== replayBrowser) replayBrowser = activeBrowser;
-    return { replayBrowser, replayResult, replayRecorder };
+    const replayBrowser = replayResult.finalPage.context().browser() ?? setup.replayBrowser;
+    return { replayBrowser, replayResult, replayRecorder: recorder };
   } finally {
     await traceSession?.finish();
     if (replayResult) {
@@ -232,10 +229,6 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
       await replayResult.finalPage.close();
       trackedContexts.add(finalContext);
     }
-    await closeTrackedContexts(trackedContexts, flowLogger, `flow ${flowIndex + 1}`);
+    await closeTrackedContexts(trackedContexts, flowLogger, plan.label);
   }
-}
-
-function joinTracePath(args: CliArgs, runId: string, flowIndex: number): string {
-  return join(args.output, 'traces', `${runId}-flow-${flowIndex + 1}.zip`);
 }

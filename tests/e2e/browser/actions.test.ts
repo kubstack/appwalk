@@ -19,7 +19,7 @@ import {
   download,
 } from '../../../src/browser/actions.js';
 import type { TabRegistry } from '../../../src/agent/tools.js';
-import { BrowserTracker, createBrowserLifecycle } from '../../../src/cli/browser-lifecycle.js';
+import { BrowserTracker, createBrowserLifecycle } from '../../../src/execution/browser-lifecycle.js';
 import type { BlockedRequest } from '../../../src/safety/guard.js';
 
 test('burst enforces its count limit even when called outside tool dispatch', async () => {

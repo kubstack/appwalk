@@ -1,0 +1,99 @@
+import type { EvidenceEntry } from '../evidence/log.js';
+import type { ResponseFixture, ResponseVariant } from '../response/variants.js';
+import type { UploadInputPolicy } from '../security/upload-inputs.js';
+import type { CreatedNumberSource } from '../verify/created-numbers.js';
+
+/** How one account signs in inside the generated suite. */
+export interface CodegenAccount {
+  username?: string;
+  password?: string;
+  /** The page with the login form, when it is not the page the tests start on. */
+  loginUrl?: string;
+  storageStatePath?: string;
+  /** Set by writeGeneratedSuite when the stored session has been copied beside the generated spec. */
+  storageStateArtifactPath?: string;
+}
+
+export interface CodegenOptions {
+  url: string;
+  /** The accounts the flows sign in as, by name. A flow's account is `flow.account`, or `default`. */
+  accounts?: Record<string, CodegenAccount>;
+  /** Origins besides `url`'s own that a `navigate` or `apiRequest` step may reach; any other step target is refused. */
+  allowedOrigins?: string[];
+  /** Where `uploadFile` steps find their files. Required to generate a flow that uploads; the files are
+   * copied beside the spec so the suite does not depend on this directory afterwards. */
+  uploadInputs?: UploadInputPolicy;
+}
+
+export interface FlowEntries {
+  /** Human-readable flow summary — codegen turns it into a stable test title. */
+  name: string;
+  /** Short stable title supplied by the agent, when available. */
+  title?: string;
+  entries: EvidenceEntry[];
+  /** URL captured at the flow's starting point, when it differs from the global CLI URL. */
+  startUrl?: string;
+  /** Names the flow gave to records it created (see `findOwnNames`). Its test makes them new on every run; a derived
+   * flow has none, since the captured responses it runs on hold the names used while exploring. */
+  ownNames?: string[];
+  /** Numbers the application gave to records the flow created and used, with where its test reads the new ones. */
+  createdNumbers?: CreatedNumberSource[];
+  /** Observed JSON responses to replay deterministically before the flow starts. */
+  responseFixtures?: ResponseFixture[];
+  /** Stable identity of the baseline fixture set shared by this flow and its variants. */
+  fixtureBaseId?: string;
+  /** Original fixtures used to derive a variant. Present when a variant is generated standalone. */
+  baseResponseFixtures?: ResponseFixture[];
+  /** Validated response patch that produced this derived flow. */
+  responseVariant?: ResponseVariant;
+  origin?: 'discovered' | 'derived';
+  /** The user said what to expect, so the checks of the flow say what the user did and not what the agent came across. */
+  checksUserExpectations?: boolean;
+  /** The agent reported a problem in the flow, so a check that did not hold is what the application gets wrong. */
+  reportsProblem?: boolean;
+  /** The failed checks that show that problem, by their number in the flow (`checksOf`). Undefined when the agent did
+   * not say which. */
+  problemChecks?: number[];
+  /** Name of a Playwright `devices` entry the flow was discovered/replayed under (e.g. "iPhone 17").
+   * A device profile is only settable at context creation, so a flow that needs one gets its own
+   * explicit context in the generated test instead of the shared ambient `page` fixture — otherwise
+   * the regression test would silently run on a plain desktop context. */
+  devicePreset?: string;
+  /** IANA time zone the flow was discovered and replayed in. It needs a context of its own for the same reason. */
+  timezone?: string;
+  /** The account the flow signs in as (`default` when omitted): its login or session is what the generated test uses. */
+  account?: string;
+}
+
+export interface GeneratedSpecArtifact {
+  relativePath: string;
+  content: string;
+}
+
+/** An existing file the generated suite needs beside the spec, copied rather than generated. */
+export interface GeneratedSpecFileCopy {
+  relativePath: string;
+  sourcePath: string;
+}
+
+export interface GeneratedSpecBundle {
+  spec: string;
+  artifacts: GeneratedSpecArtifact[];
+  fileCopies: GeneratedSpecFileCopy[];
+  /** Titles of the tests emitted as `test.fixme`, because they use a value that had to be redacted. */
+  fixmeTests: string[];
+  /** The test of each flow, in the order the flows were passed in. */
+  tests: GeneratedTest[];
+}
+
+/** What a test should do as long as the application stays as it is: a test of a problem fails until that is fixed, unless
+ * nothing in it checks the problem. */
+export type ExpectedTestResult = 'pass' | 'fail' | 'unsure';
+
+export interface GeneratedTest {
+  title: string;
+  code: string;
+  /** Emitted as `test.fixme`. */
+  skipped: boolean;
+  expected: ExpectedTestResult;
+}

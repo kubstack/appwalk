@@ -8,19 +8,20 @@ import { executeToolCall, TOOL_DEFINITIONS } from '../agent/tools.js';
 import { validateToolInput } from '../agent/validation.js';
 import { resolveLocator } from '../browser/locator.js';
 import { toStepResult } from '../browser/snapshot.js';
-import type { CliArgs } from '../cli/args.js';
-import type { FlowBaselineState } from '../cli/browser-lifecycle.js';
-import { appLogger } from '../cli/logger-state.js';
-import { hiddenLoginName } from '../cli/orchestrate.js';
-import { navigateOrLogin, RunSession } from '../cli/run-session.js';
+import type { RunOptions } from '../execution/run-options.js';
+import type { FlowBaselineState } from '../execution/browser-lifecycle.js';
+import { appLogger } from '../logging/logger-state.js';
+import { hiddenLoginName } from '../execution/orchestrate.js';
+import { navigateOrLogin, RunSession } from '../execution/run-session.js';
 import type { LlmProvider, ToolCall, ToolDefinition } from '../providers/provider.js';
+import type { StepName } from '../agent/steps.js';
 import { assertEntryAllowed } from '../safety/origin-policy.js';
 import type { Redactor } from '../security/redaction.js';
 
 /** What a login may take. Nothing here reports, measures or breaks anything: that is for the personas. */
-const SIGN_IN_ACTIONS = new Set([
-  ...['navigate', 'click', 'fill', 'select', 'pressKey', 'check', 'uncheck'],
-  ...['goBack', 'reload', 'scroll', 'waitFor'],
+const SIGN_IN_ACTIONS: ReadonlySet<string> = new Set<StepName>([
+  ...(['navigate', 'click', 'fill', 'select', 'pressKey', 'check', 'uncheck'] as const),
+  ...(['goBack', 'reload', 'scroll', 'waitFor'] as const),
 ]);
 
 const SIGNED_IN: ToolDefinition = {
@@ -54,7 +55,7 @@ export interface SignInOptions {
   account: string;
   /** Where the session goes. */
   file: string;
-  args: CliArgs;
+  args: RunOptions;
   /** The assistant, which decides the steps. */
   assistant: Pick<LlmProvider, 'start' | 'continue'>;
   launchOptions: LaunchOptions;
@@ -70,7 +71,7 @@ export interface SignInOptions {
  */
 export async function signIn(options: SignInOptions): Promise<void> {
   const { account, args, launchOptions, redactor } = options;
-  const visitor: CliArgs = { ...args, email: undefined, password: undefined, storageStatePath: undefined };
+  const visitor: RunOptions = { ...args, email: undefined, password: undefined, storageStatePath: undefined };
   const session = new RunSession(`sign-in-${account}`, visitor, redactor, appLogger, launchOptions);
   try {
     const browser = await session.lifecycle.launchBrowser();

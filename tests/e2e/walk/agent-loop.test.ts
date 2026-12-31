@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 import { watchBrowserMessages } from '../../../src/browser/browser-message.js';
 import { buildSystemPrompt, runAgentLoop } from '../../../src/agent/loop.js';
 import { captureSnapshot } from '../../../src/browser/snapshot.js';
-import { attachPopupDetection } from '../../../src/cli/orchestrate.js';
+import { attachPopupDetection } from '../../../src/execution/orchestrate.js';
 import type { TabRegistryHandle } from '../../../src/agent/tools.js';
 import { EvidenceRecorder } from '../../../src/evidence/recorder.js';
 import { Logger } from '../../../src/logging/logger.js';

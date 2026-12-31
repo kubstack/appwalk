@@ -1,4 +1,4 @@
-import { actionLabel } from '../agent/action-labels.js';
+import { actionLabel } from '../agent/steps.js';
 import { distinctRequests } from '../safety/guard.js';
 import type { ExecutionReport, ReportRun, ReportStep } from './contract.js';
 import { isCheck } from './expectation-results.js';

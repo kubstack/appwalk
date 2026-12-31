@@ -4,7 +4,7 @@ import test from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readEvidenceLog } from '../../src/evidence/log.js';
-import { loadManifest } from '../../src/cli/manifest.js';
+import { loadManifest } from '../../src/execution/manifest.js';
 
 function withTempDirectory(run: (directory: string) => void): void {
   const directory = mkdtempSync(join(tmpdir(), 'appwalk-artifact-validation-'));

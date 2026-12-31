@@ -17,7 +17,7 @@ import type { Redactor } from '../security/redaction.js';
 import type { Credentials } from '../security/credential-references.js';
 import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import { createUploadInputPolicy, type UploadInputPolicy } from '../security/upload-inputs.js';
-import type { CliArgs } from './args.js';
+import type { RunOptions } from './run-options.js';
 import { BrowserTracker, createBrowserLifecycle, type FlowBaselineState } from './browser-lifecycle.js';
 import {
   attachCrashDetection,
@@ -26,7 +26,7 @@ import {
   createTraceSession,
   type TraceSession,
 } from './browser-observability.js';
-import { appLogger } from './logger-state.js';
+import { appLogger } from '../logging/logger-state.js';
 import { blockedRequestsThatCount, leftOutSites } from './run-summaries.js';
 import type { SafetyEvent } from './run-types.js';
 
@@ -42,7 +42,7 @@ async function openAsVisitor(page: Page, url: string): Promise<void> {
  */
 export async function navigateOrLogin(
   page: Page,
-  args: CliArgs,
+  args: RunOptions,
   hasPreloadedState = false,
   startUrl = args.url,
   logger = appLogger,
@@ -78,7 +78,7 @@ export async function navigateOrLogin(
 }
 
 /** The URL rules of the options and those of the file they name, taken together. */
-function loadSafetyConfig({ safetyRules, safetyConfigPath }: CliArgs): SafetyConfig | undefined {
+function loadSafetyConfig({ safetyRules, safetyConfigPath }: RunOptions): SafetyConfig | undefined {
   if (!safetyConfigPath) return safetyRules;
   const file = JSON.parse(readFileSync(safetyConfigPath, 'utf-8')) as SafetyConfig;
   if (!safetyRules) return file;
@@ -127,7 +127,7 @@ export class RunSession {
 
   constructor(
     readonly runId: string,
-    readonly args: CliArgs,
+    readonly args: RunOptions,
     readonly redactor: Redactor,
     readonly logger: Logger,
     launchOptions?: LaunchOptions,
