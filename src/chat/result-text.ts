@@ -1,13 +1,14 @@
 import { join } from 'node:path';
 import { pageContent } from '../agent/page-content.js';
 import { isApplicationError } from '../evidence/application-error.js';
-import type {
-  ExecutionReport,
-  ReportFinding,
-  ReportFlow,
-  ReportRun,
-  ReportStep,
-  ReportStepExpectation,
+import {
+  describeBrowserLoss,
+  type ExecutionReport,
+  type ReportFinding,
+  type ReportFlow,
+  type ReportRun,
+  type ReportStep,
+  type ReportStepExpectation,
 } from '../report/contract.js';
 import { type CheckStep, decidingChecks, expectationLabel, isCheck } from '../report/expectation-results.js';
 import { flowState } from '../report/html-report-model.js';
@@ -192,6 +193,7 @@ function describeLimits(report: ExecutionReport): string[] {
       ? [`- ${summary.redirectedPastRules} request(s) reached a forbidden address through a redirect. Tell the user.`]
       : []),
     ...runs.flatMap((run) => (run.error ? [`- ${run.name} failed: ${pageContent(run.error)}`] : [])),
+    ...runs.flatMap((run) => (run.browserLosses ?? []).map((loss) => `- ${run.name}: ${describeBrowserLoss(loss)}`)),
     ...issues.map(({ message }) => `- ${pageContent(message)}`),
   ];
 }

@@ -1,0 +1,3 @@
+# These files hold the login of the tests.
+.secrets.json
+.storage-state.*.json

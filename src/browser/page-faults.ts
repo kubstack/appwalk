@@ -8,9 +8,18 @@ import { serverErrorStatus } from './server-error.js';
  * What is wrong with a page whatever the application is for: the server failed to make it (`server-error`), it is wider
  * than the screen (`wide`), it shows nothing at all (`blank`), its header and menus are there but nothing where its
  * content belongs (`no-content`), it shows what is left when its code fails to make a value, such as "$NaN"
- * (`broken-value`), or it breaks a word or a number in the middle (`broken-word`).
+ * (`broken-value`), it breaks a word or a number in the middle (`broken-word`), or it cannot be used any more because it
+ * crashed (`crashed`) or no longer answers (`frozen`).
  */
-export type PageFault = 'server-error' | 'wide' | 'blank' | 'no-content' | 'broken-value' | 'broken-word';
+export type PageFault =
+  'server-error' | 'wide' | 'blank' | 'no-content' | 'broken-value' | 'broken-word' | BrokenPageFault;
+
+/** The faults that end what is done on a page. No page tells them of itself, see `observeBrokenPage`. */
+export type BrokenPageFault = 'crashed' | 'frozen';
+
+export function isBrokenPageFault(fault: PageFault): fault is BrokenPageFault {
+  return fault === 'crashed' || fault === 'frozen';
+}
 
 /** A fault as it was seen on one page, with what was measured about it. */
 export interface SeenPageFault {
@@ -28,10 +37,12 @@ const FAULT_NOTES: Record<PageFault, string> = {
   'no-content': 'Content: the main area of the page shows nothing.',
   'broken-value': 'Value: the page shows NaN, [object Object] or Invalid Date where a value belongs.',
   'broken-word': 'Text: the page breaks a word or a number in the middle.',
+  crashed: 'Page: the page crashed.',
+  frozen: 'Page: the page stopped responding.',
 };
 
 /** How the line of a fault begins, which is how the agent names it when it reports the same. */
-export const FAULT_LABELS = ['Server', 'Layout', 'Content', 'Value', 'Text'] as const;
+export const FAULT_LABELS = ['Server', 'Layout', 'Content', 'Value', 'Text', 'Page'] as const;
 export type FaultLabel = (typeof FAULT_LABELS)[number];
 
 export function faultLabelOf(fault: PageFault): FaultLabel {

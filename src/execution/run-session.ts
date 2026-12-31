@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import type { Browser, BrowserContext, LaunchOptions, Page } from 'playwright';
+import type { ReportBrowserLoss } from '../report/contract.js';
 import { PERSONAS, type Persona } from '../agent/personas.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import { resolveAuthMethod } from '../auth-method.js';
@@ -104,6 +105,8 @@ export class RunSession {
   readonly persona: Persona | undefined;
   readonly safetyEvents: SafetyEvent[] = [];
   readonly redirectEvents: SafetyEvent[] = [];
+  /** Where the browser was gone and the run went on in a new one. */
+  readonly browserLosses: ReportBrowserLoss[] = [];
   /** Kept pointed at whichever flow's tab registry is current inside runAgentLoop (rebuilt per flow), so a popup
    * discovered mid-exploration lands in the registry the agent's next switchTab call will actually read, not a stale
    * one from a flow that already ended. */

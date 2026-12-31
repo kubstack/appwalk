@@ -260,6 +260,7 @@ export function writeExecutionReport(
         unrecordedSteps: unrecordedSteps(run, batch.redactor),
         findings: [...faultsOfRun.findings, ...run.findings],
         responseVariants: run.responseVariantAudits,
+        browserLosses: run.browserLosses,
         error: run.error,
       };
     }),

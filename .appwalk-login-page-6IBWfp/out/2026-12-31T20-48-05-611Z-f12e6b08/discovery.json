@@ -1,0 +1,140 @@
+{
+  "version": 3,
+  "executionId": "2026-12-31T20-48-05-611Z-f12e6b08",
+  "url": "http://127.0.0.1:34307/kola",
+  "createdAt": "2026-12-31T20:48:27.426Z",
+  "exhausted": false,
+  "intent": {
+    "expectations": []
+  },
+  "runs": [
+    {
+      "id": "run-1",
+      "name": "customer",
+      "account": "default",
+      "auth": "credentials",
+      "maxSteps": 4,
+      "expectations": [],
+      "exhausted": false,
+      "stopReason": "completed",
+      "flowIds": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "run-2",
+      "name": "admin",
+      "account": "admin",
+      "auth": "credentials",
+      "maxSteps": 4,
+      "expectations": [],
+      "exhausted": false,
+      "stopReason": "completed",
+      "flowIds": [
+        3,
+        4
+      ]
+    },
+    {
+      "id": "run-3",
+      "name": "visitor",
+      "account": "nobody",
+      "auth": "anonymous",
+      "maxSteps": 4,
+      "expectations": [],
+      "exhausted": false,
+      "stopReason": "completed",
+      "flowIds": [
+        5,
+        6
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": 1,
+      "runId": "run-1",
+      "runFlowIndex": 0,
+      "name": "Zákazník Jana",
+      "title": "Zákazník Jana",
+      "verified": true,
+      "replayConfirmed": true,
+      "startIndex": 0,
+      "endIndex": 2,
+      "startUrl": "http://127.0.0.1:34307/kola",
+      "responseFixtures": [],
+      "origin": "discovered"
+    },
+    {
+      "id": 2,
+      "runId": "run-1",
+      "runFlowIndex": 1,
+      "name": "Zákazník Jana",
+      "title": "Zákazník Jana",
+      "verified": true,
+      "replayConfirmed": true,
+      "startIndex": 3,
+      "endIndex": 5,
+      "startUrl": "http://127.0.0.1:34307/kola",
+      "responseFixtures": [],
+      "origin": "discovered"
+    },
+    {
+      "id": 3,
+      "runId": "run-2",
+      "runFlowIndex": 0,
+      "name": "Zákazník Petr",
+      "title": "Zákazník Petr",
+      "verified": true,
+      "replayConfirmed": true,
+      "startIndex": 0,
+      "endIndex": 2,
+      "startUrl": "http://127.0.0.1:34307/kola",
+      "responseFixtures": [],
+      "origin": "discovered"
+    },
+    {
+      "id": 4,
+      "runId": "run-2",
+      "runFlowIndex": 1,
+      "name": "Zákazník Petr",
+      "title": "Zákazník Petr",
+      "verified": true,
+      "replayConfirmed": true,
+      "startIndex": 3,
+      "endIndex": 5,
+      "startUrl": "http://127.0.0.1:34307/kola",
+      "responseFixtures": [],
+      "origin": "discovered"
+    },
+    {
+      "id": 5,
+      "runId": "run-3",
+      "runFlowIndex": 0,
+      "name": "Přihlásit se",
+      "title": "Přihlásit se",
+      "verified": true,
+      "replayConfirmed": true,
+      "startIndex": 0,
+      "endIndex": 2,
+      "startUrl": "http://127.0.0.1:34307/kola",
+      "responseFixtures": [],
+      "origin": "discovered"
+    },
+    {
+      "id": 6,
+      "runId": "run-3",
+      "runFlowIndex": 1,
+      "name": "Přihlásit se",
+      "title": "Přihlásit se",
+      "verified": true,
+      "replayConfirmed": true,
+      "startIndex": 3,
+      "endIndex": 5,
+      "startUrl": "http://127.0.0.1:34307/kola",
+      "responseFixtures": [],
+      "origin": "discovered"
+    }
+  ]
+}

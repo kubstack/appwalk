@@ -1,6 +1,7 @@
 import type { Locator, Page } from 'playwright';
 import { expect } from 'playwright/test';
 import * as actions from '../browser/actions.js';
+import { observeBrokenPage } from '../browser/broken-page.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
 import { describeDialogs, watchDialogs } from '../browser/dialog.js';
 import { FILE_WINDOW_NOTE, watchFileWindows } from '../browser/file-window.js';
@@ -23,6 +24,7 @@ import type {
 import type { SafetyRequestOptions } from '../safety/guard.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import { entersData } from './entering.js';
+import { actionDescription } from './loop-helpers.js';
 import { assertEntryAllowed, assertOriginAllowed } from '../safety/origin-policy.js';
 import { checkDownloadedFile } from './file-check.js';
 import {
@@ -532,6 +534,9 @@ export async function executeToolCall(
   try {
     result = await dispatchToolCall(page, { name: definition.name, input: validatedInput }, tabs, runtime);
   } catch (error) {
+    // The action got through, and this is what it did. Nothing else can be asked of such a page.
+    const broken = await observeBrokenPage(page, actionDescription(call.name, validatedInput));
+    if (broken) return broken;
     throw withNotes(error, (await finishAction(page, call.name)).notes);
   }
   if (result.activePage) watchDialogs(result.activePage.context()).continueFrom(dialogWatch);

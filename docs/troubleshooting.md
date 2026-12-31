@@ -36,7 +36,9 @@ The selected hosted provider key is not present in the environment. Set the vari
 
 ## `Exploration stopped early by an error`
 
-The exploration hit a failure part-way through, most often a provider error (overload, rate limit, a dropped connection) or the browser. Flows that were already complete are not lost: they are still replay-verified and turned into tests, and the report shows the run's error and a stop reason of `error`. The process exit code is `2`. Run again to cover what the interrupted exploration did not reach; a smaller `--max-steps` or a provider with more headroom makes a repeat less likely to hit the same limit.
+The exploration hit a failure part-way through, most often a provider error (overload, rate limit, a dropped connection). A page that crashes or freezes and a browser that ends do not stop it, see [Faulty pages](reports.md#faulty-pages) and [When the browser was gone](reports.md#when-the-browser-was-gone). Flows that were already complete are not lost: they are still replay-verified and turned into tests, and the report shows the run's error and a stop reason of `error`. The process exit code is `2`. Run again to cover what the interrupted exploration did not reach; a smaller `--max-steps` or a provider with more headroom makes a repeat less likely to hit the same limit.
+
+"The model reached the length limit of one answer" means that an answer was cut off before it said what to do next. Appwalk had already asked once more with four times the limit. A model that thinks less before it answers, or a different one, avoids it.
 
 ## `The application could not be opened`
 

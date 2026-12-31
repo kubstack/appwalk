@@ -17,6 +17,7 @@ const TEST_NOTE: Record<ReportFlowTest['expected'], string> = {
 };
 
 function isReproduced({ flow, state }: FlowView): boolean {
+  if (flow.pageFaults?.some(({ endsFlow }) => endsFlow)) return true;
   return flow.replayConfirmed || (flow.finding ? flow.finding.status === 'confirmed' : state === 'bad');
 }
 

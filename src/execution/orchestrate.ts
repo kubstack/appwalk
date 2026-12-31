@@ -6,7 +6,13 @@ import { accountsOf } from '../accounts.js';
 import { PROVIDER_API_KEY_ENV, providerApiKey, type ProviderName, type RunConfig } from '../config.js';
 import { EvidenceLog, readEvidenceLog, type EvidenceEntry, type EvidenceReadIssue } from '../evidence/log.js';
 import { Redactor } from '../security/redaction.js';
-import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
+import type {
+  ReportBrowserLoss,
+  ReportFlow,
+  ReportResponseVariantAudit,
+  ReportRuntimeError,
+  ReportSafety,
+} from '../report/contract.js';
 import { NotOpenedError } from '../browser/open-page.js';
 import { exploreApplication, RunRecord } from './application-exploration.js';
 import type { RunOptions } from './run-options.js';
@@ -45,6 +51,7 @@ export interface ExplorationRun {
   replayConfirmedIds: number[];
   findings: FlowFinding[];
   pageFaults: ConfirmedPageFault[];
+  browserLosses?: ReportBrowserLoss[];
   responseVariantAudits: ReportResponseVariantAudit[];
   safety: ReportSafety;
   runtimeErrors: ReportRuntimeError[];
@@ -169,6 +176,7 @@ async function exploreAndVerify(
       ...results,
       safety,
       runtimeErrors: summarizeRuntimeErrors(runtimeErrors),
+      browserLosses: session.browserLosses,
       error: [discovery.error, error].filter(Boolean).join('; ') || undefined,
       ...(cancelled ? { cancelled: true as const } : {}),
     };

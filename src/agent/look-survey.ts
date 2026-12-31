@@ -1,6 +1,8 @@
 import type { Page } from 'playwright';
 import { shownDisplayFaults } from '../browser/display-faults.js';
 import { isPageGone } from '../browser/page-gone.js';
+import { withinTime } from '../browser/time-limit.js';
+import { BUSY_PAGE_TIMEOUT_MS } from '../limits.js';
 import { readPageLook, type PageLook } from '../browser/page-look.js';
 import type { Logger } from '../logging/logger.js';
 import type { Redactor } from '../security/redaction.js';
@@ -44,7 +46,10 @@ export class LookSurvey {
     let faults: string[];
     let look: PageLook;
     try {
-      [faults, look] = await Promise.all([shownDisplayFaults(page), readPageLook(page)]);
+      [faults, look] = await withinTime(
+        Promise.all([shownDisplayFaults(page), readPageLook(page)]),
+        BUSY_PAGE_TIMEOUT_MS,
+      );
     } catch (error) {
       // A page that is navigating away cannot be measured. The next action finds the one that follows.
       return isPageGone(error) ? [] : this.notMeasured(page, error);

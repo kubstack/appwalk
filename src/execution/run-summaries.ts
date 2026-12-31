@@ -5,6 +5,7 @@ import { performedAnyAction, performedCoreAction } from '../agent/verification.j
 import { isFlowRequest } from '../agent/state-change.js';
 import { isApplicationError } from '../evidence/application-error.js';
 import type { NetworkEntry, RuntimeErrorEntry } from '../evidence/recorder.js';
+import { tellPageFault, type PageFaultSighting } from '../verify/page-fault-sightings.js';
 import type { ReportFlow, ReportRuntimeError, ReportSafety, ReportStopReason } from '../report/contract.js';
 import { isInfrastructureUrl } from '../url.js';
 import type { ExpectationObservation } from '../types.js';
@@ -273,7 +274,8 @@ export function contradictsKnownRule(
 /**
  * The problems agents reported that replay did not confirm. They come from the agent's own words alone, so they are
  * kept apart from confirmed findings, but a problem a persona saw must not be lost in the text of a flow because the
- * flow counted as completed, could not be replayed, or was never replayed at all.
+ * flow counted as completed, could not be replayed, or was never replayed at all. The same goes for a page that broke
+ * only while it was explored: it may have been the machine, and only a person can tell.
  */
 export function suspectedFindings(
   flows: readonly FlowResult[],
@@ -282,16 +284,25 @@ export function suspectedFindings(
     settled: ReadonlySet<number>;
     replayConfirmed: ReadonlySet<number>;
     unconfirmedReasons: Readonly<Record<number, string>>;
+    /** The page that broke in a flow and not again in its replay, by flow. */
+    brokenPages?: ReadonlyMap<number, PageFaultSighting>;
   },
 ): FlowFinding[] {
   return flows.flatMap((flow, flowIndex): FlowFinding[] => {
-    if (flow.problem === undefined || replay.settled.has(flowIndex)) return [];
+    const brokenPage = replay.brokenPages?.get(flowIndex);
+    const problems = [
+      ...(flow.problem === undefined || replay.settled.has(flowIndex) ? [] : [flow.problem]),
+      ...(brokenPage ? [tellPageFault(brokenPage)] : []),
+    ];
+    if (problems.length === 0) return [];
     const failure =
       replay.unconfirmedReasons[flowIndex] ??
       (replay.replayConfirmed.has(flowIndex)
-        ? 'Replay reached the same result, but no rule of Appwalk says that this result is wrong.'
+        ? brokenPage
+          ? 'The page did not break again when Appwalk repeated the steps.'
+          : 'Replay reached the same result, but no rule of Appwalk says that this result is wrong.'
         : 'The flow was not replayed.');
-    return [{ flowIndex, status: 'suspected', summary: flow.problem, failure }];
+    return [{ flowIndex, status: 'suspected', summary: problems.join(' '), failure }];
   });
 }
 

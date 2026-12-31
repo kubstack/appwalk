@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
 import { checksOf, checksOfProblem } from '../agent/flow-checks.js';
 import type { FlowResult, LoopResult } from '../agent/loop.js';
-import { BROKEN_VALUE_TEXT, faultLabelOf } from '../browser/page-faults.js';
+import { BROKEN_VALUE_TEXT, faultLabelOf, isBrokenPageFault } from '../browser/page-faults.js';
 import { flowOrigins } from '../agent/state-change.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import type { EvidenceRecorder } from '../evidence/recorder.js';
@@ -26,7 +26,12 @@ import {
 import { pageFaultSightings, samePage, type PageFaultSighting } from '../verify/page-fault-sightings.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
 import type { RunRecord } from './application-exploration.js';
-import { closeBrowserWithTimeout, closeTrackedContexts, type FlowBaselineState } from './browser-lifecycle.js';
+import {
+  closeBrowserWithTimeout,
+  closeTrackedContexts,
+  runningBrowser,
+  type FlowBaselineState,
+} from './browser-lifecycle.js';
 import { toPersistedAddress } from './persisted-entry.js';
 import { endsSession, executeReplay, type ReplaySetup, SessionStartError } from './replay-execution.js';
 import { runResponseVariants } from './response-variant-runner.js';
@@ -151,6 +156,7 @@ export class FlowVerification {
             break;
           }
           await this.verifyFlow(flow, index);
+          this.browser = await runningBrowser(this.browser, lifecycle);
         }
       } finally {
         this.session.warnOfBlockedRequests('replay');
@@ -169,7 +175,8 @@ export class FlowVerification {
     }
   }
 
-  private async verifyFlow(flow: FlowResult, index: number): Promise<void> {
+  /** `again` is on for a flow whose first replay lost its browser. */
+  private async verifyFlow(flow: FlowResult, index: number, again = false): Promise<void> {
     this.session.phase = 'replay';
     const { entries, steps } = this.record.ofFlow(index);
     // What the flow created while it was explored is still in the application, so replay creates it under a new name.
@@ -195,10 +202,19 @@ export class FlowVerification {
     try {
       replayed = await this.replay(replay);
     } catch (error) {
-      // What went wrong here says nothing about the other flows, which get sessions of their own in the same browser.
-      if (!this.browser?.isConnected()) throw error;
-      const reason =
-        error instanceof SessionStartError
+      const browserLost = !this.browser?.isConnected();
+      if (browserLost) {
+        this.session.browserLosses.push({ phase: 'replay', flowIndex: index + 1 });
+        logger.warn(`The browser was gone while flow ${index + 1} was replayed`);
+        if (!again && !this.signal?.aborted) {
+          this.browser = await this.session.lifecycle.launchBrowser();
+          return this.verifyFlow(flow, index, true);
+        }
+      }
+      // What went wrong here says nothing about the other flows, which get sessions of their own.
+      const reason = browserLost
+        ? 'The browser was gone during the replay, also when it was started anew.'
+        : error instanceof SessionStartError
           ? 'The clean session for the replay could not be started.'
           : 'The replay was stopped by an error.';
       const message = (error as Error).message;
@@ -241,6 +257,10 @@ export class FlowVerification {
       return;
     }
     if (flow.outcome === 'not_tested') {
+      if (faults.some(({ fault }) => isBrokenPageFault(fault))) return;
+      this.unconfirmedReasons[index] = result.failedAt
+        ? `The replay stopped before it, at step ${result.failedAt.step}: ${result.failedAt.error}`
+        : 'The page did not break again when Appwalk repeated the steps.';
       logger.warn(`Flow ${index + 1} not confirmed: the persona could not tell whether it works`);
       return;
     }
@@ -286,6 +306,9 @@ export class FlowVerification {
     });
     this.browser = execution.replayBrowser;
     const { replayResult: result, replayRecorder: recorder } = execution;
+    // A step that closes the browser itself and then fails is the failure of that step.
+    if (result.failedAt && result.failedAt.action !== 'reopenBrowser' && !this.browser.isConnected())
+      throw new Error(result.failedAt.error);
     this.results.runtimeErrors.push(
       ...recorder.runtimeErrors.map((error) => ({ error, phase: 'replay' as const, flowIndex: index + 1 })),
     );
@@ -404,8 +427,24 @@ export class FlowVerification {
   private repeatedFaults(flow: FlowResult, index: number, result: ReplayResult): PageFaultSighting[] {
     return this.exploredFaults(flow, index).flatMap((explored) => {
       const repeated = result.pageFaults.find((sighting) => samePage(explored, sighting));
-      return repeated ? [{ ...repeated, url: explored.url }] : [];
+      if (!repeated) return [];
+      // Whether a broken page crashed or froze can change, so it is told as the persona saw it.
+      return [isBrokenPageFault(explored.fault) ? explored : { ...repeated, url: explored.url }];
     });
+  }
+
+  /** The page that broke in each flow without a replay in which it did so again. */
+  private unrepeatedBrokenPages(flows: readonly FlowResult[]): Map<number, PageFaultSighting> {
+    const repeated = (index: number): boolean =>
+      this.results.pageFaults.some(
+        ({ flowIndex, sighting }) => flowIndex === index && isBrokenPageFault(sighting.fault),
+      );
+    return new Map(
+      flows.flatMap((flow, index) => {
+        const broken = this.exploredFaults(flow, index).find(({ fault }) => isBrokenPageFault(fault));
+        return broken && !repeated(index) ? [[index, broken] as const] : [];
+      }),
+    );
   }
 
   private addConfirmedFinding({ flow, index, logger }: FlowReplay): void {
@@ -478,6 +517,7 @@ export class FlowVerification {
       settled: new Set([...findings, ...reportedFaults].map(({ flowIndex }) => flowIndex)),
       replayConfirmed: new Set(replayConfirmedIds.map((id) => id - 1)),
       unconfirmedReasons: { ...Object.fromEntries(failureReasons), ...this.unconfirmedReasons },
+      brokenPages: this.unrepeatedBrokenPages(flows),
     });
     findings.push(...suspected);
     findings.sort((left, right) => left.flowIndex - right.flowIndex);

@@ -62,6 +62,25 @@ test('a flow tells a faulty page with what was measured on its own screen', () =
   assert.equal(results.get(mia)!.findings.length, 0);
 });
 
+test('a page that breaks after two actions has two problems, and one action breaks it for every persona alike', () => {
+  const broken = (flowIndex: number, fault: 'crashed' | 'frozen', action: string): ConfirmedPageFault => ({
+    flowIndex,
+    sighting: { fault, url: 'https://a.test/', detail: `The last action was: ${action}.` },
+  });
+  const noah = run([broken(0, 'crashed', 'Click Export'), broken(1, 'crashed', 'Click Import')]);
+  const mia = run([broken(0, 'frozen', 'Click Export')]);
+  const results = pageFaultFindings([noah, mia]);
+  assert.deepEqual(
+    results.get(noah)!.findings.map(({ flowIndex, title, summary }) => [flowIndex, title, summary]),
+    ['Export', 'Import'].map((name, at) => [
+      at,
+      'The page / crashed',
+      `The browser could not show it any more. The last action was: Click ${name}.`,
+    ]),
+  );
+  assert.deepEqual(results.get(mia)!.findings, []);
+});
+
 test('a scenario counts its own check among those of its flow', () => {
   const actions = ['click', 'verifyExpectation', 'click', 'verifyExpectation'].map((name) => ({
     id: name,

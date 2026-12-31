@@ -107,6 +107,8 @@ export interface ReportPageFault {
   summary: string;
   /** Set when screenshots were on. */
   picture?: ReportPicture;
+  /** Set when the page crashed or froze, so the flow ended there and has nothing else to confirm. */
+  endsFlow?: true;
 }
 
 export interface ReportStep {
@@ -302,6 +304,23 @@ export interface ReportSafety {
   sharedAddress?: string;
 }
 
+/** The browser was gone in the middle of a flow, for a reason outside the application as far as anyone can tell, and the
+ * run went on in a new one. A flow being explored was cut short there; a replay began anew. */
+export interface ReportBrowserLoss {
+  phase: 'exploration' | 'replay';
+  /** 1-based, like the flow of a runtime error. */
+  flowIndex: number;
+}
+
+/** What the reader of a report has to know about lost browsers, in sentences. */
+export function describeBrowserLoss({ phase, flowIndex }: ReportBrowserLoss): string {
+  const what =
+    phase === 'exploration'
+      ? `while flow ${flowIndex} was explored, so that flow was cut short, and the next one started in a new browser`
+      : `while flow ${flowIndex} was repeated, so Appwalk went on in a new browser`;
+  return `The browser was gone ${what}. That can come from the computer, such as too little memory, so it is not counted as a problem of the application.`;
+}
+
 export type ReportStopReason =
   'completed' | 'agent_stopped' | 'budget_exhausted' | 'no_progress' | 'error' | 'cancelled';
 
@@ -332,6 +351,7 @@ export interface ReportRun {
   unrecordedSteps: ReportStep[];
   findings: ReportFinding[];
   responseVariants: ReportResponseVariantAudit[];
+  browserLosses?: ReportBrowserLoss[];
   error?: string;
 }
 
@@ -422,6 +442,7 @@ export interface ExecutionReportInput {
     unrecordedSteps: ReportStep[];
     findings: Array<Omit<ReportFinding, 'id' | 'runId' | 'runName'>>;
     responseVariants: ReportResponseVariantAudit[];
+    browserLosses?: ReportBrowserLoss[];
     error?: string;
   }>;
 }
@@ -458,6 +479,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       unrecordedSteps: run.unrecordedSteps,
       findings,
       responseVariants: run.responseVariants,
+      ...(run.browserLosses?.length ? { browserLosses: run.browserLosses } : {}),
       error: run.error,
     };
   });
@@ -485,6 +507,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       run.exhausted ||
       run.stopReason === 'cancelled' ||
       Boolean(run.error) ||
+      run.browserLosses?.some(({ phase }) => phase === 'exploration') ||
       run.safety.blockedRequests > 0 ||
       run.runtimeErrors.some(isApplicationError),
   );

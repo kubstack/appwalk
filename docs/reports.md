@@ -193,13 +193,14 @@ Appwalk concludes this from the order of things: the replay came across a text t
 
 ## Faulty pages
 
-Five things are wrong with a page whatever the application is for, so Appwalk confirms them by itself, also when the persona did not mention them. Each has to be there while exploring and again in the replay:
+Six things are wrong with a page whatever the application is for, so Appwalk confirms them by itself, also when the persona did not mention them. Each has to be there while exploring and again in the replay:
 
 - **A page wider than the screen**: it scrolls sideways as a whole, or cannot and cuts a text off at the edge. When the main area of the application has a box of its own, as next to a menu that stays in view, that box is measured too. A table, a carousel or a board that scrolls in its own box, or a menu waiting beyond the edge, does not count.
 - **An empty page**: one that shows nothing at all, or one with a menu but nothing in its main area after a failed request or a script error. A main area that is hidden, such as that of the page before, which some frameworks keep in the document, is left out. Replay checks the page the flow ended on, and waits for late content and for notifications that close themselves. A page that keeps a message on the screen is not empty.
 - **A server error**: the server answered the page itself with a status of 500 or above. A page that is refused or missing (401, 403, 404) does not count, nor does HTTP 502, 503 or 504 on the page a run starts on, which then [did not open](#when-the-application-does-not-open), a failed request of a script on a page that loaded, an address that answers with JSON, or a failure Appwalk staged itself. Nothing else is reported about the look of such a page.
 - **A broken value**: `NaN` where a number belongs (`$NaN`, `NaN %`), `[object Object]`, or `Invalid Date`. It has to stay for a second. Code samples, texts about programming, a form that calls a date invalid, and a text the persona typed itself do not count.
 - **A word or a number broken in the middle**: `$1,400` shown as `$1,40` on one line and `0` on the next, or `Subscription` as `Subscri` and `ption`, on any size of the screen. It has to stay for a second. What may have to break does not count: an email address, a link, a code, code samples, a word of more than 20 letters or one that takes more than half of the width of the screen, a word divided with a hyphen, and scripts written without spaces, such as Japanese or Thai. Neither does a text that is hidden or cut off.
+- **A page that crashed or stopped responding**: the browser gave up on it, most often because it ran out of memory, or it did not answer for 15 seconds after an action. Nothing more can be done on such a page, so Appwalk ends the flow there itself, names the last action, and the persona goes on with the next flow in a clean page. Unlike the other faults, one that does not come again in the replay is listed to check by hand, because it may have been the application or the computer. After a different action on the same page it is another problem.
 
 Each faulty page is one problem, however many personas came across it and whichever record it shows (`/tasks/7` and `/tasks/8` are one page). For a page that is too wide the report says on which width of the screen, what runs past the right edge and how far, for a broken word how it is shown and how many more there are, for a server error the status. The problem is told on the flow whose persona reported it, together with its words and with the width of its own screen, or else on the first flow that came across it. The other flows keep the result they came to, so what a persona found there by itself is judged by itself. When the page a flow starts on is already too wide, the pages after it are not reported for the same reason, nor are those that break the same words as the start page. A flow on which it is told still gets its test when replay confirms the flow; the test does not check the faulty page.
 
@@ -213,7 +214,13 @@ A URL block rule is applied to the first URL of a redirect chain in the browser 
 
 ## Evidence warnings
 
-If a malformed JSONL record is encountered, the reader skips only that line and records an evidence warning. The report remains usable but becomes `inconclusive` unless a harder execution failure determines the status. This avoids presenting a partial evidence stream as complete.
+The report is written whatever happens to the evidence. If a malformed JSONL record is encountered, the reader skips only that line and records an evidence warning. The report remains usable but becomes `inconclusive` unless a harder execution failure determines the status. This avoids presenting a partial evidence stream as complete. An evidence file that got too large to be read (over 100 MB) is a warning as well: the report and the tests of the run are complete, but `generate` cannot make tests from it later.
+
+The body of an answer over 1 MB is not stored; its record says so (`bodyTooLarge`).
+
+## When the browser was gone
+
+The whole browser can end in the middle of a run, for example when the computer runs out of memory. Appwalk then starts a new one and goes on. A flow that was being explored is cut short there, is not confirmed, and leaves the result `inconclusive`. A flow that was being repeated is repeated once more. Nobody can tell from outside why the browser ended, so this is never reported as a problem of the application: the **Problems** view notes it, and `report.json` has it in `runs[].browserLosses`.
 
 ## Generation issues
 
