@@ -5,7 +5,7 @@ import { ENCODED_REDACTED_VALUE, REDACTED_VALUE, containsRedactedValue } from '.
 import { isValidWebUrl } from '../url.js';
 import { replaceNumbers, type CreatedNumberSource } from '../verify/created-numbers.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
-import { withoutRelativeTimes } from '../verify/relative-times.js';
+import { withLastingLocators } from '../verify/lasting-names.js';
 import { accountNameOf, accountOf, storageStateExpression, usesCredentialLogin } from './accounts.js';
 import { onlyOpenedPages } from './changing-numbers.js';
 import {
@@ -153,7 +153,7 @@ export function flowToTest(
   testTitle: string,
   fixtureScenario?: string,
 ): string {
-  const entries = withoutRelativeTimes(withFreshNames(flow.entries, flow.ownNames ?? []));
+  const entries = withLastingLocators(withFreshNames(flow.entries, flow.ownNames ?? []), flow.lastingLocators ?? {});
   const toolCalls = withMarkedNumbers(
     entries.filter((entry) => entry.toolCall && !entry.error && entry.toolCall.name !== 'flowComplete'),
     flow.createdNumbers ?? [],

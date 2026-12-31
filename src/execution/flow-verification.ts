@@ -180,7 +180,8 @@ export class FlowVerification {
     this.session.phase = 'replay';
     const { entries, steps } = this.record.ofFlow(index);
     // What the flow created while it was explored is still in the application, so replay creates it under a new name.
-    const renamed = renameForReplay(steps, entries, flow);
+    const walk = this.record.entries.flatMap(({ result }) => (result ? [result] : []));
+    const renamed = renameForReplay(steps, entries, flow, walk);
     const logger = this.session.logger.child({ flowIndex: index + 1 });
     const createdNumbers = new CreatedNumberReader(
       findCreatedNumbers(
@@ -194,7 +195,7 @@ export class FlowVerification {
         renamed.freshPart,
       ),
       renamed.freshPart,
-      [...this.record.entries.flatMap(({ result }) => (result ? [result] : [])), ...this.replayedPages],
+      [...walk, ...this.replayedPages],
     );
     const replay: FlowReplay = { flow, index, logger, entries, steps, renamed, createdNumbers };
 
@@ -460,6 +461,7 @@ export class FlowVerification {
       entries,
       ownNames: renamed.ownNames.length > 0 ? renamed.ownNames : undefined,
       createdNumbers: nonEmpty(createdNumbers.sourcesForTest()),
+      lastingLocators: Object.keys(renamed.lastingLocators).length > 0 ? renamed.lastingLocators : undefined,
       startUrl: codegenStartUrl(index, toPersistedAddress(flow.startAddress, redactor, credentials), args.loginUrl),
       responseFixtures: extractResponseFixtures(
         entries,
@@ -496,7 +498,7 @@ export class FlowVerification {
       createPlanner: this.planner,
       signal: this.signal,
       baseFlow,
-      actions: extractActions(replay.steps),
+      actions: extractActions(replay.renamed.stepsAsExplored),
       expectedExpectations: expectedObservations(replay.steps),
       baselineReplayResult: replay.createdNumbers.asExplored(replay.renamed.asExplored(baselineResult)),
       responseVariantAudit: audit,
