@@ -28,6 +28,11 @@ export const MAX_INVALID_FLOW_COMPLETES = 3;
 export const NOTHING_DONE =
   'Not recorded: nothing was done in this flow yet. A flow you completed before is recorded already and is not to be sent again. To report something about the page as it is now, check it with verifyExpectation first; otherwise go on with a different flow.';
 
+/** The answer to a flow of a walk with a scope that ends as not tested before anything was done in it. The agent says so
+ * when it cannot go on, whether or not something of the scope is left, so it is asked which of the two it is. */
+export const NOTHING_DONE_OF_SCOPE =
+  'Not recorded: nothing was done in this flow yet. If the actions left are enough for a different flow, go on with it. If they are not, and a part of the scope the user asked for was never tried, call `flowComplete` once more with outcome `not_tested`: its `summary` is shown to the user, so name in it that part and why you did not come to it. If every part was tried, end the exploration.';
+
 /** What an agent that was sent back is told about going on without answering. */
 const MOVING_ON =
   'Any other action completes this flow the way you described it and is the first action of a new flow, on the starting page.';

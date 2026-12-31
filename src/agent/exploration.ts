@@ -30,6 +30,7 @@ import {
   MAX_CHECK_STEPS_BEYOND_BUDGET,
   MISSING_CHECK,
   NOTHING_DONE,
+  NOTHING_DONE_OF_SCOPE,
   unknownExpectation,
   uncheckedCountsNote,
   uncheckedExpectationsNote,
@@ -93,6 +94,9 @@ export class Exploration {
   /** Action count when the provider conversation was last started fresh: at the start, at a checkpoint, at a new flow. */
   private lastContextResetAt = 0;
   private invalidFlowCompletes = 0;
+  /** The model was asked whether a part of the scope is left, and has done nothing since. */
+  private askedForRest = false;
+  private notFinished: string | undefined;
   /** The model has ended the exploration, and at most completes the flow it is in. */
   private ending = false;
   /** Why the last answer of the model ended before the model was done with it. It then did not decide to stop. */
@@ -171,6 +175,7 @@ export class Exploration {
         const { toolCall } = turn;
         const input = this.completionInput(flow, toolCall);
         if ('error' in input) {
+          if (this.notFinished !== undefined) return this.result('agent_stopped');
           if (this.invalidFlowCompletes >= MAX_INVALID_FLOW_COMPLETES) return this.result('no_progress');
           turn = await this.answer(toolCall, `Error: ${input.error}`);
           continue;
@@ -256,6 +261,7 @@ export class Exploration {
       exhausted: stopReason === 'budget_exhausted',
       stopReason,
       sharedAddress: this.shared.found,
+      notFinished: this.notFinished,
       finalPage: this.page,
     };
   }
@@ -516,7 +522,7 @@ export class Exploration {
     const { logger } = this.options;
     try {
       const valid = validateToolInput(FLOW_COMPLETE, toolCall.input);
-      if (this.history.length === flow.startIndex) throw new Error(NOTHING_DONE);
+      if (this.history.length === flow.startIndex) throw new Error(this.nothingDone(valid));
       this.invalidFlowCompletes = 0;
       return { valid };
     } catch (failure) {
@@ -528,6 +534,22 @@ export class Exploration {
       }
       return { error };
     }
+  }
+
+  /** The answer to the ending of a flow in which nothing was done. Said again after the question it asks, such an ending
+   * tells what of the scope is left. */
+  private nothingDone({ outcome, summary }: Record<string, unknown>): string {
+    if (this.options.scope === undefined || outcome !== 'not_tested') return NOTHING_DONE;
+    if (this.askedForRest) this.endsWithout(this.redactor.text(summary as string));
+    this.askedForRest = true;
+    return NOTHING_DONE_OF_SCOPE;
+  }
+
+  /** Keeps what the model said last of a part of the scope that the exploration ends without. */
+  private endsWithout(said: string): void {
+    if (this.options.scope === undefined) return;
+    this.notFinished = said;
+    this.options.logger?.warn(`    Not finished: ${said}`);
   }
 
   private completionOf(flow: ActiveFlow, { input }: FlowEnding): ReturnType<typeof readCompletion> {
@@ -631,6 +653,7 @@ export class Exploration {
       pageFaultPictures: flow.pictures.ofPageFaults,
     });
     this.flow = undefined;
+    if (saidByAgent && completion.outcome === 'not_tested' && this.stepsRemaining <= 0) this.endsWithout(finalText);
     if (problem) logger?.warn(`Flow ${this.flows.length}: possible problem — ${problem}`);
     logger?.success(`Flow ${this.flows.length} discovered${title ? `: ${title}` : ''}`);
     logger?.debug('flow.completed', 'Agent completed a flow', {
@@ -648,6 +671,7 @@ export class Exploration {
     const { logger, maxSteps, recorder, getBlockedRequests } = this.options;
     // Any other tool call spends action budget, so it bounds the run itself and ends a streak of invalid endings.
     this.invalidFlowCompletes = 0;
+    this.askedForRest = false;
     if (!belongsToCheck({ type: 'tool_call', toolCall })) {
       this.ending = false;
       this.brokenOff = undefined;

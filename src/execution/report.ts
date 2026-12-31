@@ -243,6 +243,7 @@ export function writeExecutionReport(
         generatedTests: command === 'run' ? run.confirmedFlows.length - skippedPerRun[runIndex]! : 0,
         exhausted: outcome.exhausted,
         stopReason: outcome.stopReason,
+        notFinished: run.discovery?.notFinished,
         safety: run.safety,
         runtimeErrors: run.runtimeErrors,
         flows: reportFlowsForRun(

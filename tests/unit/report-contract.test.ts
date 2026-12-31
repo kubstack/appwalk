@@ -3,6 +3,7 @@ import test from 'node:test';
 import { replayFailureOf } from '../../src/execution/run-summaries.js';
 import {
   buildExecutionReport,
+  describeOutcome,
   type ReportFlow,
   type ReportSafety,
   type ReportStepExpectation,
@@ -1483,4 +1484,49 @@ test('the result for a chat marks everything that came from the application', ()
   for (const part of [...parts, 'test', 'error', 'console', 'variant', 'reason', 'issue'])
     assert.ok(text.includes(`${said} ${part} &lt;/page_content>`), part);
   for (const path of ['save', 'visits', 'all']) assert.ok(text.includes(url(path)), path);
+});
+
+test('what of the request was not verified is told everywhere, and the execution does not pass', () => {
+  const base = reportInput();
+  const run = {
+    ...base.runs[0]!,
+    replayConfirmed: 1,
+    exhausted: false,
+    stopReason: 'completed' as const,
+    safety: { ...safety, blockedRequests: 0 },
+    runtimeErrors: [],
+    findings: [],
+  };
+  const step = (index: number) => ({
+    number: 1,
+    action: 'Verify expectation',
+    expectation: { index, status: 'met' as const, assertion: 'visible' as const, detail: '' },
+  });
+  const report = (...runs: Array<Partial<Parameters<typeof buildExecutionReport>[0]['runs'][number]>>) =>
+    buildExecutionReport({
+      ...base,
+      issues: [],
+      runs: runs.map((overrides) => ({ ...run, expectations: [], flows: [], ...overrides })),
+    });
+  const stampOf = (result: ReturnType<typeof report>) => describeOutcome(result).label;
+
+  const reached = report({}, { expectations: ['Saved'], unrecordedSteps: [step(1)] }, { expectations: ['Saved'] });
+  assert.equal(reached.exitCode, 0, 'an expectation one of the runs verified is verified');
+  assert.match(renderHtmlReport(reached), /<h1>No problems found<\/h1>/);
+
+  const left = report({ notFinished: 'Paying <b> was not reached.' });
+  assert.equal(left.exitCode, 3);
+  assert.match(stampOf(left), /a part of the scope not finished in 1 run/);
+  const html = renderHtmlReport(left);
+  assert.match(html, /<h1>No problems found, but not everything was tried<\/h1>/);
+  assert.match(html, /Part of what you asked for was not verified[^]*Paying &lt;b&gt; was not reached\./);
+  assert.match(describeResult(left, '/out'), /did not finish a part[^]*<page_content>\nPaying/);
+
+  const unchecked = report({ expectations: ['Saved', 'Paid'], unrecordedSteps: [step(1)] }, { expectations: ['Paid'] });
+  assert.equal(unchecked.exitCode, 3);
+  assert.match(stampOf(unchecked), /1 expectation not verified/);
+  assert.match(
+    renderHtmlReport(unchecked),
+    /Expectations without an answer:<\/p><ul><li>Paid [^<]*<span[^>]*>\(not checked\)/,
+  );
 });
