@@ -255,3 +255,27 @@ test('an address without a secret stays as it was written', () => {
     assert.equal(redactor.text(text), text);
   }
 });
+
+test('a password is recognized in another letter case and in base64, a token only as it is', () => {
+  const redactor = new Redactor(['Token-abc']);
+  redactor.learnPasswords(['Žluťoučký-Kůň9']);
+  const base64 = (text: string) => Buffer.from(text).toString('base64');
+  for (const shown of ['ŽLUŤOUČKÝ-KŮŇ9', 'žluťoučký-kůň9', encodeURIComponent('žluťoučký-kůň9')]) {
+    assert.equal(redactor.text(`Hello ${shown}!`), 'Hello [REDACTED]!', shown);
+  }
+  for (const around of ['', 'a:', 'ab:', 'abc:']) {
+    const encoded = base64(`${around}Žluťoučký-Kůň9`);
+    const text = redactor.text(`Sent ${encoded}.`);
+    assert.match(text, /\[REDACTED\]/, around);
+    // What is left holds nothing but the neighbours.
+    assert.ok(text.length < 'Sent [REDACTED].'.length + base64(around).length + 4, text);
+    assert.ok(redactor.hasSensitiveData({ text: encoded }));
+  }
+  assert.equal(redactor.text('Token-abc token-ABC'), '[REDACTED] token-ABC');
+});
+
+test('the encoded form of a short password does not blank ordinary words', () => {
+  const redactor = new Redactor();
+  redactor.learnPasswords(['abc']);
+  assert.equal(redactor.text('ABC YWJj Jj YmM'), '[REDACTED] [REDACTED] Jj YmM');
+});

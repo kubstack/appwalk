@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { escapeRegExp } from '../../src/regexp.js';
 import {
   credentialReference,
   findCredentialReferences,
   referenceCredentials,
+  restoreLiteralText,
 } from '../../src/security/credential-references.js';
 
 const credentials = { username: 'qa.tester@example.com', password: 's3cretpass-9X' };
@@ -56,4 +58,15 @@ test('finds references in both the plain and the percent-encoded form a URL reda
 test('the reference text is stable, since evidence written today must be readable by a later generate', () => {
   assert.equal(credentialReference('username'), '{{credential:username}}');
   assert.equal(credentialReference('password'), '{{credential:password}}');
+});
+
+test('text that looks like a reference is marked, in any spelling a reference is read in, and restored', () => {
+  for (const text of ['{{credential:password}}', '{{Credential%3AUSERNAME}}', '%7b%7bcredential:password%7d%7D']) {
+    const once = referenceCredentials(text, credentials);
+    const twice = referenceCredentials(once, credentials);
+    assert.deepEqual(findCredentialReferences(once + twice), [], text);
+    assert.equal(restoreLiteralText(once), text);
+    assert.equal(restoreLiteralText(twice), once, 'text that was marked in the page itself comes back too');
+    assert.equal(restoreLiteralText(escapeRegExp(once)), escapeRegExp(text), 'also inside a regular expression');
+  }
 });

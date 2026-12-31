@@ -127,6 +127,11 @@ async function start(files: WalkFiles): Promise<Answer> {
   if (isWalkRunning(files.mailbox)) {
     throw new Error('This walk is already running. Go on with it, or end it with `stop`.');
   }
+  if (existsSync(files.loginForgotten)) {
+    throw new Error(
+      `This walk has finished, and Appwalk then removed the login it was given. To walk again, use \`prepare ${files.name}\` with all settings, the login included, then \`start\`.`,
+    );
+  }
   rmSync(files.result, { force: true });
   const log = openSync(files.log, 'w');
   const walk = spawn(process.execPath, [...process.execArgv, process.argv[1]!, 'chat', WALK_COMMAND, files.name], {

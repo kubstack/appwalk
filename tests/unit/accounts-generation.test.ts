@@ -23,7 +23,7 @@ function loginsByTest(spec: string): Record<string, string | undefined> {
       current = title[1]!;
       byTest[current] = undefined;
     }
-    const login = /loginWithConfiguredCredentials\(page, '([^']+)'\)/.exec(line);
+    const login = /loginWithConfiguredCredentials\(page, '([^']+)', \[/.exec(line);
     if (login && current) byTest[current] = login[1];
   }
   return byTest;

@@ -899,7 +899,7 @@ test('a checkpoint keeps the safety notice of the action it follows', async () =
     });
     const checkpoint = provider.starts[1]!;
     assert.match(checkpoint, /Context checkpoint/);
-    assert.match(checkpoint, /did not send[^.]*: POST https:\/\/shop\.test\/visits\./);
+    assert.match(checkpoint, /did not send[^.]*:\n<page_content>\nPOST https:\/\/shop\.test\/visits\n/);
   });
 });
 
@@ -1234,7 +1234,7 @@ test('a flow completed without a check of its outcome is sent back once, and ver
     const named = turn('flowComplete', { ...problem, failedChecks: [1] });
     const shown = await run([remove, missing, named], 9);
     assert.equal(shown.asked, 0, 'the check that failed shows the problem');
-    assert.match(shown.answers[1]!, /Expectation 1: violated — .* This is check 1 of this flow\./);
+    assert.match(shown.answers[1]!, /Expectation 1: violated\. This is check 1 of this flow\.\n<page_content>\n/);
     assert.equal(shown.flows[0]?.verified, true);
     assert.deepEqual(shown.flows[0]?.problemChecks, [1]);
 

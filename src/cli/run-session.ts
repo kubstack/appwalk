@@ -57,7 +57,8 @@ export async function navigateOrLogin(
   } else if (method === 'credentials' && args.email && args.password) {
     logger.debug('browser.navigation_started', 'Navigating with credential login', { startUrl });
     const { email, password, loginUrl } = args;
-    const signIn = () => login(page, loginUrl ?? startUrl, email, password, logger);
+    const policy = createOriginPolicy(args.url, args.allowOrigins, loginUrl);
+    const signIn = () => login(page, loginUrl ?? startUrl, email, password, { logger, policy });
     await signIn();
     if (!loginUrl || [new URL(startUrl).href, startedAt].includes(page.url())) return;
     // The login page only signs in. The run starts at its own address, unless the login ends with leaving the page.
@@ -135,7 +136,7 @@ export class RunSession {
     // The name was checked against the known personas when the options were resolved (`applyConfig`).
     this.persona = args.personaName ? PERSONAS[args.personaName] : undefined;
     this.guardOptions = {
-      originPolicy: createOriginPolicy(args.url, args.allowOrigins),
+      originPolicy: createOriginPolicy(args.url, args.allowOrigins, args.loginUrl),
       loadPolicy: args.loadOnlyFrom && createOriginPolicy(args.url, [...args.allowOrigins, ...args.loadOnlyFrom]),
       allowDestructive: args.allowDestructive,
       config: loadSafetyConfig(args),

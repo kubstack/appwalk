@@ -11,7 +11,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-export const BUNDLED_PACKAGES = ['@anthropic-ai/sdk', '@google/genai', 'openai'];
+export const BUNDLED_PACKAGES = ['@anthropic-ai/sdk', '@google/genai', 'openai', 'tldts'];
 
 const manifestPath = join(resolve(import.meta.dirname, '..'), 'package.json');
 const originalPath = `${manifestPath}.original`;

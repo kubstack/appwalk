@@ -3,7 +3,7 @@ import { appLogger, setAppLogger } from '../cli/logger-state.js';
 import { redactorForArgs } from '../cli/orchestrate.js';
 import { Logger } from '../logging/logger.js';
 import { findBrowser } from './browser.js';
-import type { WalkFiles } from './files.js';
+import { forgetLogin, type WalkFiles } from './files.js';
 import { accountsToSignInTo } from './login-settings.js';
 import { answerRequests } from './mailbox.js';
 import { planWalk } from './setup.js';
@@ -37,6 +37,7 @@ export async function runWalkProcess(settings: Record<string, unknown>, files: W
   const stopAnswering = answerRequests(files.mailbox, (request) => answerTo(walk, request as WalkRequest));
   const result = await walk.result;
   writeFileSync(files.result, JSON.stringify(result));
+  if (result.completed) forgetLogin(files);
   appLogger.info('The walk is over.');
   await stopAnswering();
 }

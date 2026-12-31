@@ -6,6 +6,12 @@ export const GENERATED_CREDENTIALS_FILE = '.secrets.json';
 export function generatedStorageStateFile(account: string): string {
   return `.storage-state.${account}.json`;
 }
+/** Written beside files with a login, so that git leaves them out. */
+export const GENERATED_IGNORE_FILE = '.gitignore';
+export const GENERATED_IGNORE_CONTENT = `# These files hold the login of the tests.
+${GENERATED_CREDENTIALS_FILE}
+${generatedStorageStateFile('*')}
+`;
 // Directory beside the generated spec holding copies of the files its `uploadFile` steps send, so the
 // suite runs from any working directory and does not depend on the user's upload directory staying put.
 export const GENERATED_UPLOADS_DIRECTORY = 'uploads';

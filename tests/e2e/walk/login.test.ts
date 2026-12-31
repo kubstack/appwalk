@@ -88,7 +88,11 @@ test('runtime and generated login helpers pass the same login contract', async (
     });
     writeSuiteFileWithoutRunner(directory);
     const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?contract=${Date.now()}`)) as {
-      loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
+      loginWithConfiguredCredentials: (
+        page: import('playwright').Page,
+        account: string,
+        places: string[],
+      ) => Promise<void>;
     };
     const runtimePage = await loginFixturePage(browser);
     const generatedPage = await loginFixturePage(browser);
@@ -97,7 +101,7 @@ test('runtime and generated login helpers pass the same login contract', async (
     // Unlike the runtime login(), the generated helper takes no url — a generated spec always
     // navigates itself (see src/codegen/spec.ts) before calling loginWithConfiguredCredentials.
     await generatedPage.goto('https://app.test/');
-    await generatedAuth.loginWithConfiguredCredentials(generatedPage, 'default');
+    await generatedAuth.loginWithConfiguredCredentials(generatedPage, 'default', PLACES);
 
     assert.equal(runtimePage.url(), 'https://app.test/catalog');
     assert.equal(generatedPage.url(), runtimePage.url());
@@ -166,7 +170,11 @@ for (const [name, body] of Object.entries(UNCHANGED_ADDRESS_PAGES)) {
       });
       writeSuiteFileWithoutRunner(directory);
       const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?modal=${Date.now()}`)) as {
-        loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
+        loginWithConfiguredCredentials: (
+          page: import('playwright').Page,
+          account: string,
+          places: string[],
+        ) => Promise<void>;
       };
       for (const run of ['runtime', 'generated'] as const) {
         const page = await browser.newPage();
@@ -174,7 +182,7 @@ for (const [name, body] of Object.entries(UNCHANGED_ADDRESS_PAGES)) {
         if (run === 'runtime') await login(page, 'https://app.test/', 'standard_user', 'secret');
         else {
           await page.goto('https://app.test/');
-          await generatedAuth.loginWithConfiguredCredentials(page, 'default');
+          await generatedAuth.loginWithConfiguredCredentials(page, 'default', PLACES);
         }
         assert.equal(page.url(), 'https://app.test/', `${run}: the address does not change`);
         assert.match(await page.locator('#content').innerText(), /Account/, run);
@@ -227,7 +235,10 @@ const NOT_COMPLETED_SITES: Record<string, { pages: Record<string, string>; error
   },
 };
 
-/** Signs in to an application made of these pages, as a run does and as a generated test does. */
+/** The places a generated test for `https://app.test/` names, and those of the local pages in here. */
+const PLACES = ['app.test', '*.app.test', '127.0.0.1'];
+
+/** Signs in to an application made of these pages, by path or whole address, as a run does and as a generated test does. */
 async function signInBothWays(
   pages: Record<string, string>,
   judge: (signIn: () => Promise<unknown>, page: import('playwright').Page) => Promise<void>,
@@ -241,20 +252,26 @@ async function signInBothWays(
     });
     writeSuiteFileWithoutRunner(directory);
     const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?steps=${Date.now()}`)) as {
-      loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
+      loginWithConfiguredCredentials: (
+        page: import('playwright').Page,
+        account: string,
+        places: string[],
+      ) => Promise<void>;
     };
     const open = async () => {
       const page = await browser.newPage();
-      await page.route('https://app.test/**', (route) =>
-        route.fulfill({ contentType: 'text/html', body: pages[new URL(route.request().url()).pathname] ?? '' }),
-      );
+      await page.route('**/*', (route) => {
+        const { origin, pathname } = new URL(route.request().url());
+        const address = origin === 'https://app.test' ? pathname : `${origin}${pathname}`;
+        return route.fulfill({ contentType: 'text/html', body: pages[address] ?? '' });
+      });
       return page;
     };
     const [runtimePage, generatedPage] = [await open(), await open()];
     await generatedPage.goto('https://app.test/');
     await Promise.all([
       judge(() => login(runtimePage, 'https://app.test/', 'standard_user@app.test', 'secret'), runtimePage),
-      judge(() => generatedAuth.loginWithConfiguredCredentials(generatedPage, 'default'), generatedPage),
+      judge(() => generatedAuth.loginWithConfiguredCredentials(generatedPage, 'default', PLACES), generatedPage),
     ]);
   } finally {
     await browser.close();
@@ -306,14 +323,18 @@ async function withFormAnsweringApplication(
     });
     writeSuiteFileWithoutRunner(directory);
     const generatedAuth = (await import(`${pathToFileURL(join(directory, 'auth.ts'))}?refused=${Date.now()}`)) as {
-      loginWithConfiguredCredentials: (page: import('playwright').Page, account: string) => Promise<void>;
+      loginWithConfiguredCredentials: (
+        page: import('playwright').Page,
+        account: string,
+        places: string[],
+      ) => Promise<void>;
     };
     await judge(async (way) => {
       const page = await browser.newPage();
-      if (way === 'runtime') await login(page, url, 'standard_user', 'secret', undefined, 50);
+      if (way === 'runtime') await login(page, url, 'standard_user', 'secret', { refusedRetryMs: 50 });
       else {
         await page.goto(url);
-        await generatedAuth.loginWithConfiguredCredentials(page, 'default');
+        await generatedAuth.loginWithConfiguredCredentials(page, 'default', PLACES);
       }
       return page.locator('h1').innerText();
     });
@@ -353,4 +374,32 @@ test('a code the application asks for with the same answer is a code, not a refu
     await assert.rejects(signIn('generated'), /asks for a code after the password/);
   };
   await withFormAnsweringApplication(Infinity, 200, judge, '<input autocomplete="one-time-code">');
+});
+
+const FORM = (next: string) => `<form action="${next}"><label>E-mail<input type="email"></label>
+  <label>Password<input type="password"></label><button>Log in</button></form>`;
+
+test('a login on a subdomain of the application is one of its own', async () => {
+  const pages = { '/': '<a href="https://login.app.test/">Log in</a>', 'https://login.app.test/': FORM('/in') };
+  await signInBothWays({ ...pages, 'https://login.app.test/in': '<h1>Account</h1>' }, async (signIn, page) => {
+    await signIn();
+    assert.equal(await page.locator('h1').innerText(), 'Account');
+  });
+});
+
+test('nothing is entered into a login on another site, which the error names', async () => {
+  const other = 'https://app.other.test/';
+  const leading = {
+    'a link': { '/': `<a href="${other}">Log in</a>`, [other]: FORM('/in') },
+    'the step for the password': {
+      '/': `<form action="${other}"><input type="email"><button>Log in</button></form>`,
+      [other]: FORM('/in'),
+    },
+  };
+  for (const [way, pages] of Object.entries(leading)) {
+    await signInBothWays(pages, async (signIn, page) => {
+      await assert.rejects(signIn, /https:\/\/app\.other\.test, which is another site/, way);
+      assert.equal(await page.locator('input[type="password"]').inputValue(), '', way);
+    });
+  }
 });

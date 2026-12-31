@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertOriginAllowed, createOriginPolicy, normalizeOrigin } from '../../src/safety/origin-policy.js';
+import {
+  assertEntryAllowed,
+  assertOriginAllowed,
+  createOriginPolicy,
+  normalizeOrigin,
+} from '../../src/safety/origin-policy.js';
 
 test('an origin is written the way a browser reports it', () => {
   assert.equal(normalizeOrigin('https://API.Example.com'), 'https://api.example.com');
@@ -55,4 +60,32 @@ test('a value that is not a URL is refused, and no policy means no restriction',
     /apiRequest: "not a url" is not an absolute URL/,
   );
   assert.doesNotThrow(() => assertOriginAllowed(undefined, 'https://anywhere.example.net/', 'navigate'));
+});
+
+test('something may be entered on the site of the application, on that of its login page and on allowed origins', () => {
+  const allows = (target: string, page: string, origins: string[] = [], loginUrl?: string) => {
+    try {
+      assertEntryAllowed(createOriginPolicy(target, origins, loginUrl), page, 'fill');
+      return true;
+    } catch (error) {
+      assert.match((error as Error).message, new RegExp(`--allow-origin ${new URL(page).origin} `));
+      return false;
+    }
+  };
+  const app = 'https://app.example.co.uk/shop';
+  assert.ok(allows(app, 'https://login.example.co.uk/'));
+  assert.ok(allows(app, 'https://example.co.uk/'));
+  assert.ok(!allows(app, 'https://example.co.uk.evil.test/'));
+  assert.ok(!allows(app, 'https://notexample.co.uk/'));
+  assert.ok(!allows(app, 'https://other.co.uk/'));
+  assert.ok(allows(app, 'about:blank'), 'a window the application writes itself');
+
+  assert.ok(!allows('https://one.vercel.app/', 'https://two.vercel.app/'), 'customers of one host');
+  assert.ok(!allows('https://vercel.app/', 'https://two.vercel.app/'));
+  assert.ok(allows('http://localhost:3000/', 'http://localhost:4000/'));
+  assert.ok(!allows('http://192.168.0.1/', 'http://1.168.0.1/'));
+
+  assert.ok(allows(app, 'https://sso.idp.test/form', ['https://sso.idp.test']));
+  assert.ok(!allows(app, 'https://www.idp.test/', ['https://sso.idp.test']), 'an origin is only itself');
+  assert.ok(allows(app, 'https://accounts.idp.test/', [], 'https://sso.idp.test/login'));
 });

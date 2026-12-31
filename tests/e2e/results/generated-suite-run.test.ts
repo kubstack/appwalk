@@ -532,7 +532,7 @@ test('flows of two accounts each run signed in as their own, by login and by sto
     );
     assert.equal(run.status, 0, run.output);
     assert.match(run.output, /2 passed/);
-    assert.match(run.spec, /loginWithConfiguredCredentials\(page, 'alice'\)/);
+    assert.match(run.spec, /loginWithConfiguredCredentials\(page, 'alice', /);
     assert.match(run.spec, /test\.describe\('bob'/);
   } finally {
     rmSync(sessionDirectory, { recursive: true, force: true });

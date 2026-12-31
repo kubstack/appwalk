@@ -1,5 +1,5 @@
 import { DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   GENERATED_CREDENTIALS_FILE,
@@ -11,6 +11,7 @@ import {
   type GeneratedSpecBundle,
   type GeneratedTest,
 } from '../codegen/spec.js';
+import { GENERATED_IGNORE_CONTENT, GENERATED_IGNORE_FILE } from '../codegen/generated-file-names.js';
 
 /** A flow that could not be turned into a test; `index` is its position in the flows that were passed in. */
 export interface SkippedFlow {
@@ -100,6 +101,12 @@ export function toCodegenAccounts(accounts: Accounts): Record<string, CodegenAcc
   );
 }
 
+/** A `.gitignore` that is already in the directory belongs to the user. */
+function writeIgnoreFile(directory: string): void {
+  const path = join(directory, GENERATED_IGNORE_FILE);
+  if (!existsSync(path)) writeFileSync(path, GENERATED_IGNORE_CONTENT);
+}
+
 export function writeGeneratedSuite(
   directory: string,
   allFlows: FlowEntries[],
@@ -125,13 +132,12 @@ export function writeGeneratedSuite(
   writeFileSync(specPath, bundle.spec);
 
   const artifacts = [...bundle.artifacts, ...storageStates];
+  const sensitive = new Set([GENERATED_CREDENTIALS_FILE, ...storageStates.map(({ relativePath }) => relativePath)]);
+  if (artifacts.some(({ relativePath }) => sensitive.has(relativePath))) writeIgnoreFile(directory);
   for (const artifact of artifacts) {
     const artifactPath = join(directory, artifact.relativePath);
     mkdirSync(dirname(artifactPath), { recursive: true });
-    const isSensitiveArtifact =
-      artifact.relativePath === GENERATED_CREDENTIALS_FILE ||
-      storageStates.some((state) => state.relativePath === artifact.relativePath);
-    if (isSensitiveArtifact) {
+    if (sensitive.has(artifact.relativePath)) {
       writeFileSync(artifactPath, artifact.content, { mode: 0o600 });
       chmodSync(artifactPath, 0o600);
     } else {

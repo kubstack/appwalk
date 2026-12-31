@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import type { Browser, LaunchOptions, Page } from 'playwright';
 import { DEFAULT_ACCOUNT } from '../accounts.js';
+import { entersData } from '../agent/entering.js';
 import { pageObservation } from '../agent/loop-helpers.js';
 import { PAGE_CONTENT_GUIDANCE, pageContent } from '../agent/page-content.js';
 import { executeToolCall, TOOL_DEFINITIONS } from '../agent/tools.js';
@@ -10,8 +11,10 @@ import { toStepResult } from '../browser/snapshot.js';
 import type { CliArgs } from '../cli/args.js';
 import type { FlowBaselineState } from '../cli/browser-lifecycle.js';
 import { appLogger } from '../cli/logger-state.js';
+import { hiddenLoginName } from '../cli/orchestrate.js';
 import { navigateOrLogin, RunSession } from '../cli/run-session.js';
 import type { LlmProvider, ToolCall, ToolDefinition } from '../providers/provider.js';
+import { assertEntryAllowed } from '../safety/origin-policy.js';
 import type { Redactor } from '../security/redaction.js';
 
 /** What a login may take. Nothing here reports, measures or breaks anything: that is for the personas. */
@@ -43,6 +46,9 @@ const ACTIONS = [...TOOL_DEFINITIONS.filter(({ name }) => SIGN_IN_ACTIONS.has(na
 const PROOF_SHOWS_WITHIN_MS = 10_000;
 /** The page without the session has loaded by then, as the other one has. */
 const PROOF_STAYS_AWAY_MS = 3_000;
+
+/** The field is on the page the assistant was just shown. */
+const FIELD_ANSWERS_WITHIN_MS = 2_000;
 
 export interface SignInOptions {
   account: string;
@@ -93,7 +99,7 @@ async function signInStepByStep(
     let result: string;
     try {
       if (toolCall.name === SIGNED_IN.name) return await provenSession(session, page, toolCall);
-      result = pageObservation(await takeStep(page, toolCall));
+      result = pageObservation(await takeStep(session, page, toolCall));
     } catch (error) {
       result = await afterFailure(page, error as Error);
     }
@@ -102,11 +108,26 @@ async function signInStepByStep(
   throw new Error('Nobody signed in, so no persona was sent.');
 }
 
-function takeStep(page: Page, call: ToolCall): ReturnType<typeof executeToolCall> {
+async function takeStep(session: RunSession, page: Page, call: ToolCall): ReturnType<typeof executeToolCall> {
   if (!SIGN_IN_ACTIONS.has(call.name)) {
     throw new Error(`Not an action for signing in. Use one of: ${ACTIONS.map(({ name }) => name).join(', ')}.`);
   }
+  if (entersData(call)) assertEntryAllowed(session.guardOptions.originPolicy, page.url(), call.name);
+  if (call.name === 'fill') await keepSecret(session, page, call.input);
   return executeToolCall(page, call);
+}
+
+/** What signs a user in stays out of everything that is written, as a login from the settings does. */
+async function keepSecret(
+  { args, redactor }: RunSession,
+  page: Page,
+  { locator, value }: Record<string, unknown>,
+): Promise<void> {
+  if (typeof locator !== 'string' || typeof value !== 'string') return;
+  redactor.learn([hiddenLoginName(value, args.url)]);
+  const field = resolveLocator(page, locator).first();
+  const type = await field.getAttribute('type', { timeout: FIELD_ANSWERS_WITHIN_MS }).catch(() => null);
+  if (type === 'password') redactor.learnPasswords([value]);
 }
 
 async function afterFailure(page: Page, error: Error): Promise<string> {

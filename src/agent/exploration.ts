@@ -266,7 +266,7 @@ export class Exploration {
     this.leftOutTold = new Set(sites);
     if (added.length === 0) return [];
     return [
-      `Left out, because the setup does not allow pages to load from these sites: ${added.join(', ')}. What is missing or looks wrong only for that reason is not a problem of the application.`,
+      `Left out, because the setup does not allow pages to load from these sites:\n${pageContent(added.join('\n'))}\nWhat is missing or looks wrong only for that reason is not a problem of the application.`,
     ];
   }
 
@@ -277,7 +277,7 @@ export class Exploration {
     this.blockedTold = blocked.length;
     if (requests.length === 0) return [];
     return [
-      `The safety policy did not send what the page wanted to send to the application by itself: ${requests.join(', ')}. Content that is missing, or a message that it could not be loaded, may come only from that and is then not a problem of the application.`,
+      `The safety policy did not send what the page wanted to send to the application by itself:\n${pageContent(requests.join('\n'))}\nContent that is missing, or a message that it could not be loaded, may come only from that and is then not a problem of the application.`,
     ];
   }
 
@@ -720,11 +720,11 @@ function notesOn(
     const { expectationIndex, status, detail } = result.expectation;
     // Its number is how the agent names it when it reports the problem that the check shows.
     const number = status === 'violated' ? ` This is check ${checksOf(steps).length} of this flow.` : '';
-    notes.push(`Expectation ${expectationIndex}: ${status} — ${detail}${number}`);
+    notes.push(`Expectation ${expectationIndex}: ${status}.${number}\n${pageContent(detail)}`);
   }
   if (blocked.length > 0) {
     notes.push(
-      `The safety policy did not send what this action would have sent to the application: ${distinctRequests(blocked).join(', ')}. If the action was meant to save or submit something, do not repeat it: choose a different safe path or leave the flow incomplete. If the page went on as it should, go on too, since a page also sends data nothing depends on, such as statistics.`,
+      `The safety policy did not send what this action would have sent to the application:\n${pageContent(distinctRequests(blocked).join('\n'))}\nIf the action was meant to save or submit something, do not repeat it: choose a different safe path or leave the flow incomplete. If the page went on as it should, go on too, since a page also sends data nothing depends on, such as statistics.`,
     );
   }
   if (!result) return notes;

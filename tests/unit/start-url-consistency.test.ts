@@ -10,7 +10,7 @@ function navigationsByTest(spec: string): Record<string, string[]> {
   for (const line of spec.split('\n')) {
     const title = /^test\('(?:run-\d+: )?([^']+)'/.exec(line.trim());
     if (title) byTest[title[1]!] = current = [];
-    const navigation = /await page\.goto\('([^']+)'\)|await (loginWithConfiguredCredentials)\(page\)/.exec(line);
+    const navigation = /await page\.goto\('([^']+)'\)|await (loginWithConfiguredCredentials)\(page/.exec(line);
     if (navigation && current) {
       current.push((navigation[1] ?? navigation[2])!.replace(/^(https:\/\/example\.test)\/$/, '$1'));
     }

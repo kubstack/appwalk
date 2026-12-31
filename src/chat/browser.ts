@@ -21,6 +21,8 @@ import { environmentProxy } from './proxy.js';
 const INSTALLED_BROWSERS = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
 /** Chromium as an npm package, for environments that let programs reach npm but not Playwright's own download. */
 const NPM_BROWSER = '@sparticuz/chromium';
+/** Only a version that was tried is installed. Raising it is part of a release (`.github/RELEASING.md`). */
+const NPM_BROWSER_VERSION = '158.0.1';
 const LAUNCH_TIMEOUT_MS = 20_000;
 
 /** How to start a browser that works here, with the network and the certificates of this environment. It is tried first,
@@ -67,7 +69,7 @@ async function starts(options: LaunchOptions): Promise<boolean> {
 /** Walks share this browser, and two may be the first at the same time. Each prepares it in a folder of its own, which
  * gets the shared name only when it is complete, so that no walk starts a browser another one is still unpacking. */
 async function browserFromNpm(): Promise<string> {
-  const shared = join(tmpdir(), `appwalk-browser-${userInfo().uid}`);
+  const shared = join(tmpdir(), `appwalk-browser-${NPM_BROWSER_VERSION}-${userInfo().uid}`);
   if (!isOwnFolder(shared)) {
     const prepared = mkdtempSync(`${shared}-`);
     try {
@@ -89,8 +91,9 @@ function isOwnFolder(path: string): boolean {
 }
 
 async function installBrowser(folder: string): Promise<void> {
-  appLogger.info(`Installing ${NPM_BROWSER}`);
-  execFileSync('npm', ['install', '--prefix', folder, '--no-audit', '--no-fund', NPM_BROWSER], {
+  const wanted = `${NPM_BROWSER}@${NPM_BROWSER_VERSION}`;
+  appLogger.info(`Installing ${wanted}`);
+  execFileSync('npm', ['install', '--prefix', folder, '--no-audit', '--no-fund', '--save-exact', wanted], {
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   const { resolve } = createRequire(join(folder, 'package.json'));
