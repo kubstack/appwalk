@@ -108,6 +108,7 @@ export function renderRunPage(view: RunView): string {
       <p class="small">${renderCounts(view)}</p><p class="muted small">${facts.map(escapeHtml).join(' · ')}</p></header>
     ${run.error ? `<div class="problem bad"><h4>The run failed</h4><p>${escapeHtml(run.error)}</p></div>` : ''}
     ${run.scope ? `<h4>Scope</h4><p>${escapeHtml(run.scope)}</p>` : ''}
+    ${run.notFinished ? `<h4>Not finished</h4><p>${escapeHtml(run.notFinished)}</p>` : ''}
     ${expectations.length > 0 ? `<h4>Expectations</h4><ol class="expectations">${expectations.join('')}</ol>` : ''}
     ${view.flows.length > 0 || run.unrecordedSteps.length === 0 ? `<div class="rows">${view.flows.map((flow) => renderFlowRow(flow)).join('') || '<p class="empty">No flows discovered in this run.</p>'}</div>` : ''}
     ${renderUnrecorded(view)}

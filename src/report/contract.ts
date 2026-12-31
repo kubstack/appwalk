@@ -4,6 +4,7 @@ import { EXIT_CODES } from '../exit-codes.js';
 import { isApplicationError } from '../evidence/application-error.js';
 import type { ReportCoverage } from './coverage.js';
 import { expectationResults } from './expectation-results.js';
+import { unverified } from './unverified.js';
 
 type ExecutionOutcome = 'passed' | 'findings' | 'inconclusive' | 'failed' | 'cancelled';
 
@@ -25,6 +26,9 @@ function inconclusiveCauses(report: ExecutionReport): string {
   const repeated = report.runs.flatMap((run) => run.flows).filter((flow) => flow.repeatedWithout).length;
   if (summary.replayConfirmed === 0) causes.push('nothing replay-confirmed');
   if (repeated > 0) causes.push(`${plural(repeated, 'flow')} repeated with requests that were not sent`);
+  const { notFinished, expectations } = unverified(report.runs);
+  if (notFinished.length > 0) causes.push(`a part of the scope not finished in ${plural(notFinished.length, 'run')}`);
+  if (expectations.length > 0) causes.push(`${plural(expectations.length, 'expectation')} not verified`);
   const exhaustedRuns = report.runs.filter((run) => run.exhausted).length;
   const coverage = [
     exhaustedRuns > 0 ? `the action budget ran out in ${plural(exhaustedRuns, 'run')}` : undefined,
@@ -34,7 +38,8 @@ function inconclusiveCauses(report: ExecutionReport): string {
     summary.runtimeErrors > 0 ? plural(summary.runtimeErrors, 'runtime error') : undefined,
   ].filter((cause) => cause !== undefined);
   if (coverage.length > 0) causes.push(`coverage incomplete: ${coverage.join(', ')}`);
-  else if (summary.coverageIncomplete) causes.push('coverage incomplete');
+  else if (summary.coverageIncomplete && notFinished.length + expectations.length === 0)
+    causes.push('coverage incomplete');
   return causes.length > 0 ? causes.join('; ') : 'see the issues in the report';
 }
 
@@ -344,6 +349,8 @@ export interface ReportRun {
   generatedTests: number;
   exhausted: boolean;
   stopReason: ReportStopReason;
+  /** What the persona says of the part of the scope that it did not finish. */
+  notFinished?: string;
   safety: ReportSafety;
   runtimeErrors: ReportRuntimeError[];
   flows: ReportFlow[];
@@ -436,6 +443,7 @@ export interface ExecutionReportInput {
     generatedTests: number;
     exhausted: boolean;
     stopReason: ReportStopReason;
+    notFinished?: string;
     safety: ReportSafety;
     runtimeErrors: ReportRuntimeError[];
     flows: ReportFlow[];
@@ -473,6 +481,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       generatedTests: run.generatedTests,
       exhausted: run.exhausted,
       stopReason: run.stopReason,
+      ...(run.notFinished === undefined ? {} : { notFinished: run.notFinished }),
       safety: run.safety,
       runtimeErrors: run.runtimeErrors,
       flows: run.flows,
@@ -502,15 +511,18 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       total + run.runtimeErrors.filter(isApplicationError).reduce((count, error) => count + error.occurrences, 0),
     0,
   );
-  const coverageIncomplete = runs.some(
-    (run) =>
-      run.exhausted ||
-      run.stopReason === 'cancelled' ||
-      Boolean(run.error) ||
-      run.browserLosses?.some(({ phase }) => phase === 'exploration') ||
-      run.safety.blockedRequests > 0 ||
-      run.runtimeErrors.some(isApplicationError),
-  );
+  const { notFinished, expectations: openExpectations } = unverified(runs);
+  const coverageIncomplete =
+    notFinished.length + openExpectations.length > 0 ||
+    runs.some(
+      (run) =>
+        run.exhausted ||
+        run.stopReason === 'cancelled' ||
+        Boolean(run.error) ||
+        run.browserLosses?.some(({ phase }) => phase === 'exploration') ||
+        run.safety.blockedRequests > 0 ||
+        run.runtimeErrors.some(isApplicationError),
+    );
   const flowsFound = runs.reduce((total, run) => total + run.flowsFound, 0);
   const replayConfirmed = runs.reduce((total, run) => total + run.replayConfirmed, 0);
   const cancelled = runs.some((run) => run.stopReason === 'cancelled');

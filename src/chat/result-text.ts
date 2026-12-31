@@ -13,6 +13,7 @@ import {
 import { type CheckStep, decidingChecks, expectationLabel, isCheck } from '../report/expectation-results.js';
 import { flowState } from '../report/html-report-model.js';
 import { notTried } from '../report/not-tried.js';
+import { unverified } from '../report/unverified.js';
 
 const SHOWN_ERRORS = 5;
 
@@ -183,6 +184,10 @@ function describeLimits(report: ExecutionReport): string[] {
     ...(exhausted.length > 0
       ? [`- The actions ran out before the last thing was finished: ${exhausted.join(', ')}.`]
       : []),
+    ...unverified(runs).notFinished.map(
+      (run) =>
+        `- ${run.name} did not finish a part of what the user asked for. Tell the user:\n${quoted([run.notFinished])}`,
+    ),
     ...(summary.safetyBlockedRequests > 0 ? [describeNotTried(report)] : []),
     ...(leftOut.length > 0
       ? [
