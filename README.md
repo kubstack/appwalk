@@ -22,7 +22,7 @@ AI personas use your web app like real users, report the problems they find and 
 
 **In Claude**, with your subscription, without an API key:
 
-1. Open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace**, and enter `kubstack/appwalk`. Then open Appwalk in the list and click **Add** once more, and it's ready. In Claude Code, run `/plugin install appwalk --marketplace kubstack/appwalk`.
+1. Open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready. In Claude Code, run `/plugin install appwalk --marketplace kubstack/appwalk`.
 2. Ask in a new chat, in your own words, such as "Find bugs on https://your-app.example", or "Test only the checkout at https://your-app.example/cart".
 
 At the end you get the problems it found, with the steps to repeat them, the whole report as an HTML file, and Playwright tests.
