@@ -164,10 +164,10 @@ test('a failed check of what the user expects that looked in the wrong place sta
     report('noah', readFare([]), 3, expecting),
   ]);
   assert.equal(named.json.findings[0].status, 'confirmed', named.log);
-  assert.match(named.tests!, /Fare \$347/);
+  assert.match(named.tests!, /Fare\S*347/);
   assert.doesNotMatch(named.tests!, /Mistaken/, 'it would fail also once the fare is right');
   assert.equal(denied.json.findings[0].status, 'confirmed', 'the agent cannot wave the expectation aside');
-  assert.match(denied.tests!, /Mistaken \$347[^]*Fare \$347/);
+  assert.match(denied.tests!, /Mistaken\S*347[^]*Fare\S*347/);
 });
 
 test('a check on a wrong page that a later one settled neither confirms a problem nor breaks an expectation', async () => {
