@@ -1,5 +1,5 @@
 import type { LlmProvider, ProviderCallOptions, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
-import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
+import { AGENT_MAX_OUTPUT_TOKENS, OUTPUT_LIMIT } from './provider.js';
 import { Logger } from '../logging/logger.js';
 
 const DEFAULT_BASE_URL = 'http://localhost:11434';
@@ -68,7 +68,7 @@ export class OllamaProvider implements LlmProvider {
     signal?: AbortSignal;
   }): Promise<ProviderTurn> {
     this.tools = params.tools;
-    this.messages = [
+    const messages: OllamaMessage[] = [
       { role: 'system', content: params.systemPrompt },
       {
         role: 'user',
@@ -76,23 +76,27 @@ export class OllamaProvider implements LlmProvider {
         images: params.screenshot ? [params.screenshot] : undefined,
       },
     ];
-    return this.send(params.maxOutputTokens, params.signal);
+    return this.send(messages, params);
   }
 
   async continue(toolResult: ToolResult, options?: ProviderCallOptions): Promise<ProviderTurn> {
     // Ollama matches tool results by name, not by an id — there is no tool_call_id concept.
     // Screenshot support depends entirely on the loaded model being vision-capable —
     // a text-only model makes --screenshots ineffective.
-    this.messages.push({
+    const answer: OllamaMessage = {
       role: 'tool',
       content: toolResult.result,
       tool_name: toolResult.toolName,
       images: toolResult.screenshot ? [toolResult.screenshot] : undefined,
-    });
-    return this.send(undefined, options?.signal);
+    };
+    return this.send([...this.messages, answer], options);
   }
 
-  private async send(maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS, signal?: AbortSignal): Promise<ProviderTurn> {
+  /** Asks for the next turn of a conversation, which then goes on from there. */
+  private async send(
+    messages: OllamaMessage[],
+    { maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS, signal }: ProviderCallOptions = {},
+  ): Promise<ProviderTurn> {
     const requestIndex = ++this.requestIndex;
     this.logger.debug('provider.request_started', 'Ollama request started', {
       provider: 'ollama',
@@ -110,7 +114,7 @@ export class OllamaProvider implements LlmProvider {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: this.model,
-          messages: this.messages,
+          messages,
           tools: toOllamaTools(this.tools),
           stream: false,
           // Thinking models default to verbose chain-of-thought before answering, which is slow
@@ -146,6 +150,9 @@ export class OllamaProvider implements LlmProvider {
       outputTokens: data.eval_count,
     });
 
+    const text = data.message.content ?? '';
+    if (data.done_reason === 'length') return { type: 'text', text, incompleteReason: OUTPUT_LIMIT };
+
     const toolCalls = data.message.tool_calls ?? [];
     if (toolCalls.length > 1) {
       this.logger.debug(
@@ -165,7 +172,7 @@ export class OllamaProvider implements LlmProvider {
     if (toolCall) {
       // Keep only the call that receives a result on the next request. Leaving the other calls
       // in history makes Ollama expect tool results that the single-action agent never sends.
-      this.messages.push({ ...data.message, tool_calls: [toolCall] });
+      this.messages = [...messages, { ...data.message, tool_calls: [toolCall] }];
       return {
         type: 'tool_call',
         toolCall: {
@@ -176,11 +183,7 @@ export class OllamaProvider implements LlmProvider {
       };
     }
 
-    this.messages.push(data.message);
-    return {
-      type: 'text',
-      text: data.message.content ?? '',
-      incompleteReason: data.done_reason === 'length' ? 'length' : undefined,
-    };
+    this.messages = [...messages, data.message];
+    return { type: 'text', text };
   }
 }

@@ -1,10 +1,10 @@
 import { GoogleGenAI } from '@google/genai';
 import type { Content, Part } from '@google/genai';
 import type { LlmProvider, ProviderCallOptions, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
-import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
+import { AGENT_MAX_OUTPUT_TOKENS, OUTPUT_LIMIT } from './provider.js';
 import { estimateRequestTokens, sharedRateLimitCoordinator, type RateLimitCoordinator } from './rate-limit.js';
 import { Logger } from '../logging/logger.js';
-import { providerStatus, withHostedProviderRequest, HOSTED_PROVIDER_REQUEST_TIMEOUT_MS } from './request-policy.js';
+import { providerStatus, requestTimeoutMs, withHostedProviderRequest } from './request-policy.js';
 
 function toGeminiTools(tools: ToolDefinition[]) {
   return [
@@ -49,7 +49,7 @@ export class GeminiProvider implements LlmProvider {
       apiKey,
       // The SDK defaults to `v1`, which lacks the `gemini-*-latest` aliases and some preview models.
       apiVersion: 'v1beta',
-      httpOptions: { timeout: HOSTED_PROVIDER_REQUEST_TIMEOUT_MS, retryOptions: { attempts: 1 } },
+      httpOptions: { retryOptions: { attempts: 1 } },
     });
     this.model = model;
     this.logger = logger;
@@ -69,8 +69,7 @@ export class GeminiProvider implements LlmProvider {
     if (params.screenshot) {
       parts.push({ inlineData: { mimeType: 'image/jpeg', data: params.screenshot } });
     }
-    this.contents = [{ role: 'user', parts }];
-    return this.send(params.maxOutputTokens, params.signal);
+    return this.send([{ role: 'user', parts }], params);
   }
 
   async continue(toolResult: ToolResult, options?: ProviderCallOptions): Promise<ProviderTurn> {
@@ -86,11 +85,14 @@ export class GeminiProvider implements LlmProvider {
     if (toolResult.screenshot) {
       parts.push({ inlineData: { mimeType: 'image/jpeg', data: toolResult.screenshot } });
     }
-    this.contents.push({ role: 'user', parts });
-    return this.send(undefined, options?.signal);
+    return this.send([...this.contents, { role: 'user', parts }], options);
   }
 
-  private async send(maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS, signal?: AbortSignal): Promise<ProviderTurn> {
+  /** Asks for the next turn of a conversation, which then goes on from there. */
+  private async send(
+    contents: Content[],
+    { maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS, signal }: ProviderCallOptions = {},
+  ): Promise<ProviderTurn> {
     const requestIndex = ++this.requestIndex;
     this.logger.debug('provider.request_started', 'Gemini request started', {
       provider: 'gemini',
@@ -99,13 +101,15 @@ export class GeminiProvider implements LlmProvider {
     });
     const startedAt = Date.now();
 
+    const timeoutMs = requestTimeoutMs(maxOutputTokens);
     const request = {
       model: this.model,
-      contents: this.contents,
+      contents,
       config: {
         systemInstruction: this.systemPrompt,
         tools: this.tools,
         maxOutputTokens,
+        httpOptions: { timeout: timeoutMs },
       },
     };
     const result = await withHostedProviderRequest<Awaited<ReturnType<typeof this.client.models.generateContent>>>(
@@ -119,6 +123,7 @@ export class GeminiProvider implements LlmProvider {
         model: this.model,
         requestIndex,
         signal,
+        timeoutMs,
         logger: this.logger,
         beforeAttempt: (attemptSignal) =>
           this.rateLimits.acquire(
@@ -149,6 +154,10 @@ export class GeminiProvider implements LlmProvider {
       totalTokens: usage?.totalTokenCount ?? 0,
     });
 
+    if (response.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+      return { type: 'text', text: response.text ?? '', incompleteReason: OUTPUT_LIMIT };
+    }
+
     const candidateContent = response.candidates?.[0]?.content;
     const functionCalls = response.functionCalls;
 
@@ -168,7 +177,7 @@ export class GeminiProvider implements LlmProvider {
       }
       // Only act on the first call — keep history consistent with what we'll respond to.
       const firstCallPart = (candidateContent.parts ?? []).find((p: Part) => p.functionCall);
-      this.contents.push({ role: 'model', parts: firstCallPart ? [firstCallPart] : [] });
+      this.contents = [...contents, { role: 'model', parts: firstCallPart ? [firstCallPart] : [] }];
 
       const [call] = functionCalls;
       this.pendingCallId = call?.id;
@@ -182,11 +191,7 @@ export class GeminiProvider implements LlmProvider {
       };
     }
 
-    if (candidateContent) this.contents.push(candidateContent);
-    return {
-      type: 'text',
-      text: response.text ?? '',
-      incompleteReason: response.candidates?.[0]?.finishReason === 'MAX_TOKENS' ? 'MAX_TOKENS' : undefined,
-    };
+    this.contents = candidateContent ? [...contents, candidateContent] : contents;
+    return { type: 'text', text: response.text ?? '' };
   }
 }

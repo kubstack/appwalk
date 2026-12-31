@@ -78,7 +78,7 @@ export function generateFromManifest(args: CliArgs): void {
   if (evidence.issues.length > 0) {
     throw new Error(
       `Invalid evidence log ${join(inputDir, 'evidence.jsonl')}: ${evidence.issues
-        .map((issue) => `line ${issue.line}: ${issue.reason}`)
+        .map(({ line, reason }) => (line === undefined ? reason : `line ${line}: ${reason}`))
         .slice(0, 8)
         .join('; ')}`,
     );

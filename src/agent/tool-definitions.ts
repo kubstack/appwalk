@@ -429,7 +429,7 @@ export const TOOL_DEFINITIONS: Array<ToolDefinition & { name: StepName }> = [
           type: 'string',
           enum: [...FAULT_LABELS, 'none'],
           description:
-            'Only with outcome `problem`, when a "Server:", "Layout:", "Content:", "Value:" or "Text:" line was shown in this flow: which of these lines says what the problem is, or `none` when the problem is something else.',
+            'Only with outcome `problem`, when a "Server:", "Layout:", "Content:", "Value:", "Text:" or "Page:" line was shown in this flow: which of these lines says what the problem is, or `none` when the problem is something else.',
         },
       },
       required: ['summary', 'outcome'],

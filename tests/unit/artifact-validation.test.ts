@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MAX_ARTIFACT_FILE_BYTES } from '../../src/artifacts/validation.js';
 import { readEvidenceLog } from '../../src/evidence/log.js';
 import { loadManifest } from '../../src/execution/manifest.js';
 
@@ -33,6 +34,19 @@ test('rejects structurally invalid evidence even when the JSON is valid', () => 
     assert.equal(result.entries.length, 0);
     assert.equal(result.issues.length, 1);
     assert.match(result.issues[0]!.reason, /evidence line 1\.network: must be an array/);
+  });
+});
+
+test('an evidence file that cannot be read at all is an issue, not a failure of whoever reads it', () => {
+  withTempDirectory((directory) => {
+    const path = join(directory, 'evidence.jsonl');
+    assert.match(readEvidenceLog(path).issues[0]!.reason, /ENOENT/);
+
+    writeFileSync(path, '');
+    truncateSync(path, MAX_ARTIFACT_FILE_BYTES + 1);
+    const { entries, issues } = readEvidenceLog(path);
+    assert.deepEqual([entries.length, issues.length, issues[0]!.line], [0, 1, undefined]);
+    assert.match(issues[0]!.reason, /safety limit/);
   });
 });
 

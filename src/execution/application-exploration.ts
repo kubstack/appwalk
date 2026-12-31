@@ -57,6 +57,10 @@ export class RunRecord {
     this.evidenceLog.append(entry);
   }
 
+  ofLastFlow(): ReturnType<RunRecord['ofFlow']> {
+    return this.ofFlow(this.rawSteps.at(-1)?.flowIndex ?? 0);
+  }
+
   /** The steps of one flow, in both records, entry by entry. */
   ofFlow(flowIndex: number): { entries: EvidenceEntry[]; steps: ReplayableStep[] } {
     return {
@@ -76,13 +80,12 @@ export async function exploreApplication(
 ): Promise<LoopResult> {
   const { args, logger, lifecycle, trace } = session;
   logger.phase('Exploring application');
-  let endedFlows = 0;
   const flowStarter = createFlowStarter({
     lifecycle,
     baseline: baselineStorageState,
     // A flow that signed out ended the session on the server too, and the ones after it would start signed out.
     renewBaseline: async (browser) =>
-      endsSession(record.ofFlow(endedFlows++).entries) ? session.signInAgain(browser) : undefined,
+      endsSession(record.ofLastFlow().entries) ? session.signInAgain(browser) : undefined,
     openFlowStart: (browser, address, fromBaseline) => session.openFlowStart(browser, address, fromBaseline),
     logger,
   });
@@ -103,6 +106,7 @@ export async function exploreApplication(
     signal,
     contextCheckpointActions,
     startFlowPage: flowStarter,
+    onBrowserLost: (flowIndex) => session.browserLosses.push({ phase: 'exploration', flowIndex: flowIndex + 1 }),
     browserRestartHooks: trace,
     browserLifecycle: lifecycle,
     // The lifecycle adapter prepares every new context/page before its first navigation. This

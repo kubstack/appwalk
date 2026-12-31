@@ -9,6 +9,10 @@ import { defaultRedactor, type Redactor } from '../security/redaction.js';
  */
 export const MAX_CAPTURED_TEXT_CHARS = 20_000;
 
+/** The largest JSON body kept, in bytes. A list of several megabytes that a page loads again and again would fill the
+ * evidence of a whole walk, and nothing that reads it needs an answer this long. */
+export const MAX_CAPTURED_BODY_BYTES = 1_000_000;
+
 /** Applied to text that has already been redacted, never before: a cut through a secret would keep half of it. */
 function clipCapturedText(text: string): string {
   if (text.length <= MAX_CAPTURED_TEXT_CHARS) return text;
@@ -30,6 +34,8 @@ export interface NetworkEntry {
   body?: unknown;
   /** True when the body read exceeded the configured timeout and the entry was finalized without a body. */
   bodyReadTimedOut?: boolean;
+  /** True when the body is larger than `MAX_CAPTURED_BODY_BYTES`, so it was not kept. */
+  bodyTooLarge?: boolean;
   /** True when Appwalk's `simulateFailure` fabricated this response; the application never sent it. */
   simulated?: boolean;
   /** True when the page's own scripts made the request (fetch, XHR, EventSource), as opposed to a navigation or an
@@ -250,7 +256,7 @@ export class EvidenceRecorder {
   }
 
   private async readJsonBody(
-    response: { json: () => Promise<unknown>; url: () => string },
+    response: { body: () => Promise<Buffer>; url: () => string },
     entry: NetworkEntry,
   ): Promise<void> {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -267,11 +273,13 @@ export class EvidenceRecorder {
         }, this.bodyReadTimeoutMs);
         try {
           response
-            .json()
+            .body()
             .then((body) => {
               if (finalized) return;
+              // Both mutate the already-pushed entry, order unaffected.
+              if (body.length > MAX_CAPTURED_BODY_BYTES) entry.bodyTooLarge = true;
+              else entry.body = this.redactor.redact(JSON.parse(body.toString('utf8')) as unknown);
               finalized = true;
-              entry.body = this.redactor.redact(body); // mutates the already-pushed entry, order unaffected
               resolve();
             })
             .catch(() => {

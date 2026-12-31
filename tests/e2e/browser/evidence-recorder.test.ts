@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { chromium, type BrowserContext, type Response } from 'playwright';
-import { EvidenceRecorder } from '../../../src/evidence/recorder.js';
+import { EvidenceRecorder, MAX_CAPTURED_BODY_BYTES } from '../../../src/evidence/recorder.js';
 
 test('records browser runtime errors without exposing sensitive values', async () => {
   const browser = await chromium.launch({ headless: true });
@@ -109,7 +109,7 @@ test('does not block cleanup on a JSON response body that never settles', async 
     url: () => 'https://example.test/api/stream',
     status: () => 200,
     headers: () => ({ 'content-type': 'application/json' }),
-    json: () => new Promise<unknown>(() => undefined),
+    body: () => new Promise<Buffer>(() => undefined),
   } as unknown as Response;
 
   (context as unknown as { emit: (event: string, value: unknown) => boolean }).emit('response', response);
@@ -122,8 +122,8 @@ test('does not block cleanup on a JSON response body that never settles', async 
 test('does not mutate evidence when a timed-out JSON body resolves later', async () => {
   const context = new EventEmitter() as unknown as BrowserContext;
   const recorder = new EvidenceRecorder(context, undefined, { bodyReadTimeoutMs: 10 });
-  let resolveBody!: (body: unknown) => void;
-  const bodyPromise = new Promise<unknown>((resolve) => {
+  let resolveBody!: (body: Buffer) => void;
+  const bodyPromise = new Promise<Buffer>((resolve) => {
     resolveBody = resolve;
   });
   const response = {
@@ -131,12 +131,12 @@ test('does not mutate evidence when a timed-out JSON body resolves later', async
     url: () => 'https://example.test/api/slow',
     status: () => 200,
     headers: () => ({ 'content-type': 'application/json' }),
-    json: () => bodyPromise,
+    body: () => bodyPromise,
   } as unknown as Response;
 
   (context as unknown as { emit: (event: string, value: unknown) => boolean }).emit('response', response);
   await recorder.waitForPendingBodies();
-  resolveBody({ arrivedAfterFinalization: true });
+  resolveBody(Buffer.from('{"arrivedAfterFinalization":true}'));
   await new Promise<void>((resolve) => setImmediate(resolve));
 
   assert.equal(recorder.network[0]?.body, undefined);
@@ -356,4 +356,28 @@ test('a request that got no response is one runtime error, with its address', as
   } finally {
     await browser.close();
   }
+});
+
+test('a JSON body is kept up to a size, and a larger one is only said to be there', async () => {
+  const context = new EventEmitter();
+  const recorder = new EvidenceRecorder(context as unknown as BrowserContext);
+  const respondWith = (body: string) =>
+    context.emit('response', {
+      request: () => ({ method: () => 'GET', resourceType: () => 'fetch' }),
+      url: () => 'https://example.test/api/items',
+      status: () => 200,
+      headers: () => ({ 'content-type': 'application/json' }),
+      body: async () => Buffer.from(body),
+    } as unknown as Response);
+  const quotes = 2;
+  respondWith(JSON.stringify('x'.repeat(MAX_CAPTURED_BODY_BYTES - quotes)));
+  respondWith(JSON.stringify('x'.repeat(MAX_CAPTURED_BODY_BYTES)));
+  respondWith('{"broken":');
+  await recorder.waitForPendingBodies();
+
+  const [kept, tooLarge, malformed] = recorder.network;
+  assert.equal((kept!.body as string).length, MAX_CAPTURED_BODY_BYTES - quotes);
+  assert.equal(kept!.bodyTooLarge, undefined);
+  assert.deepEqual([tooLarge!.body, tooLarge!.bodyTooLarge], [undefined, true]);
+  assert.deepEqual([malformed!.body, malformed!.bodyTooLarge], [undefined, undefined]);
 });

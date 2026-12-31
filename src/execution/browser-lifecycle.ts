@@ -99,6 +99,11 @@ export async function closeTrackedContexts(
   }
 }
 
+/** The browser to go on with: the same one, or a new one when that is gone. */
+export async function runningBrowser(browser: Browser, lifecycle: BrowserLifecycle): Promise<Browser> {
+  return browser.isConnected() ? browser : lifecycle.launchBrowser();
+}
+
 /** Browser storage as `context.storageState({ indexedDB: true })` returns it. */
 export type FlowBaselineState = Awaited<ReturnType<BrowserContext['storageState']>>;
 
@@ -117,7 +122,8 @@ export interface FlowStarterOptions {
  * Returns the function that opens the page each flow after the first starts on. It is a fresh context seeded
  * only from the baseline, so a flow never inherits what an earlier one left behind: storage, extra tabs,
  * armed network handlers, a changed viewport or offline mode. The previous context (with all its tabs) is closed
- * once the new one is ready, so a trace segment is saved before its context goes away.
+ * once the new one is ready, so a trace segment is saved before its context goes away. When the browser itself is gone,
+ * also while the page opens, the flow starts in a new one.
  */
 export function createFlowStarter(options: FlowStarterOptions): (previousPage: Page, address: string) => Promise<Page> {
   const { lifecycle, renewBaseline, logger } = options;
@@ -136,12 +142,19 @@ export function createFlowStarter(options: FlowStarterOptions): (previousPage: P
       throw error;
     }
   };
+  const openIn = async (browser: Browser, address: string): Promise<Page> => {
+    baseline = (await renewBaseline?.(browser)) ?? baseline;
+    return openFlowStart(browser, address, () => openFromBaseline(browser, address));
+  };
   return async (previousPage, address) => {
     const previousContext = previousPage.context();
     const browser = previousContext.browser();
     if (!browser) throw new Error('Cannot start the next flow: the previous page has no browser.');
-    baseline = (await renewBaseline?.(browser)) ?? baseline;
-    const page = await openFlowStart(browser, address, () => openFromBaseline(browser, address));
+    const running = await runningBrowser(browser, lifecycle);
+    const page = await openIn(running, address).catch(async (error: unknown) => {
+      if (running.isConnected()) throw error;
+      return openIn(await lifecycle.launchBrowser(), address);
+    });
     await closeContextWithTimeout(previousContext, logger, 'starting the next flow');
     return page;
   };

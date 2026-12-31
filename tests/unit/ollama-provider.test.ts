@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { OllamaProvider, ollamaBaseUrl } from '../../src/providers/ollama.js';
+import { OUTPUT_LIMIT } from '../../src/providers/provider.js';
 
 async function serve(handler: (body: Record<string, unknown>) => unknown, hang = false) {
   const requests: Array<Record<string, unknown>> = [];
@@ -40,7 +41,7 @@ test('the output budget is sent, and a turn cut off at it is reported as incompl
     const provider = new OllamaProvider('m', server.url);
     const turn = await provider.start({ systemPrompt: 's', tools: [], initialInput: 'go', maxOutputTokens: 321 });
     assert.deepEqual(server.requests[0]!.options, { num_predict: 321 });
-    assert.equal(turn.type === 'text' && turn.incompleteReason, 'length');
+    assert.equal(turn.type === 'text' && turn.incompleteReason, OUTPUT_LIMIT);
   } finally {
     server.close();
   }

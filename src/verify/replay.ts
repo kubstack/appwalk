@@ -10,6 +10,7 @@ import {
   type BurstRecord,
 } from '../agent/verification.js';
 import { ACTION_TIMEOUT_MS } from '../browser/actions.js';
+import { showsBrokenPage } from '../browser/broken-page.js';
 import { usedFramesOf, withOnlyFrames } from '../browser/frame-sections.js';
 import { captureSnapshot, toStepResult } from '../browser/snapshot.js';
 import { isEmptyFault, lastingEmptyFault } from '../browser/page-faults.js';
@@ -243,6 +244,7 @@ export async function replay(page: Page, actions: ReplayAction[], options: Repla
         checkTimeoutMs: timeoutMs,
       });
       steps.push(result);
+      if (showsBrokenPage(result)) throw new Error('The page crashed or stopped responding.');
       createdNumbers?.observe(result, index);
       finalUrl = result.url;
       finalPage.actionFinished(result.url, networkBeforeStep, runtimeErrorsBeforeStep);

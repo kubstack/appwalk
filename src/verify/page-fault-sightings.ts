@@ -1,4 +1,5 @@
-import { pageFaultsOf, type SeenPageFault } from '../browser/page-faults.js';
+import { isBrokenPageFault, isEmptyFault, pageFaultsOf, type SeenPageFault } from '../browser/page-faults.js';
+import { BUSY_PAGE_TIMEOUT_MS } from '../limits.js';
 import type { StepResult } from '../types.js';
 
 /** A page on which a fault was seen. */
@@ -11,7 +12,8 @@ type SeenPage = Pick<StepResult, 'url' | 'snapshot'>;
 /** One page of the application, whichever record it shows: `/tasks/7` and `/tasks/8` have one layout to repair. */
 export function pageKey({ fault, url }: PageFaultSighting): string {
   const page = URL.canParse(url) ? new URL(url).origin + new URL(url).pathname : url;
-  const kind = fault === 'blank' || fault === 'no-content' ? 'empty' : fault;
+  // One endless calculation freezes a page, or crashes it once the memory runs out.
+  const kind = isEmptyFault(fault) ? 'empty' : isBrokenPageFault(fault) ? 'broken' : fault;
   return `${kind} ${page.replace(/\d+/g, '#')}`;
 }
 
@@ -45,6 +47,12 @@ export function pageFaultSightings(start: SeenPage, steps: readonly SeenPage[]):
   return sightings.filter((sighting, index) => sightings.findIndex((other) => samePage(sighting, other)) === index);
 }
 
+/** The same in one text. */
+export function tellPageFault(sighting: PageFaultSighting): string {
+  const { title, summary } = describePageFault(sighting);
+  return `${title}. ${summary}`;
+}
+
 /** The fault in the words of the report: what is wrong, then more about it. */
 export function describePageFault({ fault, url, detail }: PageFaultSighting): { title: string; summary: string } {
   const page = URL.canParse(url) ? new URL(url).pathname : url;
@@ -75,6 +83,16 @@ export function describePageFault({ fault, url, detail }: PageFaultSighting): { 
       return {
         title: `The page ${page} stays empty after an error`,
         summary: 'There is no message that says why.',
+      };
+    case 'crashed':
+      return {
+        title: `The page ${page} crashed`,
+        summary: ['The browser could not show it any more.', detail].filter(Boolean).join(' '),
+      };
+    case 'frozen':
+      return {
+        title: `The page ${page} stopped responding`,
+        summary: [`It did not answer for ${BUSY_PAGE_TIMEOUT_MS / 1000} seconds.`, detail].filter(Boolean).join(' '),
       };
   }
 }

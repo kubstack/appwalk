@@ -300,12 +300,23 @@ ${lastActionNotes.length > 0 ? `\nResult of the last action:\n${lastActionNotes.
 ${remainingBudgetLine(remainingSteps)}`;
 }
 
+function interruptedNote(reason: string): string {
+  return `The flow you were in could not go on after your last action:\n${pageContent(reason)}\nAppwalk recorded that and ended the flow, so do not report it again.`;
+}
+
 export function nextFlowInput(
   flows: FlowResult[],
   currentSnapshot: StepResult,
   remainingSteps: number,
-  /** The action that already began the new flow, with what is to be said about it. */
-  firstAction?: { step: LoopStep; notes: readonly string[] },
+  {
+    firstAction,
+    interrupted,
+  }: {
+    /** The action that already began the new flow, with what is to be said about it. */
+    firstAction?: { step: LoopStep; notes: readonly string[] };
+    /** Why the flow before could not go on. The agent does not know yet that it is over. */
+    interrupted?: string;
+  } = {},
 ): string {
   const completedFlows = flows
     .slice(-5)
@@ -316,7 +327,7 @@ export function nextFlowInput(
     .join('\n');
   const start = firstAction
     ? `Your last action was carried out as the first one of a new flow, on the starting page, because the flow before is complete.\n${describeFirstAction(firstAction)}\n\nGo on from the current page with a genuinely different flow.`
-    : 'A previous flow is complete. Start a genuinely different flow from the current starting page.';
+    : `${interrupted === undefined ? 'A previous flow is complete.' : interruptedNote(interrupted)} Start a genuinely different flow from the current starting page.`;
   return `${start} Do not repeat a completed flow or its exact inputs. Each flow begins with the browser as it was when the exploration began, signed in again if a login was given; what earlier flows saved in the application is still there. Choose exactly one next tool call.
 
 Completed flows:

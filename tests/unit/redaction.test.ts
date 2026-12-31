@@ -69,7 +69,7 @@ test('evidence recorder applies the configured policy at collection time', async
     url: () => 'https://example.test/api?access_token=secret-value&item=42',
     status: () => 200,
     headers: () => ({ 'content-type': 'application/json' }),
-    json: async () => ({ token: 'secret-value', status: 'ok' }),
+    body: async () => Buffer.from(JSON.stringify({ token: 'secret-value', status: 'ok' })),
   };
   (context as unknown as { emit: (event: string, value: unknown) => boolean }).emit('response', response);
   await recorder.waitForPendingBodies();

@@ -1,4 +1,4 @@
-import type { ExecutionReport, ReportFlow, ReportResponseScenario, ReportRun } from './contract.js';
+import type { ExecutionReport, ReportFlow, ReportPageFault, ReportResponseScenario, ReportRun } from './contract.js';
 
 /** How a flow ended, in the one word the whole report uses for it: its colour, its filter and its label. */
 export type FlowState = 'bad' | 'check' | 'ok' | 'limited' | 'open';
@@ -86,18 +86,18 @@ function runRole(run: ReportRun, sharedPersona: boolean): string | undefined {
 }
 
 function problemsOf(flows: readonly FlowView[]): ProblemView[] {
-  const pageFaults = flows.flatMap((view) =>
-    (view.flow.pageFaults ?? []).map((fault): ProblemView => ({ ...fault, state: 'bad', flow: view })),
-  );
+  // Its title names a faulty page, and where a page broke, only the action after which it did tells two problems apart.
+  const keyOf = ({ title, summary, endsFlow }: ReportPageFault): string => (endsFlow ? `${title} ${summary}` : title);
+  const pageFaults = new Map<string, ProblemView>();
+  for (const view of flows)
+    for (const fault of view.flow.pageFaults ?? [])
+      if (!pageFaults.has(keyOf(fault))) pageFaults.set(keyOf(fault), { ...fault, state: 'bad', flow: view });
   const reported = flows.flatMap((view): ProblemView[] => {
     const { finding, title } = view.flow;
     if (!finding) return [];
     return [{ state: finding.status === 'confirmed' ? 'bad' : 'check', title, summary: finding.summary, flow: view }];
   });
-  const problems = [
-    ...pageFaults.filter(({ title }, index) => pageFaults.findIndex((other) => other.title === title) === index),
-    ...reported,
-  ];
+  const problems = [...pageFaults.values(), ...reported];
   return [...problems.filter(({ state }) => state === 'bad'), ...problems.filter(({ state }) => state === 'check')];
 }
 

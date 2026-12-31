@@ -1,9 +1,16 @@
 import type { Page } from 'playwright';
+import { showsBrokenPage } from '../browser/broken-page.js';
 import { faultLabelOf } from '../browser/page-faults.js';
 import { openStartPage } from '../browser/open-page.js';
 import { captureScreenshot } from '../browser/screenshot.js';
 import { toStepResult } from '../browser/snapshot.js';
-import type { LlmProvider, ProviderTurn, ToolCall, ToolDefinition } from '../providers/provider.js';
+import {
+  OUTPUT_LIMIT,
+  type LlmProvider,
+  type ProviderTurn,
+  type ToolCall,
+  type ToolDefinition,
+} from '../providers/provider.js';
 import { containsRedactedValue, defaultRedactor, REDACTED_VALUE, type Redactor } from '../security/redaction.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
 import { actionLabel } from './steps.js';
@@ -35,6 +42,7 @@ import {
 } from './loop-helpers.js';
 import type { AgentLoopOptions } from './loop-options.js';
 import type { FlowResult, LoopResult, LoopStep, LoopStopReason } from './loop-types.js';
+import { FlowInterruption, isBrowserGone } from './flow-interruption.js';
 import { LookSurvey } from './look-survey.js';
 import { pageContent } from './page-content.js';
 import { pageRequestsNote } from './page-requests.js';
@@ -45,7 +53,7 @@ import { executeToolCall, TOOL_DEFINITIONS, type TabRegistryHandle, type ToolRun
 import { validateToolInput } from './validation.js';
 import { SharedAddress, sharedAddressNote } from './shared-address.js';
 import { distinctRequests, type BlockedRequest } from '../safety/guard.js';
-import { describePageFault } from '../verify/page-fault-sightings.js';
+import { tellPageFault } from '../verify/page-fault-sightings.js';
 import type { VerificationMode } from './verification.js';
 
 const FLOW_COMPLETE = TOOL_DEFINITIONS.find((tool) => tool.name === 'flowComplete')!;
@@ -76,12 +84,18 @@ export class Exploration {
   /** Kept behind a stable handle so attachPopupDetection, wired up before the exploration started, can register a
    * self-opened popup into whichever registry is current. */
   private readonly tabs: TabRegistryHandle;
+  /** The flow being explored, or nothing between two of them. */
+  private flow: ActiveFlow | undefined;
   private actionCount = 0;
   /** Action count when the provider conversation was last started fresh: at the start, at a checkpoint, at a new flow. */
   private lastContextResetAt = 0;
   private invalidFlowCompletes = 0;
   /** The model has ended the exploration, and at most completes the flow it is in. */
   private ending = false;
+  /** Why the last answer of the model ended before the model was done with it. It then did not decide to stop. */
+  private brokenOff: string | undefined;
+  /** The pages that crashed or stopped responding so far, each with the action that did it. */
+  private readonly brokenPages = new Set<string>();
   /** What was measured about the look of the application, for a persona that judges it. */
   private readonly look: LookSurvey | undefined;
   /** How much of what was left out the model has been told in its current conversation. */
@@ -112,17 +126,42 @@ export class Exploration {
   }
 
   async run(): Promise<LoopResult> {
-    const { logger, maxSteps } = this.options;
+    const { logger } = this.options;
     const initialUrl = this.page.url();
     const start = await toStepResult(this.page, this.redactor);
     const screenshot = await this.screenshot();
     const systemPrompt = this.systemPrompt();
-    let turn = await this.startContext(systemPrompt, `Current page:\n${pageObservation(start)}`, screenshot);
+    let turn: ProviderTurn | undefined = await this.startContext(
+      systemPrompt,
+      `Current page:\n${pageObservation(start)}`,
+      screenshot,
+    );
     logger?.debug('agent.turn_started', 'Agent context started', { flowIndex: 0, actionCount: 0 });
-    let flow = await this.beginFlow(0, start);
+    await this.beginFlow(start);
     logger?.phase('Exploring flow 1');
 
+    let interruption: FlowInterruption | undefined;
     while (true) {
+      try {
+        turn ??= await this.startNextFlow(systemPrompt, initialUrl, { interruption });
+        return await this.explore(systemPrompt, initialUrl, turn);
+      } catch (error) {
+        interruption = await this.interruptionBehind(error);
+        if (!interruption) throw error;
+        await this.completeInterrupted(interruption);
+        if (this.stepsRemaining <= 0) return this.result('completed');
+        if (this.ending) return this.endedByModel('agent_stopped');
+        turn = undefined;
+      }
+    }
+  }
+
+  /** Follows the agent from its given turn to the end of the exploration, or to an interruption of the current flow. */
+  private async explore(systemPrompt: string, initialUrl: string, firstTurn: ProviderTurn): Promise<LoopResult> {
+    const { maxSteps } = this.options;
+    let turn = firstTurn;
+    while (true) {
+      const flow = this.flow!;
       let ending: FlowEnding | undefined;
       let firstOfNext: ToolCall | undefined;
       if (turn.type === 'tool_call' && turn.toolCall.name === FLOW_COMPLETE.name) {
@@ -152,13 +191,14 @@ export class Exploration {
       if (ending) {
         await this.completeFlow(flow, ending);
         if (this.stepsRemaining <= 0) return this.result('completed');
-        if (this.ending) return this.result('agent_stopped');
+        if (this.ending) return this.endedByModel('agent_stopped');
         // Leftover budget after a flow ending must not just go unused.
-        ({ turn, flow } = await this.startNextFlow(systemPrompt, initialUrl, flow, firstOfNext));
+        turn = await this.startNextFlow(systemPrompt, initialUrl, { firstAction: firstOfNext });
         continue;
       }
       // A final provider turn may still classify the last observed browser state as a
       // completed flow, but it must never be allowed to execute another browser action, except for the check it was sent back for.
+      if (turn.type === 'text' && turn.incompleteReason) this.brokenOff = turn.incompleteReason;
       if (turn.type === 'text' || (this.actionCount >= maxSteps && !flow.ending)) {
         const next: ProviderTurn | undefined = await this.requestReport(systemPrompt, flow, turn);
         if (next) {
@@ -175,9 +215,34 @@ export class Exploration {
       turn = next;
     }
 
-    if (flow.ending) await this.completeFlow(flow, flow.ending);
-    else this.logIncomplete(flow);
+    const unfinished = this.flow!;
+    if (unfinished.ending) await this.completeFlow(unfinished, unfinished.ending);
+    else this.logIncomplete(unfinished);
     return this.result('budget_exhausted');
+  }
+
+  /** What interrupted the current flow, if that is what an error came from. The flow after it can still be explored. One
+   * in which nothing was done yet tells nothing, and the next one would only end the same way. */
+  private async interruptionBehind(error: unknown): Promise<FlowInterruption | undefined> {
+    if (this.options.signal?.aborted || !this.flow || this.history.length === this.flow.startIndex) return undefined;
+    return FlowInterruption.behind(error, this.page);
+  }
+
+  /** Keeps a flow that could not go on. What its agent already said of it still counts. */
+  private async completeInterrupted(interruption: FlowInterruption): Promise<void> {
+    const { logger, onBrowserLost } = this.options;
+    const flow = this.flow!;
+    const { brokenPage } = interruption;
+    logger?.warn(`    ${this.redactor.text(interruption.tell())} Going on with the next flow.`);
+    if (brokenPage) this.brokenPages.add(this.redactor.text(interruption.tell()));
+    else onBrowserLost?.(flow.index);
+    const page = brokenPage ?? lastStepResult(this.history.slice(flow.startIndex));
+    await this.keepFlow(
+      flow,
+      flow.ending ?? interruption.ending(),
+      page && this.withoutSecrets(page),
+      flow.ending !== undefined,
+    );
   }
 
   /** Everything found so far, as the outcome of an exploration that ends now. */
@@ -190,6 +255,17 @@ export class Exploration {
       sharedAddress: this.shared.found,
       finalPage: this.page,
     };
+  }
+
+  /** The end of an exploration to which the model said nothing more. One that was cut off is no decision to stop, so what
+   * is left untested has another reason, which the user has to know. */
+  private endedByModel(stopReason: LoopStopReason): LoopResult {
+    if (this.brokenOff === undefined) return this.result(stopReason);
+    throw new Error(
+      this.brokenOff === OUTPUT_LIMIT
+        ? 'The model reached the length limit of one answer before it said what to do next, also when it was asked again with a higher limit.'
+        : `The answer of the model ended before it said what to do next (${this.brokenOff}).`,
+    );
   }
 
   private get stepsRemaining(): number {
@@ -242,6 +318,7 @@ export class Exploration {
     this.look?.forgetTold();
     const input = [
       initialInput,
+      ...this.brokenPageNotes(),
       ...this.openingNotes(),
       ...this.leftOutNotes(),
       ...this.sharedAddressNotes(),
@@ -272,6 +349,14 @@ export class Exploration {
     ];
   }
 
+  /** Told in every new conversation: a model that only knows of the last one goes back to those before it. */
+  private brokenPageNotes(): string[] {
+    if (this.brokenPages.size === 0) return [];
+    return [
+      `These actions broke the page. Appwalk has recorded each of them as a problem:\n${pageContent([...this.brokenPages].join('\n'))}\nDo not do them again: the flow would only end there. Explore what does not need them.`,
+    ];
+  }
+
   /** What a page wanted to send by itself, most often as it opened. No action of the model caused it, so nothing else tells it. */
   private openingNotes(): string[] {
     const blocked = this.options.getBlockedRequests?.() ?? [];
@@ -299,12 +384,12 @@ export class Exploration {
 
   /** The tabs are reset too, so their ids stay predictable ("tab-0" is always the flow's starting page) and a flow
    * never sees a tab left open by a previous, independent flow. */
-  private async beginFlow(index: number, start: StepResult): Promise<ActiveFlow> {
+  private async beginFlow(start: StepResult): Promise<ActiveFlow> {
     this.tabs.tabs = new Map([['tab-0', this.page]]);
     const { recorder } = this.options;
     const pictures = new ProblemPictures(() => this.photograph());
     const flow = new ActiveFlow(
-      index,
+      this.flows.length,
       start,
       this.page.url(),
       this.history.length,
@@ -312,6 +397,7 @@ export class Exploration {
       recorder,
       pictures,
     );
+    this.flow = flow;
     await pictures.stepDone([], flow.pageFaults([]));
     return flow;
   }
@@ -325,26 +411,28 @@ export class Exploration {
   private async startNextFlow(
     systemPrompt: string,
     initialUrl: string,
-    previous: ActiveFlow,
-    firstAction: ToolCall | undefined,
-  ): Promise<{ turn: ProviderTurn; flow: ActiveFlow }> {
+    { firstAction, interruption }: { firstAction?: ToolCall; interruption?: FlowInterruption },
+  ): Promise<ProviderTurn> {
     const { logger, startFlowPage } = this.options;
     if (startFlowPage) this.page = await startFlowPage(this.page, initialUrl);
     else await openStartPage(this.page, initialUrl);
     const start = await toStepResult(this.page, this.redactor);
-    const flow = await this.beginFlow(previous.index + 1, start);
+    const flow = await this.beginFlow(start);
     logger?.phase(`Exploring flow ${flow.index + 1}`);
     const first = firstAction && (await this.act(flow, firstAction));
     const current = first ? (first.step.result ?? (await toStepResult(this.page, this.redactor))) : start;
     const screenshot = await this.screenshot();
     this.lastContextResetAt = this.actionCount;
-    const input = nextFlowInput(this.flows, current, this.stepsRemaining, first);
+    const input = nextFlowInput(this.flows, current, this.stepsRemaining, {
+      firstAction: first,
+      interrupted: interruption && this.redactor.text(interruption.tell()),
+    });
     const turn = await this.startContext(systemPrompt, input, screenshot);
     logger?.debug('agent.turn_started', 'New agent context started for the next flow', {
       flowIndex: flow.index,
       remainingSteps: this.stepsRemaining,
     });
-    return { turn, flow };
+    return turn;
   }
 
   /** Adds a step to the history and hands it on as evidence, which is stored as it stands. A response whose JSON body
@@ -414,7 +502,7 @@ export class Exploration {
       actionCount: this.actionCount,
       exhausted,
     });
-    return this.result(exhausted ? 'budget_exhausted' : 'agent_stopped');
+    return this.endedByModel(exhausted ? 'budget_exhausted' : 'agent_stopped');
   }
 
   /** The checked input of a `flowComplete` call. Invalid ones in a row are counted, as nothing else bounds them. */
@@ -452,10 +540,9 @@ export class Exploration {
     if (repeats) return repeats;
     if (this.lacksCheck(flow, ending)) return MISSING_CHECK + this.uncheckedExpectations();
     if (flow.askedAboutProblem) return undefined;
-    const announced = flow.pageFaults(steps).map((sighting) => {
-      const { title, summary } = describePageFault(sighting);
-      return `${faultLabelOf(sighting.fault)}: ${title}. ${summary}`;
-    });
+    const announced = flow
+      .pageFaults(steps)
+      .map((sighting) => `${faultLabelOf(sighting.fault)}: ${tellPageFault(sighting)}`);
     const questions = openQuestionsAbout(
       ending.input,
       this.completionOf(flow, ending),
@@ -496,16 +583,27 @@ export class Exploration {
 
   /** Verifies and keeps the flow the agent says is complete. */
   private async completeFlow(flow: ActiveFlow, ending: FlowEnding): Promise<void> {
+    // From here on the flow ends this way, also when its page or the browser is gone before it is kept.
+    flow.ending = ending;
+    await this.keepFlow(flow, ending, await toStepResult(this.page, this.redactor));
+  }
+
+  /** Adds a flow to the ones found. `saidByAgent` is off for one that Appwalk had to end. */
+  private async keepFlow(
+    flow: ActiveFlow,
+    ending: FlowEnding,
+    result: StepResult | undefined,
+    saidByAgent = true,
+  ): Promise<void> {
     const { logger, persona } = this.options;
     const { toolCall, input } = ending;
     const completion = this.completionOf(flow, ending);
     const steps = this.history.slice(flow.startIndex);
     const finalState = finalStateOf(steps);
-    const verified = flow.verify(steps, completion.outcome, persona, this.mode);
+    const verified = saidByAgent && flow.verify(steps, completion.outcome, persona, this.mode);
     const { finalText, title, problem, problemChecks } = completion;
     const problemPicture = problem === undefined ? undefined : await flow.pictures.ofProblem(steps, problemChecks);
     const repeats = flow.uncheckedRepeats(steps, completion.outcome);
-    const result = await toStepResult(this.page, this.redactor);
     await this.record({ finalText, result, toolCall: { name: toolCall.name, input } }, flow);
     this.flows.push({
       startIndex: flow.startIndex,
@@ -519,6 +617,7 @@ export class Exploration {
       problemPicture,
       pageFaultPictures: flow.pictures.ofPageFaults,
     });
+    this.flow = undefined;
     if (problem) logger?.warn(`Flow ${this.flows.length}: possible problem — ${problem}`);
     logger?.success(`Flow ${this.flows.length} discovered${title ? `: ${title}` : ''}`);
     logger?.debug('flow.completed', 'Agent completed a flow', {
@@ -530,12 +629,16 @@ export class Exploration {
     });
   }
 
-  /** Carries out one tool call, records it as a step of the flow and charges it to the action budget. */
+  /** Carries out one tool call, records it as a step of the flow and charges it to the action budget. Throws a
+   * `FlowInterruption` when no other action can follow it. */
   private async act(flow: ActiveFlow, toolCall: ToolCall): Promise<ActionOutcome> {
     const { logger, maxSteps, recorder, getBlockedRequests } = this.options;
     // Any other tool call spends action budget, so it bounds the run itself and ends a streak of invalid endings.
     this.invalidFlowCompletes = 0;
-    if (!belongsToCheck({ type: 'tool_call', toolCall })) this.ending = false;
+    if (!belongsToCheck({ type: 'tool_call', toolCall })) {
+      this.ending = false;
+      this.brokenOff = undefined;
+    }
     const action = `Action ${String(this.actionCount + 1).padStart(String(maxSteps).length, ' ')}/${maxSteps}`;
     const context = { flowIndex: flow.index, stepIndex: this.actionCount, tool: toolCall.name };
     logger?.verbose(`${action}: ${actionDescription(toolCall.name, toolCall.input)}`);
@@ -591,12 +694,14 @@ export class Exploration {
       this.expectationObservations.push(result.expectation);
     }
     await this.record(step, flow);
+    if (this.stepsRemaining > 0) this.actionCount += cost;
+    else flow.checkStepsBeyondBudget += 1;
+    if (result && showsBrokenPage(result)) throw new FlowInterruption(result);
+    if (error !== undefined && isBrowserGone(this.page)) throw new FlowInterruption();
     const steps = this.history.slice(flow.startIndex);
     if (result) await flow.pictures.stepDone(steps, flow.pageFaults(steps));
     if (result) this.observeAddress(flow, step, steps, before);
     const notes = [...notesOn(flow, steps, blocked, before), ...this.leftOutNotes(), ...this.sharedAddressNotes()];
-    if (this.stepsRemaining > 0) this.actionCount += cost;
-    else flow.checkStepsBeyondBudget += 1;
     // The budget is not a note: a context checkpoint carries the notes over and states the budget itself.
     const observed = result ? pageObservation(result) : `Error:\n${pageContent(error!)}`;
     return {
@@ -646,9 +751,7 @@ export class Exploration {
     // references, and walking a live one in Redactor.redact() is slow.
     const { activePage, ...toolResult } = await executeToolCall(this.page, toolCall, this.tabs.tabs, this.toolRuntime);
     const result: StepResult = {
-      ...toolResult,
-      url: this.redactor.url(toolResult.url),
-      snapshot: this.redactor.text(toolResult.snapshot),
+      ...this.withoutSecrets(toolResult),
       ...(toolResult.expectation
         ? { expectation: this.redactor.redact(toolResult.expectation) as StepResult['expectation'] }
         : {}),
@@ -656,6 +759,10 @@ export class Exploration {
       ...(toolResult.dialogs ? { dialogs: this.redactor.redact(toolResult.dialogs) as StepResult['dialogs'] } : {}),
     };
     return { result, activePage };
+  }
+
+  private withoutSecrets(page: StepResult): StepResult {
+    return { ...page, url: this.redactor.url(page.url), snapshot: this.redactor.text(page.snapshot) };
   }
 
   /** The model's reaction to an action, or nothing when the budget is spent and the model could not be asked. */

@@ -6,7 +6,13 @@ import { accountsOf } from '../accounts.js';
 import { PROVIDER_API_KEY_ENV, providerApiKey, type ProviderName, type RunConfig } from '../config.js';
 import { EvidenceLog, readEvidenceLog, type EvidenceEntry, type EvidenceReadIssue } from '../evidence/log.js';
 import { Redactor } from '../security/redaction.js';
-import type { ReportFlow, ReportResponseVariantAudit, ReportRuntimeError, ReportSafety } from '../report/contract.js';
+import type {
+  ReportBrowserLoss,
+  ReportFlow,
+  ReportResponseVariantAudit,
+  ReportRuntimeError,
+  ReportSafety,
+} from '../report/contract.js';
 import { NotOpenedError } from '../browser/open-page.js';
 import { exploreApplication, RunRecord } from './application-exploration.js';
 import type { RunOptions } from './run-options.js';
@@ -45,6 +51,7 @@ export interface ExplorationRun {
   replayConfirmedIds: number[];
   findings: FlowFinding[];
   pageFaults: ConfirmedPageFault[];
+  browserLosses?: ReportBrowserLoss[];
   responseVariantAudits: ReportResponseVariantAudit[];
   safety: ReportSafety;
   runtimeErrors: ReportRuntimeError[];
@@ -76,8 +83,9 @@ export interface ExplorationBatch {
   args: RunOptions;
   evidencePath: string;
   runs: ExplorationRun[];
-  allEntries: EvidenceEntry[];
   confirmedFlows: ConfirmedFlow[];
+  /** What of the evidence file cannot be read back. The runs keep all of it in memory, so only a later `generate` is
+   * affected. */
   evidenceIssues: EvidenceReadIssue[];
   /** The signal that cancelled the execution, once the user did; set by the caller that handles signals. */
   cancelledBy?: 'SIGINT' | 'SIGTERM';
@@ -168,6 +176,7 @@ async function exploreAndVerify(
       ...results,
       safety,
       runtimeErrors: summarizeRuntimeErrors(runtimeErrors),
+      browserLosses: session.browserLosses,
       error: [discovery.error, error].filter(Boolean).join('; ') || undefined,
       ...(cancelled ? { cancelled: true as const } : {}),
     };
@@ -243,6 +252,16 @@ function nothingOpened(runs: readonly ExplorationRun[]): string {
 function discardEmptyExecution(directory: string, evidencePath: string): void {
   rmSync(evidencePath, { force: true });
   if (readdirSync(directory).length === 0) rmdirSync(directory);
+}
+
+/** Finds out right away what a later `generate` could not read. */
+function unreadableEvidence(evidencePath: string): EvidenceReadIssue[] {
+  const { issues } = readEvidenceLog(evidencePath);
+  if (issues.length > 0) {
+    appLogger.warn(`Evidence warning: ${issues.length} issue${issues.length === 1 ? '' : 's'}, see the report`);
+    appLogger.debug('evidence.unreadable', 'Not all of the evidence can be read back', { issues });
+  }
+  return issues;
 }
 
 /** Lets every configured run explore. Throws a NotOpenedError when none of them got to open the
@@ -356,14 +375,7 @@ export async function exploreRuns(
     throw new NotOpenedError(nothingOpened(runs), runs[0]?.notOpened ?? args.url);
   }
 
-  const evidence = readEvidenceLog(evidencePath);
-  if (evidence.issues.length > 0) {
-    appLogger.warn(
-      `Evidence warning: skipped ${evidence.issues.length} malformed record${evidence.issues.length === 1 ? '' : 's'}`,
-    );
-    appLogger.debug('evidence.records_skipped', 'Malformed evidence records were skipped', { issues: evidence.issues });
-  }
-  const allEntries = evidence.entries;
+  const evidenceIssues = unreadableEvidence(evidencePath);
   const confirmedFlows = runs.flatMap((run) =>
     run.confirmedFlows.map((flow) => ({
       ...flow,
@@ -375,9 +387,8 @@ export async function exploreRuns(
     args,
     evidencePath,
     runs,
-    allEntries,
     confirmedFlows,
-    evidenceIssues: evidence.issues,
+    evidenceIssues,
     redactor,
   };
 }

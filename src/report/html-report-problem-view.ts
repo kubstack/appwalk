@@ -1,4 +1,4 @@
-import type { ExecutionReport, ReportSafety } from './contract.js';
+import { describeBrowserLoss, type ExecutionReport, type ReportSafety } from './contract.js';
 import { escapeHtml, plural, summarizeReason } from './html-report-format.js';
 import { dot } from './html-report-flow-view.js';
 import type { ProblemView, ReportView } from './html-report-model.js';
@@ -25,9 +25,15 @@ function renderExecutionIssues(view: ReportView): string {
         tone: 'bad',
         text: `<a href="#${escapeHtml(anchor)}">${escapeHtml(name)}</a> failed: ${escapeHtml(run.error!)}`,
       })),
+    ...view.runs.flatMap(({ run, name, anchor }) =>
+      (run.browserLosses ?? []).map((loss) => ({
+        tone: 'check',
+        text: `<a href="#${escapeHtml(anchor)}">${escapeHtml(name)}</a>: ${escapeHtml(describeBrowserLoss(loss))}`,
+      })),
+    ),
     ...view.report.issues.map((issue) => ({
       tone: issue.severity === 'error' ? 'bad' : 'check',
-      text: `${issue.source === 'evidence' && issue.line !== undefined ? `Evidence line ${issue.line}: ` : ''}${escapeHtml(issue.message)}`,
+      text: `${issue.source === 'evidence' ? `Evidence${issue.line === undefined ? '' : ` line ${issue.line}`}: ` : ''}${escapeHtml(issue.message)}`,
     })),
   ];
   if (issues.length === 0) return '';
