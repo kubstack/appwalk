@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
+import { once } from 'node:events';
 import {
   existsSync,
   lstatSync,
@@ -68,7 +69,7 @@ async function starts(options: LaunchOptions): Promise<boolean> {
 
 /** Walks share this browser, and two may be the first at the same time. Each prepares it in a folder of its own, which
  * gets the shared name only when it is complete, so that no walk starts a browser another one is still unpacking. */
-async function browserFromNpm(): Promise<string> {
+export async function browserFromNpm(): Promise<string> {
   const shared = join(tmpdir(), `appwalk-browser-${NPM_BROWSER_VERSION}-${userInfo().uid}`);
   if (!isOwnFolder(shared)) {
     const prepared = mkdtempSync(`${shared}-`);
@@ -93,9 +94,7 @@ function isOwnFolder(path: string): boolean {
 async function installBrowser(folder: string): Promise<void> {
   const wanted = `${NPM_BROWSER}@${NPM_BROWSER_VERSION}`;
   appLogger.info(`Installing ${wanted}`);
-  execFileSync('npm', ['install', '--prefix', folder, '--no-audit', '--no-fund', '--save-exact', wanted], {
-    stdio: ['ignore', 'inherit', 'inherit'],
-  });
+  await npm('install', '--prefix', folder, '--no-audit', '--no-fund', '--save-exact', wanted);
   const { resolve } = createRequire(join(folder, 'package.json'));
   const { default: npmChromium } = (await import(resolve(NPM_BROWSER))) as {
     default: { executablePath(): Promise<string> };
@@ -110,6 +109,13 @@ async function installBrowser(folder: string): Promise<void> {
     else process.env.TMPDIR = TMPDIR;
   }
   rmSync(join(folder, 'node_modules'), { recursive: true });
+}
+
+/** Does not hold up the program: the walk has to answer the commands of the chat meanwhile, however long it takes. */
+async function npm(...args: string[]): Promise<void> {
+  const child = spawn('npm', args, { stdio: ['ignore', 'inherit', 'inherit'] });
+  const [code] = (await once(child, 'close')) as [number | null];
+  if (code !== 0) throw new Error(`\`npm ${args.join(' ')}\` failed.`);
 }
 
 function onPath(name: string): string | undefined {
