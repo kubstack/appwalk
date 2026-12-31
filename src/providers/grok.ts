@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { LlmProvider, ProviderCallOptions, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
-import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
+import { AGENT_MAX_OUTPUT_TOKENS, OUTPUT_LIMIT } from './provider.js';
 import { chooseToolCall, unansweredCallOutputs } from './function-calls.js';
 import {
   estimateRequestTokens,
@@ -10,7 +10,12 @@ import {
   type RateLimitCoordinator,
 } from './rate-limit.js';
 import { Logger } from '../logging/logger.js';
-import { providerHttpError, ProviderRequestError, withHostedProviderRequest } from './request-policy.js';
+import {
+  providerHttpError,
+  ProviderRequestError,
+  requestTimeoutMs,
+  withHostedProviderRequest,
+} from './request-policy.js';
 
 // xAI has no official Node/TypeScript SDK (only a Python one) — the community options are
 // third-party wrappers (e.g. Vercel's AI SDK) that don't expose raw response headers, which
@@ -102,8 +107,7 @@ export class GrokProvider implements LlmProvider {
         { role: 'system', content: params.systemPrompt },
         { role: 'user', content: userContent },
       ],
-      params.maxOutputTokens,
-      params.signal,
+      params,
     );
   }
 
@@ -122,13 +126,12 @@ export class GrokProvider implements LlmProvider {
         content: [{ type: 'input_image', image_url: `data:image/jpeg;base64,${toolResult.screenshot}` }],
       });
     }
-    return this.send(input, undefined, options?.signal);
+    return this.send(input, options);
   }
 
   private async send(
     input: unknown[],
-    maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS,
-    signal?: AbortSignal,
+    { maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS, signal }: ProviderCallOptions = {},
   ): Promise<ProviderTurn> {
     const requestIndex = ++this.requestIndex;
     this.logger.debug('provider.request_started', 'Grok request started', {
@@ -179,6 +182,7 @@ export class GrokProvider implements LlmProvider {
         model: this.model,
         requestIndex,
         signal,
+        timeoutMs: requestTimeoutMs(maxOutputTokens),
         logger: this.logger,
         beforeAttempt: (attemptSignal) =>
           this.rateLimits.acquire(
@@ -214,9 +218,16 @@ export class GrokProvider implements LlmProvider {
       rateLimit: rateLimitHeadersSummary(result.headers).trim() || undefined,
     });
 
-    this.lastResponseId = data.id;
-
     const output = data.output ?? [];
+    const text = output
+      .flatMap((item) => item.content ?? [])
+      .filter((part) => part.type === 'output_text' || part.type === 'text')
+      .map((part) => part.text ?? '')
+      .join('');
+    const incompleteReason = data.incomplete_details?.reason;
+    if (incompleteReason === 'max_output_tokens') return { type: 'text', text, incompleteReason: OUTPUT_LIMIT };
+
+    this.lastResponseId = data.id;
     const functionCalls = output.filter((item) => item.type === 'function_call');
     if (functionCalls.length > 1) {
       this.logger.debug(
@@ -240,15 +251,6 @@ export class GrokProvider implements LlmProvider {
       return { type: 'tool_call', toolCall: chosen.toolCall };
     }
 
-    const text = output
-      .flatMap((item) => item.content ?? [])
-      .filter((part) => part.type === 'output_text' || part.type === 'text')
-      .map((part) => part.text ?? '')
-      .join('');
-    return {
-      type: 'text',
-      text,
-      incompleteReason: data.incomplete_details?.reason,
-    };
+    return { type: 'text', text, incompleteReason };
   }
 }

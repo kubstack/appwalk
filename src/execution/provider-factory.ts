@@ -4,6 +4,7 @@ import { GeminiProvider } from '../providers/gemini.js';
 import { GrokProvider } from '../providers/grok.js';
 import { OllamaProvider } from '../providers/ollama.js';
 import { OpenAIProvider } from '../providers/openai.js';
+import { PatientProvider } from '../providers/patient.js';
 import { RedactingProvider } from '../providers/redacting.js';
 import type { LlmProvider } from '../providers/provider.js';
 import { Redactor } from '../security/redaction.js';
@@ -27,5 +28,5 @@ export function createProvider(
           : provider === 'openai'
             ? new OpenAIProvider(apiKey!, model, logger)
             : new AnthropicProvider(apiKey!, model, logger);
-  return new RedactingProvider(inner, redactor);
+  return new RedactingProvider(new PatientProvider(inner, logger), redactor);
 }

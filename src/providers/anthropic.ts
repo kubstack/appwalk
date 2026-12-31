@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { LlmProvider, ProviderCallOptions, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
-import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
+import { AGENT_MAX_OUTPUT_TOKENS, OUTPUT_LIMIT } from './provider.js';
 import {
   estimateRequestTokens,
   rateLimitHeadersSummary,
@@ -9,12 +9,7 @@ import {
   type RateLimitCoordinator,
 } from './rate-limit.js';
 import { Logger } from '../logging/logger.js';
-import {
-  providerHeaders,
-  providerStatus,
-  withHostedProviderRequest,
-  HOSTED_PROVIDER_REQUEST_TIMEOUT_MS,
-} from './request-policy.js';
+import { providerHeaders, providerStatus, requestTimeoutMs, withHostedProviderRequest } from './request-policy.js';
 
 // TS can't verify a cache_control-bearing spread against a discriminated union (ContentBlockParam)
 // without collapsing it — cast through `object` and back to `T` rather than fighting the inference.
@@ -41,7 +36,7 @@ export class AnthropicProvider implements LlmProvider {
     // The SDK retries 429s by default with its own backoff, blind to the reset time in the
     // response headers. We disable that and retry ourselves (see send()) so the wait actually
     // matches the window the provider reported instead of a generic exponential guess.
-    this.client = new Anthropic({ apiKey, maxRetries: 0, timeout: HOSTED_PROVIDER_REQUEST_TIMEOUT_MS });
+    this.client = new Anthropic({ apiKey, maxRetries: 0 });
     this.model = model;
     this.logger = logger;
   }
@@ -67,8 +62,7 @@ export class AnthropicProvider implements LlmProvider {
         source: { type: 'base64', media_type: 'image/jpeg', data: params.screenshot },
       });
     }
-    this.messages = [{ role: 'user', content }];
-    return this.send(params.maxOutputTokens, params.signal);
+    return this.send([{ role: 'user', content }], params);
   }
 
   async continue(toolResult: ToolResult, options?: ProviderCallOptions): Promise<ProviderTurn> {
@@ -83,29 +77,27 @@ export class AnthropicProvider implements LlmProvider {
         source: { type: 'base64', media_type: 'image/jpeg', data: toolResult.screenshot },
       });
     }
-    this.messages.push({
+    const answer: Anthropic.MessageParam = {
       role: 'user',
-      content: [
-        {
-          type: 'tool_result',
-          tool_use_id: toolResult.toolCallId,
-          content: resultContent,
-        },
-      ],
-    });
-    return this.send(undefined, options?.signal);
+      content: [{ type: 'tool_result', tool_use_id: toolResult.toolCallId, content: resultContent }],
+    };
+    return this.send([...this.messages, answer], options);
   }
 
-  private async send(maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS, signal?: AbortSignal): Promise<ProviderTurn> {
+  /** Asks for the next turn of a conversation, which then goes on from there. */
+  private async send(
+    conversation: Anthropic.MessageParam[],
+    { maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS, signal }: ProviderCallOptions = {},
+  ): Promise<ProviderTurn> {
     const requestIndex = ++this.requestIndex;
     // Cache breakpoints on the last tool, the system prompt, and the last message block —
     // both are identical every turn, and history only ever grows, so each breakpoint lets
     // Anthropic reuse everything before it instead of re-billing it as fresh input. Built
-    // fresh per request; `this.messages` itself stays plain.
+    // fresh per request; the conversation itself stays plain.
     const tools = this.tools.map((tool, i) => (i === this.tools.length - 1 ? cached(tool) : tool));
     const system: Anthropic.TextBlockParam[] = [cached({ type: 'text', text: this.systemPrompt })];
-    const messages = this.messages.map((message, i) => {
-      if (i !== this.messages.length - 1 || message.role === 'system') return message;
+    const messages = conversation.map((message, i) => {
+      if (i !== conversation.length - 1 || message.role === 'system') return message;
       const content: Anthropic.ContentBlockParam[] =
         typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : message.content;
       const lastIndex = content.length - 1;
@@ -132,13 +124,16 @@ export class AnthropicProvider implements LlmProvider {
       model: this.model,
       requestIndex,
     });
+    const timeoutMs = requestTimeoutMs(maxOutputTokens);
     const result = await withHostedProviderRequest<{ data: Anthropic.Message; response: { headers: Headers } }>(
-      async (attemptSignal) => this.client.messages.create(request, { signal: attemptSignal }).withResponse(),
+      async (attemptSignal) =>
+        this.client.messages.create(request, { signal: attemptSignal, timeout: timeoutMs }).withResponse(),
       {
         provider: 'Anthropic',
         model: this.model,
         requestIndex,
         signal,
+        timeoutMs,
         logger: this.logger,
         beforeAttempt: (attemptSignal) =>
           this.rateLimits.acquire(
@@ -172,6 +167,12 @@ export class AnthropicProvider implements LlmProvider {
       cacheReadTokens: cache_read_input_tokens ?? 0,
     });
 
+    const text = response.content
+      .filter((block) => block.type === 'text')
+      .map((block) => (block.type === 'text' ? block.text : ''))
+      .join('');
+    if (response.stop_reason === 'max_tokens') return { type: 'text', text, incompleteReason: OUTPUT_LIMIT };
+
     const toolUses = response.content.filter((block) => block.type === 'tool_use');
     if (toolUses.length > 1) {
       this.logger.debug(
@@ -191,10 +192,8 @@ export class AnthropicProvider implements LlmProvider {
     if (toolUse && toolUse.type === 'tool_use') {
       // The request disables parallel calls, but normalize a non-conforming response before
       // adding it to history so the next tool_result has no unresolved sibling call.
-      this.messages.push({
-        role: 'assistant',
-        content: response.content.filter((block) => block.type !== 'tool_use' || block === toolUse),
-      });
+      const content = response.content.filter((block) => block.type !== 'tool_use' || block === toolUse);
+      this.messages = [...conversation, { role: 'assistant', content }];
       return {
         type: 'tool_call',
         toolCall: {
@@ -205,11 +204,7 @@ export class AnthropicProvider implements LlmProvider {
       };
     }
 
-    this.messages.push({ role: 'assistant', content: response.content });
-    const text = response.content
-      .filter((block) => block.type === 'text')
-      .map((block) => (block.type === 'text' ? block.text : ''))
-      .join('');
-    return { type: 'text', text, incompleteReason: response.stop_reason === 'max_tokens' ? 'max_tokens' : undefined };
+    this.messages = [...conversation, { role: 'assistant', content: response.content }];
+    return { type: 'text', text };
   }
 }

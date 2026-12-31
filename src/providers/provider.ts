@@ -25,15 +25,25 @@ export interface ToolResult {
  */
 export const AGENT_MAX_OUTPUT_TOKENS = 4096;
 
+/** The `incompleteReason` of an answer that reached the limit of its request before it was done, whatever the provider
+ * calls that. */
+export const OUTPUT_LIMIT = 'output limit';
+
 export type ProviderTurn =
   { type: 'tool_call'; toolCall: ToolCall } | { type: 'text'; text: string; incompleteReason?: string };
 
 export interface ProviderCallOptions {
   signal?: AbortSignal;
+  /** The limit of this answer, in place of `AGENT_MAX_OUTPUT_TOKENS`. */
+  maxOutputTokens?: number;
   /** Asked after the model ended the exploration: whether what it did last is to be recorded before that. */
   beforeEnding?: boolean;
 }
 
+/**
+ * A conversation with a model. An answer that ends at `OUTPUT_LIMIT` does not become a part of it, a tool call that
+ * was cut off least of all: the same call can be made again, with a higher limit.
+ */
 export interface LlmProvider {
   start(params: {
     systemPrompt: string;

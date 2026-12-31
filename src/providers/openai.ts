@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 import type { LlmProvider, ProviderCallOptions, ProviderTurn, ToolDefinition, ToolResult } from './provider.js';
-import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
+import { AGENT_MAX_OUTPUT_TOKENS, OUTPUT_LIMIT } from './provider.js';
 import { chooseToolCall, unansweredCallOutputs } from './function-calls.js';
 import {
   estimateRequestTokens,
@@ -10,12 +10,7 @@ import {
   type RateLimitCoordinator,
 } from './rate-limit.js';
 import { Logger } from '../logging/logger.js';
-import {
-  providerHeaders,
-  providerStatus,
-  withHostedProviderRequest,
-  HOSTED_PROVIDER_REQUEST_TIMEOUT_MS,
-} from './request-policy.js';
+import { providerHeaders, providerStatus, requestTimeoutMs, withHostedProviderRequest } from './request-policy.js';
 
 function toOpenAiTools(tools: ToolDefinition[]): OpenAI.Responses.FunctionTool[] {
   return tools.map((tool) => ({
@@ -52,7 +47,7 @@ export class OpenAIProvider implements LlmProvider {
   ) {
     // Same reasoning as AnthropicProvider: the SDK's own retry loop is blind to the reset
     // time in rate-limit headers, so we disable it and retry ourselves in send() instead.
-    this.client = new OpenAI({ apiKey, maxRetries: 0, timeout: HOSTED_PROVIDER_REQUEST_TIMEOUT_MS });
+    this.client = new OpenAI({ apiKey, maxRetries: 0 });
     this.model = model;
     this.logger = logger;
   }
@@ -82,8 +77,7 @@ export class OpenAIProvider implements LlmProvider {
         { role: 'system', content: params.systemPrompt },
         { role: 'user', content: userContent },
       ],
-      params.maxOutputTokens,
-      params.signal,
+      params,
     );
   }
 
@@ -104,13 +98,12 @@ export class OpenAIProvider implements LlmProvider {
         ],
       });
     }
-    return this.send(input, undefined, options?.signal);
+    return this.send(input, options);
   }
 
   private async send(
     input: OpenAI.Responses.ResponseInput,
-    maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS,
-    signal?: AbortSignal,
+    { maxOutputTokens = AGENT_MAX_OUTPUT_TOKENS, signal }: ProviderCallOptions = {},
   ): Promise<ProviderTurn> {
     const requestIndex = ++this.requestIndex;
     this.logger.debug('provider.request_started', 'OpenAI request started', {
@@ -130,13 +123,16 @@ export class OpenAIProvider implements LlmProvider {
     };
     if (this.lastResponseId) body.previous_response_id = this.lastResponseId;
 
+    const timeoutMs = requestTimeoutMs(maxOutputTokens);
     const result = await withHostedProviderRequest<{ data: OpenAI.Responses.Response; response: { headers: Headers } }>(
-      async (attemptSignal) => this.client.responses.create(body, { signal: attemptSignal }).withResponse(),
+      async (attemptSignal) =>
+        this.client.responses.create(body, { signal: attemptSignal, timeout: timeoutMs }).withResponse(),
       {
         provider: 'OpenAI',
         model: this.model,
         requestIndex,
         signal,
+        timeoutMs,
         logger: this.logger,
         beforeAttempt: (attemptSignal) =>
           this.rateLimits.acquire(
@@ -172,9 +168,17 @@ export class OpenAIProvider implements LlmProvider {
       rateLimit: rateLimitHeadersSummary(result.response.headers).trim() || undefined,
     });
 
-    this.lastResponseId = data.id;
-
     const output = data.output ?? [];
+    const text = output
+      .filter((item): item is OpenAI.Responses.ResponseOutputMessage => item.type === 'message')
+      .flatMap((item) => item.content)
+      .filter((part) => part.type === 'output_text')
+      .map((part) => (part.type === 'output_text' ? part.text : ''))
+      .join('');
+    const incompleteReason = data.incomplete_details?.reason;
+    if (incompleteReason === 'max_output_tokens') return { type: 'text', text, incompleteReason: OUTPUT_LIMIT };
+
+    this.lastResponseId = data.id;
     const functionCalls = output.filter(
       (item): item is OpenAI.Responses.ResponseFunctionToolCall => item.type === 'function_call',
     );
@@ -200,16 +204,6 @@ export class OpenAIProvider implements LlmProvider {
       return { type: 'tool_call', toolCall: chosen.toolCall };
     }
 
-    const text = output
-      .filter((item): item is OpenAI.Responses.ResponseOutputMessage => item.type === 'message')
-      .flatMap((item) => item.content)
-      .filter((part) => part.type === 'output_text')
-      .map((part) => (part.type === 'output_text' ? part.text : ''))
-      .join('');
-    return {
-      type: 'text',
-      text,
-      incompleteReason: data.incomplete_details?.reason ?? undefined,
-    };
+    return { type: 'text', text, incompleteReason };
   }
 }

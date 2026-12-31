@@ -88,6 +88,6 @@ test('an answer of the real SDK is read, asked of the API version that serves th
   });
   const provider = new GeminiProvider('test-key', 'gemini-flash-latest', undefined, new RateLimitCoordinator());
   const turn = await provider.start({ systemPrompt: 'system', tools: [], initialInput: 'hello' });
-  assert.deepEqual(turn, { type: 'text', text: 'done', incompleteReason: undefined });
+  assert.deepEqual(turn, { type: 'text', text: 'done' });
   assert.equal(new URL(urls[0]!).pathname, '/v1beta/models/gemini-flash-latest:generateContent');
 });

@@ -16,7 +16,13 @@ import { Logger } from '../../../src/logging/logger.js';
 import { Redactor } from '../../../src/security/redaction.js';
 import { UploadInputPolicy } from '../../../src/security/upload-inputs.js';
 import { PERSONAS } from '../../../src/agent/personas.js';
-import type { LlmProvider, ProviderTurn, ToolDefinition, ToolResult } from '../../../src/providers/provider.js';
+import {
+  OUTPUT_LIMIT,
+  type LlmProvider,
+  type ProviderTurn,
+  type ToolDefinition,
+  type ToolResult,
+} from '../../../src/providers/provider.js';
 
 class TextOnlyProvider implements LlmProvider {
   async start(_params: {
@@ -676,6 +682,38 @@ test('a failure in the middle of a later flow keeps the earlier flow and the ste
     assert.equal(result.flows.length, 1);
     assert.equal(result.history.filter((step) => step.toolCall?.name === 'click').length, 2, 'flow 2 had acted');
   });
+});
+
+test('an answer of the model that was cut off is no decision to stop', async () => {
+  const cutOff: ProviderTurn = { type: 'text', text: '', incompleteReason: OUTPUT_LIMIT };
+  const ofShop = async (turns: ProviderTurn[]) => {
+    let result: { stopReason: string; error?: string; flows: number } | undefined;
+    await withShop(async (page) => {
+      const { stopReason, error, flows } = await runAgentLoop(page, new ScriptedProvider(turns), { maxSteps: 8 });
+      result = { stopReason, error, flows: flows.length };
+    });
+    return result!;
+  };
+  const first = [clickTurn('1'), completeTurn('2')];
+
+  const nothingDone = await ofShop([...first, cutOff]);
+  assert.deepEqual([nothingDone.stopReason, nothingDone.flows], ['error', 1]);
+  assert.match(nothingDone.error!, /length limit/);
+
+  // The flow it was in is still asked for and kept, and so is the reason of the end.
+  const inFlow = await ofShop([...first, clickTurn('3'), cutOff, completeTurn('4')]);
+  assert.deepEqual([inFlow.stopReason, inFlow.flows], ['error', 2]);
+
+  // It goes on instead, and later stops by its own decision.
+  const goesOn = await ofShop([
+    ...first,
+    clickTurn('3'),
+    cutOff,
+    clickTurn('4'),
+    completeTurn('5'),
+    { type: 'text', text: 'Done.' },
+  ]);
+  assert.deepEqual([goesOn.stopReason, goesOn.error, goesOn.flows], ['agent_stopped', undefined, 2]);
 });
 
 test('a failure before anything was done is a result with no flows, not an exception', async () => {

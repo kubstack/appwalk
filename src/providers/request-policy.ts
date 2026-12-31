@@ -1,9 +1,15 @@
 import type { Logger } from '../logging/logger.js';
+import { AGENT_MAX_OUTPUT_TOKENS } from './provider.js';
 import { MAX_RATE_LIMIT_WAIT_MS, sleep } from './rate-limit.js';
 
 export const HOSTED_PROVIDER_REQUEST_TIMEOUT_MS = 60_000;
 export const HOSTED_PROVIDER_MAX_RETRIES = 2;
-export const HOSTED_PROVIDER_TOTAL_TIMEOUT_MS = HOSTED_PROVIDER_REQUEST_TIMEOUT_MS * (HOSTED_PROVIDER_MAX_RETRIES + 1);
+
+/** How long one attempt may take: an answer that may be longer than usual gets so much more time to be written. */
+export function requestTimeoutMs(maxOutputTokens: number): number {
+  return HOSTED_PROVIDER_REQUEST_TIMEOUT_MS * Math.max(1, maxOutputTokens / AGENT_MAX_OUTPUT_TOKENS);
+}
+
 /** 529 is Anthropic's "overloaded". */
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504, 529]);
 /** A response body is quoted in an error message only so far; the full text is in the debug log of the SDK. */
@@ -130,6 +136,8 @@ export async function withHostedProviderRequest<T>(
     requestIndex: number;
     signal?: AbortSignal;
     logger?: Logger;
+    /** How long one attempt may take. All of them together get as much as each could use up. */
+    timeoutMs?: number;
     /** Wait for account/project quota before each attempt. May return a release callback (e.g.
      * from a reservation-based rate limiter) that gets invoked once this attempt is done with
      * the budget it reserved, whether it succeeded, failed, or is about to be retried. */
@@ -138,21 +146,20 @@ export async function withHostedProviderRequest<T>(
     retryDelayMs?: (error: unknown, attempt: number) => number | undefined;
   },
 ): Promise<T> {
-  const deadline = Date.now() + HOSTED_PROVIDER_TOTAL_TIMEOUT_MS;
+  const { timeoutMs = HOSTED_PROVIDER_REQUEST_TIMEOUT_MS } = options;
+  const totalTimeoutMs = timeoutMs * (HOSTED_PROVIDER_MAX_RETRIES + 1);
+  const deadline = Date.now() + totalTimeoutMs;
 
   for (let attempt = 0; attempt <= HOSTED_PROVIDER_MAX_RETRIES; attempt++) {
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) {
-      throw new ProviderRequestError(
-        `${options.provider} request exceeded the ${HOSTED_PROVIDER_TOTAL_TIMEOUT_MS}ms total deadline.`,
-        {
-          provider: options.provider,
-          model: options.model,
-          requestIndex: options.requestIndex,
-          attempt,
-          retryable: false,
-        },
-      );
+      throw new ProviderRequestError(`${options.provider} request exceeded the ${totalTimeoutMs}ms total deadline.`, {
+        provider: options.provider,
+        model: options.model,
+        requestIndex: options.requestIndex,
+        attempt,
+        retryable: false,
+      });
     }
     let attemptSignal: AttemptSignal | undefined;
     let releaseQuota: (() => void) | undefined;
@@ -173,10 +180,7 @@ export async function withHostedProviderRequest<T>(
           },
         );
       }
-      attemptSignal = createAttemptSignal(
-        options.signal,
-        Math.min(HOSTED_PROVIDER_REQUEST_TIMEOUT_MS, requestRemainingMs),
-      );
+      attemptSignal = createAttemptSignal(options.signal, Math.min(timeoutMs, requestRemainingMs));
       // The external signal can abort in the gap between creating this attempt's signal and
       // `operation` attaching its own abort listener — by then the abort event has already fired
       // and a listener added after the fact will never see it, hanging the operation forever. Fail

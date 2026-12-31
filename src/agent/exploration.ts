@@ -3,7 +3,13 @@ import { faultLabelOf } from '../browser/page-faults.js';
 import { openStartPage } from '../browser/open-page.js';
 import { captureScreenshot } from '../browser/screenshot.js';
 import { toStepResult } from '../browser/snapshot.js';
-import type { LlmProvider, ProviderTurn, ToolCall, ToolDefinition } from '../providers/provider.js';
+import {
+  OUTPUT_LIMIT,
+  type LlmProvider,
+  type ProviderTurn,
+  type ToolCall,
+  type ToolDefinition,
+} from '../providers/provider.js';
 import { containsRedactedValue, defaultRedactor, REDACTED_VALUE, type Redactor } from '../security/redaction.js';
 import type { ExpectationObservation, StepResult } from '../types.js';
 import { actionLabel } from './steps.js';
@@ -82,6 +88,8 @@ export class Exploration {
   private invalidFlowCompletes = 0;
   /** The model has ended the exploration, and at most completes the flow it is in. */
   private ending = false;
+  /** Why the last answer of the model ended before the model was done with it. It then did not decide to stop. */
+  private brokenOff: string | undefined;
   /** What was measured about the look of the application, for a persona that judges it. */
   private readonly look: LookSurvey | undefined;
   /** How much of what was left out the model has been told in its current conversation. */
@@ -152,13 +160,14 @@ export class Exploration {
       if (ending) {
         await this.completeFlow(flow, ending);
         if (this.stepsRemaining <= 0) return this.result('completed');
-        if (this.ending) return this.result('agent_stopped');
+        if (this.ending) return this.endedByModel('agent_stopped');
         // Leftover budget after a flow ending must not just go unused.
         ({ turn, flow } = await this.startNextFlow(systemPrompt, initialUrl, flow, firstOfNext));
         continue;
       }
       // A final provider turn may still classify the last observed browser state as a
       // completed flow, but it must never be allowed to execute another browser action, except for the check it was sent back for.
+      if (turn.type === 'text' && turn.incompleteReason) this.brokenOff = turn.incompleteReason;
       if (turn.type === 'text' || (this.actionCount >= maxSteps && !flow.ending)) {
         const next: ProviderTurn | undefined = await this.requestReport(systemPrompt, flow, turn);
         if (next) {
@@ -190,6 +199,17 @@ export class Exploration {
       sharedAddress: this.shared.found,
       finalPage: this.page,
     };
+  }
+
+  /** The end of an exploration to which the model said nothing more. One that was cut off is no decision to stop, so what
+   * is left untested has another reason, which the user has to know. */
+  private endedByModel(stopReason: LoopStopReason): LoopResult {
+    if (this.brokenOff === undefined) return this.result(stopReason);
+    throw new Error(
+      this.brokenOff === OUTPUT_LIMIT
+        ? 'The model reached the length limit of one answer before it said what to do next, also when it was asked again with a higher limit.'
+        : `The answer of the model ended before it said what to do next (${this.brokenOff}).`,
+    );
   }
 
   private get stepsRemaining(): number {
@@ -414,7 +434,7 @@ export class Exploration {
       actionCount: this.actionCount,
       exhausted,
     });
-    return this.result(exhausted ? 'budget_exhausted' : 'agent_stopped');
+    return this.endedByModel(exhausted ? 'budget_exhausted' : 'agent_stopped');
   }
 
   /** The checked input of a `flowComplete` call. Invalid ones in a row are counted, as nothing else bounds them. */
@@ -535,7 +555,10 @@ export class Exploration {
     const { logger, maxSteps, recorder, getBlockedRequests } = this.options;
     // Any other tool call spends action budget, so it bounds the run itself and ends a streak of invalid endings.
     this.invalidFlowCompletes = 0;
-    if (!belongsToCheck({ type: 'tool_call', toolCall })) this.ending = false;
+    if (!belongsToCheck({ type: 'tool_call', toolCall })) {
+      this.ending = false;
+      this.brokenOff = undefined;
+    }
     const action = `Action ${String(this.actionCount + 1).padStart(String(maxSteps).length, ' ')}/${maxSteps}`;
     const context = { flowIndex: flow.index, stepIndex: this.actionCount, tool: toolCall.name };
     logger?.verbose(`${action}: ${actionDescription(toolCall.name, toolCall.input)}`);
