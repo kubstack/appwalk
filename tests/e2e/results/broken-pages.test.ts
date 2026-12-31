@@ -8,8 +8,8 @@ import test from 'node:test';
 import { listen, runCli, scriptedModel, type ScriptedStep } from '../scripted-model.js';
 import { call } from './problem-report.js';
 
-/** The browsers that this test file started, and no other one on the computer. */
-function ownBrowsers(): number[] {
+/** The browser processes that this test file started, and no other one on the computer. */
+function ownProcesses(): Array<{ pid: number; args: string }> {
   const processes = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' })
     .trim()
     .split('\n')
@@ -21,16 +21,21 @@ function ownBrowsers(): number[] {
     const found = processes.find((candidate) => candidate.pid === pid);
     return found !== undefined && (found.parent === process.pid || descendsFromHere(found.parent));
   };
-  return processes
-    .filter(({ pid, args }) => /chrom|headless/i.test(args) && !args.includes('--type=') && descendsFromHere(pid))
-    .map(({ pid }) => pid);
+  return processes.filter(({ pid, args }) => /chrom|headless/i.test(args) && descendsFromHere(pid));
 }
 
-function killBrowser(): void {
-  for (const pid of ownBrowsers()) process.kill(pid, 'SIGKILL');
+function kill(isMeant: (args: string) => boolean): void {
+  for (const { pid, args } of ownProcesses()) if (isMeant(args)) process.kill(pid, 'SIGKILL');
 }
 
-const OUT_OF_MEMORY = 'const kept = []; for (;;) kept.push(new Array(3e6).fill(Math.random()))';
+const killBrowser = () => kill((args) => !args.includes('--type='));
+
+/** The page crashes while it handles the click. It waits for the answer, so the click cannot be over before. Running it
+ * out of memory would take a slow computer longer than the time after which a page counts as frozen. */
+const CRASHING: Shop = {
+  onExport: "const request = new XMLHttpRequest(); request.open('GET', '/export', false); request.send();",
+  onRequest: () => kill((args) => args.includes('--type=renderer')),
+};
 
 interface Shop {
   /** What the button "Export" does. */
@@ -91,12 +96,9 @@ const flowsOf = (run: { flows: Array<{ title: string; replayConfirmed: boolean }
   run.flows.map(({ title, replayConfirmed }) => [title, replayConfirmed]);
 
 test('a page that crashes again is a confirmed problem with its action, and the persona goes on', async () => {
-  const { json, run, html, code, log } = await walk(
-    { onExport: OUT_OF_MEMORY },
-    [exporting, ...buying('Buy a thing')],
-    3,
-    ['--screenshots'],
-  );
+  const { json, run, html, code, log } = await walk(CRASHING, [exporting, ...buying('Buy a thing')], 3, [
+    '--screenshots',
+  ]);
   assert.deepEqual(
     json.findings.map(({ status, title, summary }: Record<string, string>) => ({ status, title, summary })),
     [
@@ -123,7 +125,7 @@ test('a page that crashes again is a confirmed problem with its action, and the 
 
 test('every later flow is told what broke a page, not only the one right after it', async () => {
   const { run, requests, log } = await walk(
-    { onExport: OUT_OF_MEMORY },
+    CRASHING,
     [exporting, ...buying('Buy a thing'), ...buying('Buy another thing')],
     5,
   );
