@@ -121,7 +121,7 @@ export class RunSession {
   signsInEveryFlow = false;
   /** The page the first flow starts on, as long as nothing has told yet whether the login outlives it. */
   private firstStart: PageView | undefined;
-  /** Off during the run's setup, which is neither guarded nor recorded. */
+  /** Off during the run's setup, which is not recorded, and guarded only when it does not sign in. */
   private servicesReady = false;
 
   constructor(
@@ -169,6 +169,8 @@ export class RunSession {
     const context = await lifecycle.createContext(browser);
     const page = await lifecycle.createPage(context);
     attachPopupDetection(page, logger, this.tabRegistryHandle);
+    // Only a sign-in has to send something before the rules apply.
+    if (!this.signsInWithPassword) await installDestructiveActionGuard(context, this.guardOptions);
     await logger.task('Navigating to application URL', () => navigateOrLogin(page, args, false, args.url, logger));
     const baselineStorageState = await context.storageState({ indexedDB: true });
     if (this.signsInWithPassword) this.firstStart = await viewOf(page);
@@ -229,6 +231,7 @@ export class RunSession {
 
   private async visitorView(browser: Browser, address: string): Promise<PageView> {
     const context = await this.lifecycle.createContext(browser);
+    await installDestructiveActionGuard(context, this.guardOptions);
     try {
       const page = await this.lifecycle.createPage(context);
       await openAsVisitor(page, address);

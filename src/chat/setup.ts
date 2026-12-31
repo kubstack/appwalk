@@ -167,5 +167,7 @@ function describeChanges({ allowDestructive, safetyRules }: CliArgs): string {
   const blocked = safetyRules?.block?.length ? `; never reaches ${safetyRules.block.join(', ')}` : '';
   if (allowDestructive) return `everything a visitor of the site can change${blocked}`;
   const allowed = safetyRules?.allow ?? [];
-  return `${allowed.length > 0 ? `only what is sent to ${allowed.join(', ')}` : 'nothing, it only reads'}${blocked}`;
+  const [what, rest] =
+    allowed.length > 0 ? [`only what is sent to ${allowed.join(', ')}`, 'else '] : ['nothing, it only reads', ''];
+  return `${what}; whatever ${rest}could change something there is stopped and not tried${blocked}`;
 }

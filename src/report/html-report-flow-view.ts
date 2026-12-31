@@ -183,19 +183,22 @@ const renderRequests = (requests: string[]): string =>
   `<ul class="issues">${requests.map((request) => `<li><code>${escapeHtml(request)}</code></li>`).join('')}</ul>`;
 
 /** What to do when a flow was meant to save something and the safety policy stopped it. */
-function renderSavingAdvice(requests: string[]): string {
+function renderSavingAdvice(requests: string[], sharedAddress?: string): string {
+  if (sharedAddress !== undefined && requests.includes(sharedAddress)) {
+    return '<p>The application seems to send almost everything to this one address, so allowing it lets everything through, deleting included. Run Appwalk on a test copy of the application with <code>safety.allowDestructive</code>. The flow can then be confirmed and become a test.</p>';
+  }
   const [address, it] = requests.length === 1 ? ['this address', 'it'] : ['these addresses', 'them'];
   return `<p>If something should have been saved, let ${address} through on a test copy of the application: name ${it} in <code>safety.allow</code> and run Appwalk again. The flow can then be confirmed and become a test.</p>`;
 }
 
 /** What the safety policy stopped in a flow that came to nothing, as its likely reason, and what to do about it. */
-function renderStopped(requests: string[]): string {
+function renderStopped(requests: string[], sharedAddress?: string): string {
   const stopped = requests.length === 1 ? 'a request' : 'requests';
-  return `<p>The safety policy stopped ${stopped} on the way, which may be the reason:</p>${renderRequests(requests)}${renderSavingAdvice(requests)}`;
+  return `<p>The safety policy stopped ${stopped} on the way, which may be the reason:</p>${renderRequests(requests)}${renderSavingAdvice(requests, sharedAddress)}`;
 }
 
 /** Why a replay did not confirm a flow: the reason first, then where it stopped and what the page looked like. */
-function renderReplayFailure(failure: ReplayFailure, heading: string): string {
+function renderReplayFailure(failure: ReplayFailure, heading: string, sharedAddress?: string): string {
   const where = [
     failure.cause ? `cause: ${escapeHtml(failure.cause)}` : '',
     failure.step !== undefined
@@ -212,7 +215,9 @@ function renderReplayFailure(failure: ReplayFailure, heading: string): string {
   if (failure.changedData)
     return `<h4>${heading}</h4>${renderChangedData(failure.changedData)}${renderFold('Where the replay stopped', ending + lastPage)}`;
   // Without a failed step the reason already names what was not sent.
-  const advice = failure.notSent && (failure.step === undefined ? renderSavingAdvice : renderStopped)(failure.notSent);
+  const advice =
+    failure.notSent &&
+    (failure.step === undefined ? renderSavingAdvice : renderStopped)(failure.notSent, sharedAddress);
   return `<h4>${heading}</h4>${ending}${advice ?? ''}${lastPage && renderFold('Page when replay stopped', lastPage)}`;
 }
 
@@ -221,18 +226,18 @@ export function renderSteps(steps: ReportStep[]): string {
 }
 
 /** What was not sent in a flow that otherwise repeated, and what the reader can do about it. */
-function renderNotSent(requests: string[]): string {
+function renderNotSent(requests: string[], sharedAddress?: string): string {
   const [these, it] = requests.length === 1 ? ['this request', 'it'] : ['these requests', 'them'];
   return `<h4>What was not sent</h4>${renderRequests(requests)}
     <p>The safety policy stopped ${these} to the application. The page came to the same result without ${it}, but Appwalk cannot tell whether something should have been saved.</p>
-    ${renderSavingAdvice(requests)}
+    ${renderSavingAdvice(requests, sharedAddress)}
     <p class="muted">If nothing depends on ${it}, such as visit statistics, name the address in <code>safety.ignoreBlocked</code>. It is still not sent, and the flow can be confirmed in the next run.</p>`;
 }
 
 /** Why a flow that did not verify while exploring is not confirmed. */
-function renderUnverified(steps: ReportStep[]): string {
+function renderUnverified(steps: ReportStep[], sharedAddress?: string): string {
   const notSent = [...new Set(steps.flatMap((step) => step.notSent ?? []))];
-  return `<p>The persona did not reach a result that could be verified, so there was nothing to confirm.</p>${notSent.length > 0 ? renderStopped(notSent) : ''}`;
+  return `<p>The persona did not reach a result that could be verified, so there was nothing to confirm.</p>${notSent.length > 0 ? renderStopped(notSent, sharedAddress) : ''}`;
 }
 
 /** What is wrong, first on the page. The badge above says how sure it is, unless the flow tells of more than one thing. */
@@ -276,7 +281,8 @@ function renderPicture({ step, failedCheck }: ReportPicture, jpeg: string, title
 }
 
 /** What the reader has to know about a flow before its steps: what was done, and why it is not settled. */
-function renderStory({ flow, state }: FlowView): string {
+function renderStory({ flow, state, run }: FlowView): string {
+  const { sharedAddress } = run.run.safety;
   const parts: string[] = [];
   const suspected = flow.finding?.status === 'suspected';
   if (flow.summary && flow.summary !== 'No flow summary provided.') {
@@ -286,13 +292,13 @@ function renderStory({ flow, state }: FlowView): string {
   const failure = flow.finding?.failure ? summarizeReason(flow.finding.failure) : undefined;
   if (failure && failure !== (flow.replayFailure && summarizeReason(flow.replayFailure.reason))) {
     parts.push(`<h4>${heading}</h4><p>${escapeHtml(failure)}</p>`);
-    if (flow.replayFailure) parts.push(renderReplayFailure(flow.replayFailure, 'How the replay ended'));
+    if (flow.replayFailure) parts.push(renderReplayFailure(flow.replayFailure, 'How the replay ended', sharedAddress));
   } else if (flow.replayFailure) {
-    parts.push(renderReplayFailure(flow.replayFailure, heading));
+    parts.push(renderReplayFailure(flow.replayFailure, heading, sharedAddress));
   } else if (state === 'open' && !flow.discoveryVerified) {
-    parts.push(`<h4>${heading}</h4>${renderUnverified(flow.steps)}`);
+    parts.push(`<h4>${heading}</h4>${renderUnverified(flow.steps, sharedAddress)}`);
   }
-  if (flow.repeatedWithout) parts.push(renderNotSent(flow.repeatedWithout));
+  if (flow.repeatedWithout) parts.push(renderNotSent(flow.repeatedWithout, sharedAddress));
   parts.push(renderRuntimeIssues(flow.runtimeIssues, 'Browser errors during replay'));
   return parts.join('');
 }

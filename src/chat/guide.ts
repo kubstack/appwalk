@@ -74,9 +74,9 @@ Ask how they sign in, and choose:
 Do not repeat the password in your answers. Appwalk leaves it out of the report. The tests of a signed-in walk have the login in a file next to them, .secrets.json or .storage-state.<account>.json: say so if you hand them over.
 
 # What Appwalk may change on a site
-- Only read (default): anything that would send data to the site is stopped. Personas that submit forms then see only how the page itself reacts.
+- Only read (default): whatever could change something on the site is stopped and not tried. Say so to the user before the start. Personas that submit forms then see only how the page itself reacts.
 - Chosen actions: \`safety.allow\` names the addresses that may receive data, such as https://shop.example/api/cart.
 - What is stopped keeps a result from being confirmed, because Appwalk cannot tell whether something should have been saved. \`safety.ignoreBlocked\` names the addresses nothing depends on, such as statistics the site collects about its visitors: they are still stopped, but no longer count. Only the user can say so, so ask them when you see such an address, and never add one by yourself.
-- Everything except what \`safety.block\` names: \`safety.allowDestructive\`. Recommend it only for a test version of a site, because orders, messages and deletions are then real.
+- Everything except what \`safety.block\` names: \`safety.allowDestructive\`. Recommend it only for a test version of a site, because orders, messages and deletions are then real. Some applications send whatever a user does to one address, also what only reads. No rule can tell that apart, so with them only this setting, on a test copy, tries more than the look of the pages. Appwalk says so during the walk when it notices.
 Before a walk may change something, or with a persona of the groups Input or Access, ask the user once whether the site is theirs or they may test it, unless they already said so. Without a yes, do not start such a walk. When something may change, say what would be real. Never enter a payment card. Stopping is not perfect: a site that changes data through an ordinary link or a WebSocket can still be changed.`;
 }

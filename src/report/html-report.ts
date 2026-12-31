@@ -12,6 +12,7 @@ import {
 } from './html-report-model.js';
 import { renderFlowsView, renderPersonasView, renderRunPage } from './html-report-persona-view.js';
 import { renderProblemsView } from './html-report-problem-view.js';
+import { notTried } from './not-tried.js';
 import { REPORT_SCRIPT } from './html-report-script.js';
 import { renderTestsView } from './html-report-test-view.js';
 import { hasVariants, renderVariantsView } from './html-report-variant-view.js';
@@ -36,7 +37,7 @@ function headline(view: ReportView): string {
   }
   if (bad > 0) return `${plural(bad, 'confirmed problem')}${check > 0 ? `, ${check} to check` : ''}`;
   if (check > 0) return `${plural(check, 'problem')} to check`;
-  return 'No problems found';
+  return notTried(report).actions.length > 0 ? 'No problems found, but not everything was tried' : 'No problems found';
 }
 
 /** How the flows ended, as a bar in proportion and as numbers that lead to the flows behind them. */

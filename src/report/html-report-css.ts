@@ -80,7 +80,7 @@ export const REPORT_CSS = `
   .problem{ margin-bottom:28px; padding:14px 16px; border-radius:10px; background:color-mix(in srgb,var(--check) 13%,var(--bg)); overflow-wrap:anywhere; }
   .problem.bad{ background:color-mix(in srgb,var(--bad) 10%,var(--bg)); }
   .problem h4, .wrong h4:first-child{ margin-top:0; }
-  .problem p + p, .problem ul{ margin-top:6px; }
+  .problem p + p, .problem ul, .problem ul + p{ margin-top:6px; }
   .problem ul{ padding-left:20px; }
   .changed{ width:100%; margin:14px 0; border-collapse:collapse; table-layout:fixed; }
   .changed th, .changed td{ padding:8px 16px 8px 0; border-bottom:1px solid var(--line); color:var(--muted); text-align:left; vertical-align:top; }

@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 import { pageContent } from '../agent/page-content.js';
 import { isApplicationError } from '../evidence/application-error.js';
-import { distinctRequests } from '../safety/guard.js';
 import type {
   ExecutionReport,
   ReportFinding,
@@ -12,6 +11,7 @@ import type {
 } from '../report/contract.js';
 import { type CheckStep, decidingChecks, expectationLabel, isCheck } from '../report/expectation-results.js';
 import { flowState } from '../report/html-report-model.js';
+import { notTried } from '../report/not-tried.js';
 
 const SHOWN_ERRORS = 5;
 
@@ -163,20 +163,16 @@ function describeErrors({ runs }: ExecutionReport): string {
   return `${pageContent(distinct.slice(0, SHOWN_ERRORS).join('\n'))}${more}`;
 }
 
-function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
+function describeLimits(report: ExecutionReport): string[] {
+  const { summary, runs, issues } = report;
   const exhausted = runs.filter((run) => run.exhausted).map(({ name }) => name);
-  const notSent = distinctRequests(runs.flatMap((run) => run.safety.samples));
   const leftOut = [...new Set(runs.flatMap((run) => run.safety.leftOutSites ?? []))];
   return [
     ...(summary.cancelled ? ['- It was stopped before the end, so the results are partial.'] : []),
     ...(exhausted.length > 0
       ? [`- The actions ran out before the last thing was finished: ${exhausted.join(', ')}.`]
       : []),
-    ...(summary.safetyBlockedRequests > 0
-      ? [
-          `- ${summary.safetyBlockedRequests} request(s) were stopped by the safety settings, so what depends on them is untested: ${notSent.join(', ')}. Tell the user what was not sent. If something should have been saved there, offer to walk again with the address in \`safety.allow\`, on a test copy of the site, because what is saved is then real. If they say that nothing depends on an address, such as statistics of visits, offer to walk again with it in \`safety.ignoreBlocked\`: it is still not sent, but what repeats without it is confirmed.`,
-        ]
-      : []),
+    ...(summary.safetyBlockedRequests > 0 ? [describeNotTried(report)] : []),
     ...(leftOut.length > 0
       ? [
           `- The pages were shown without what they load from other sites: ${leftOut.join(', ')}. A problem with looks or a missing function may come only from that. Tell the user.`,
@@ -188,4 +184,18 @@ function describeLimits({ summary, runs, issues }: ExecutionReport): string[] {
     ...runs.flatMap((run) => (run.error ? [`- ${run.name} failed: ${pageContent(run.error)}`] : [])),
     ...issues.map(({ message }) => `- ${message}`),
   ];
+}
+
+/** What the safety settings kept from being tried, and how it can be. */
+function describeNotTried(report: ExecutionReport): string {
+  const { actions, requests, sharedAddresses } = notTried(report);
+  const tried = actions.map(({ action, target }) => [action, target].filter(Boolean).join(' '));
+  return [
+    `- ${report.summary.safetyBlockedRequests} request(s) were stopped by the safety settings, so what depends on them is untested: ${requests.join(', ')}.`,
+    ...(tried.length > 0 ? [`Not known is what these actions do: ${tried.join('; ')}.`] : []),
+    'Tell the user what was not tried.',
+    sharedAddresses.length > 0
+      ? `This application seems to send almost everything to one address, also what only reads: ${sharedAddresses.join(', ')}. So this walk could find little. Say so, and offer to walk again with \`safety.allowDestructive\`, only on a test copy of the site with made-up data. Do not offer \`safety.allow\` with that address: it would let through everything too, deleting included.`
+      : 'If something should have been saved there, offer to walk again with the address in `safety.allow`, on a test copy of the site, because what is saved is then real. If they say that nothing depends on an address, such as statistics of visits, offer to walk again with it in `safety.ignoreBlocked`: it is still not sent, but what repeats without it is confirmed.',
+  ].join(' ');
 }

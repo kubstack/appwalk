@@ -294,6 +294,9 @@ export interface ReportSafety {
   /** The other sites pages wanted to load from but `safety.loadOnlyFrom` does not name, each with what was left out. A
    * page without its styles or scripts may look or behave differently. */
   leftOutSites?: string[];
+  /** Set when almost every action needed this one request ("POST" and the address) and the policy stopped it: the
+   * application seems to send reading and writing alike to one address, so no rule can tell them apart. */
+  sharedAddress?: string;
 }
 
 export type ReportStopReason =

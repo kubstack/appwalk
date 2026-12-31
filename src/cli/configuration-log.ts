@@ -56,7 +56,9 @@ export function resolvedRuns(args: CliArgs): ResolvedRunLog[] {
 export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnabled: boolean): string {
   const runs = resolvedRuns(args);
   const shown = (text: string): string => redactor.text(oneLine(text));
-  const safety = args.allowDestructive ? 'destructive requests allowed' : `only ${SAFE_METHODS_TEXT} pass`;
+  const safety = args.allowDestructive
+    ? 'destructive requests allowed'
+    : `only ${SAFE_METHODS_TEXT} pass, what could change the application is stopped and not tried`;
 
   const rows: ArtifactRow[] = [
     { label: 'source', value: args.configPath ?? 'CLI arguments' },

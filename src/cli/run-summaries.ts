@@ -99,6 +99,7 @@ export function summarizeSafety(
   rawEvents: SafetyEvent[],
   rawRedirects: SafetyEvent[],
   origins: ReadonlySet<string>,
+  sharedAddress?: string,
 ): ReportSafety {
   const events = rawEvents.filter((event) => countsAgainstRun(event, origins));
   const byMethod: Record<string, number> = {};
@@ -115,6 +116,7 @@ export function summarizeSafety(
     redirectedPastRules: redirects.length,
     redirectSamples: distinctSamples(redirects, 20),
     ...(leftOut.length > 0 ? { leftOutSites: leftOut } : {}),
+    ...(sharedAddress ? { sharedAddress } : {}),
   };
 }
 

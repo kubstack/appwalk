@@ -5,6 +5,7 @@ import { verificationModesFor } from '../agent/verification.js';
 import type { TabRegistryHandle } from '../agent/tools.js';
 import type { BrowserLifecycle } from '../browser/actions.js';
 import { openStartPage } from '../browser/open-page.js';
+import { isEmptyFault } from '../browser/page-faults.js';
 import type { FlowResult } from '../agent/loop.js';
 import type { CliArgs } from './args.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
@@ -99,10 +100,22 @@ type ReplayStart = Pick<
 /** The first flow re-runs the real setup (login or supplied session), which proves a clean browser can get in at all.
  * Every later flow starts from that setup's baseline, as it did in exploration, unless the baseline signs nobody in. */
 function repeatsSetup({ args, flowIndex, signInAgain }: ReplayStart): boolean {
-  const { storageStatePath: storageState, email, password } = args;
-  return (
-    flowIndex === 0 || (signInAgain === true && resolveAuthMethod({ storageState, email, password }) === 'credentials')
-  );
+  return flowIndex === 0 || (signInAgain === true && signsInWithPassword(args));
+}
+
+function signsInWithPassword({ storageStatePath: storageState, email, password }: CliArgs): boolean {
+  return resolveAuthMethod({ storageState, email, password }) === 'credentials';
+}
+
+/** Puts a new context under the safety rules before its first page opens, unless it signs in there: that has to send
+ * something, and the rules follow right after it. */
+export async function guardReplayStart(
+  context: BrowserContext,
+  start: ReplayStart,
+  options: SafetyRequestOptions,
+): Promise<void> {
+  if (repeatsSetup(start) && signsInWithPassword(start.args)) return;
+  await installDestructiveActionGuard(context, options);
 }
 
 export function replayStorage(start: ReplayStart): FlowBaselineState | string | undefined {
@@ -162,6 +175,8 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
   });
   const replayContext = await browserLifecycle.createContext(initialBrowser, replayStorage(input));
   trackedContexts.add(replayContext);
+  await guardReplayStart(replayContext, input, guardOptions);
+  const blockedBefore = getBlockedRequests?.().length ?? 0;
   const replayPage = await browserLifecycle.createPage(replayContext);
 
   let replayResult: ReplayResult | undefined;
@@ -177,6 +192,7 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
     if (args.trace) {
       traceSession = await createTraceSession(replayContext, joinTracePath(args, runId, flowIndex), flowLogger);
     }
+    const openedInFull = (getBlockedRequests?.().length ?? 0) === blockedBefore;
     runtimeServicesReady = true;
     await browserLifecycle.prepareContext(replayContext);
     await browserLifecycle.preparePage(replayPage);
@@ -204,6 +220,8 @@ export async function executeReplay(input: ReplayExecutionInput): Promise<Replay
       { safety: guardOptions, browserRestartHooks: traceSession, browserLifecycle, uploadInputs },
       input.createdNumbers,
     );
+    // A page that could not ask for its content is empty because of Appwalk.
+    if (!openedInFull) replayResult.pageFaults = replayResult.pageFaults.filter(({ fault }) => !isEmptyFault(fault));
     const activeBrowser = replayResult.finalPage.context().browser();
     if (activeBrowser && activeBrowser !== replayBrowser) replayBrowser = activeBrowser;
     return { replayBrowser, replayResult, replayRecorder };
