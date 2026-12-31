@@ -8,6 +8,7 @@ import type { EvidenceEntry } from '../evidence/log.js';
 import type { ReportStopReason } from '../report/contract.js';
 import type { ResponseFixture, ResponseVariant } from '../response/variants.js';
 import type { CreatedNumberSource } from '../verify/created-numbers.js';
+import type { LastingLocators } from '../verify/lasting-names.js';
 import { codegenStartUrl, fixtureBaseId } from './run-types.js';
 
 export interface DiscoveryManifestFlow {
@@ -25,6 +26,8 @@ export interface DiscoveryManifestFlow {
   ownNames?: string[];
   /** The numbers of the records it created and used, with where its test reads the new ones. */
   createdNumbers?: CreatedNumberSource[];
+  /** What lasts of the names its steps look for (see `findLastingLocators`), by the locator with the whole name. */
+  lastingLocators?: LastingLocators;
   responseFixtures?: ResponseFixture[];
   origin?: 'discovered' | 'derived';
   sourceFlowId?: number;
@@ -118,6 +121,7 @@ export function flowsFromManifest(
       startUrl: codegenStartUrl(flow.runFlowIndex, flow.startUrl, accounts[run.account]?.loginUrl),
       ownNames: flow.ownNames,
       createdNumbers: flow.createdNumbers,
+      lastingLocators: flow.lastingLocators,
       responseFixtures: flow.responseFixtures,
       origin: flow.origin,
       fixtureBaseId: fixtureBaseId(flow.runId, flow.runFlowIndex),

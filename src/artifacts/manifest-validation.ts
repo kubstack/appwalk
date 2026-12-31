@@ -189,6 +189,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'startUrl',
         'ownNames',
         'createdNumbers',
+        'lastingLocators',
         'responseFixtures',
         'origin',
         'sourceFlowId',
@@ -224,6 +225,12 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
       arrayAt(item.createdNumbers, `${flowPath}.createdNumbers`, issues)?.forEach((source, position) =>
         validateCreatedNumber(source, `${flowPath}.createdNumbers[${position}]`, issues),
       );
+    }
+    if (has(item, 'lastingLocators')) {
+      const lasting = recordAt(item.lastingLocators, `${flowPath}.lastingLocators`, issues);
+      if (lasting)
+        for (const locator of Object.keys(lasting))
+          requiredString(lasting, locator, `${flowPath}.lastingLocators`, issues);
     }
     if (has(item, 'responseFixtures')) {
       const fixtures = arrayAt(item.responseFixtures, `${flowPath}.responseFixtures`, issues);

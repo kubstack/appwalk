@@ -12,3 +12,13 @@ export function anyCase(value: string): string {
     })
     .join('');
 }
+
+/**
+ * A pattern for a text that may go over several elements. What a page shows with a gap can be two elements next to each
+ * other, and their text has no space between them. Between two digits the space has to be there: "1 5" is not "15".
+ */
+export function acrossElements(text: string): string {
+  return escapeRegExp(text.trim())
+    .replace(/(?<=\d)\s+(?=\d)/g, '\\s+')
+    .replace(/\s+/g, '\\s*');
+}

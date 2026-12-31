@@ -4,6 +4,7 @@ import { chromium, type Page } from 'playwright';
 import { expect } from 'playwright/test';
 import { executeToolCall, verifyExpectation, type ExpectationCheck } from '../../../src/agent/tools.js';
 import { generateSpec } from '../../../src/codegen/spec.js';
+import type { ExpectationObservation } from '../../../src/types.js';
 
 // A check the run reports as met becomes an assertion in the generated test, and a check it reports as violated
 // would fail there. Both must read the page the same way, or a test fails on a page the run saw pass, or the run
@@ -55,14 +56,18 @@ async function withPage(run: (page: Page) => Promise<void>): Promise<void> {
   }
 }
 
-/** The test generated for a flow with this check, had the run reported it met. */
-function generatedTest(check: Omit<ExpectationCheck, 'expectationIndex'>): string {
+/** The test generated for a flow with this check, had the run reported it met or as observed. */
+function generatedTest(
+  check: Omit<ExpectationCheck, 'expectationIndex'>,
+  observed: Partial<ExpectationObservation> = {},
+): string {
   return generateSpec(
     [
       {
         name: 'Flow',
         // Keeps the numbers of the check as they are, so that both sides look for the same.
         checksUserExpectations: true,
+        reportsProblem: observed.status === 'violated',
         entries: [
           {
             index: 0,
@@ -72,7 +77,7 @@ function generatedTest(check: Omit<ExpectationCheck, 'expectationIndex'>): strin
             result: {
               url: 'https://shop.example/orders',
               snapshot: '',
-              expectation: { expectationIndex: 1, status: 'met', detail: '', ...check },
+              expectation: { expectationIndex: 1, status: 'met', detail: '', ...observed, ...check },
             },
             network: [],
             console: [],
@@ -84,8 +89,11 @@ function generatedTest(check: Omit<ExpectationCheck, 'expectationIndex'>): strin
   );
 }
 
-function generatedAssertion(check: Omit<ExpectationCheck, 'expectationIndex'>): string {
-  const spec = generatedTest(check);
+function generatedAssertion(
+  check: Omit<ExpectationCheck, 'expectationIndex'>,
+  observed?: Partial<ExpectationObservation>,
+): string {
+  const spec = generatedTest(check, observed);
   const line = spec
     .split('\n')
     .find(
@@ -121,6 +129,50 @@ test('every kind of check is met in the run exactly when its generated assertion
         `${JSON.stringify(check)} was ${observed.status} in the run; generated: ${statement}`,
       );
     }
+  });
+});
+
+test('a text over several elements is found in the run and in the generated test alike', async () => {
+  const row = (...parts: string[]) =>
+    `<main><div style="display: flex">${parts.map((part) => `<span>${part}</span>`).join('')}</div></main>`;
+  await withPage(async (page) => {
+    const look = async (value: string) => {
+      const check = { assertion: 'containsText', locator: 'main', value } as const;
+      const observed = (await verifyExpectation(page, { expectationIndex: 1, ...check }, 300)).expectation!;
+      return { status: observed.status, assertion: generatedAssertion(check, observed) };
+    };
+    await page.setContent(row('due', '290 days ago'));
+
+    const spread = await look('due 290 days ago');
+    assert.equal(spread.status, 'met');
+    assert.ok(await generatedAssertionPasses(page, spread.assertion, true), spread.assertion);
+    const single = await look('290 days ago');
+    assert.match(single.assertion, /toContainText\('290 days ago'\)/, 'one element says it all');
+
+    const wrong = await look('due 293 days ago');
+    assert.equal(wrong.status, 'violated');
+    assert.equal(await generatedAssertionPasses(page, wrong.assertion, false), false);
+    await page.setContent(row('due', '293 days ago'));
+    assert.ok(await generatedAssertionPasses(page, wrong.assertion, true), 'the test passes once the problem is fixed');
+
+    await page.setContent(row('Seats 15', 'free'));
+    assert.equal((await look('Seats 1 5 free')).status, 'violated', 'two numbers are not one');
+  });
+});
+
+test('a locator of a text over several elements is unknown and says how to check it', async () => {
+  await withPage(async (page) => {
+    await page.setContent(
+      '<main><p style="display: flex"><span>and/or</span><span>due today</span></p><p hidden><b>Not</b><i>shown</i></p></main>',
+    );
+    const visible = async (text: string) =>
+      (await verifyExpectation(page, { expectationIndex: 1, assertion: 'visible', locator: `text="${text}"` }, 300))
+        .expectation!;
+    const spread = await visible('and/or due today');
+    assert.equal(spread.status, 'unknown');
+    assert.match(spread.detail, /over several elements.*containsText/);
+    for (const text of ['due today and/or', 'and/or due', 'Not shown'])
+      assert.equal((await visible(text)).status, 'violated', text);
   });
 });
 

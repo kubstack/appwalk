@@ -2,6 +2,7 @@ import type { EvidenceEntry } from '../evidence/log.js';
 import type { ResponseFixture, ResponseVariant } from '../response/variants.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import type { CreatedNumberSource } from '../verify/created-numbers.js';
+import type { LastingLocators } from '../verify/lasting-names.js';
 
 /** How one account signs in inside the generated suite. */
 export interface CodegenAccount {
@@ -38,6 +39,8 @@ export interface FlowEntries {
   ownNames?: string[];
   /** Numbers the application gave to records the flow created and used, with where its test reads the new ones. */
   createdNumbers?: CreatedNumberSource[];
+  /** What lasts of the names its steps look for (see `findLastingLocators`), by the locator with the whole name. */
+  lastingLocators?: LastingLocators;
   /** Observed JSON responses to replay deterministically before the flow starts. */
   responseFixtures?: ResponseFixture[];
   /** Stable identity of the baseline fixture set shared by this flow and its variants. */
