@@ -60,8 +60,9 @@ interface Hit {
  * — every distinct method+path, how many times, by which personas, and where an error status or a failure to get any
  * response showed up. Grouped by URL prefix so a reader can scan by area of the application rather than by raw
  * endpoint list. Requests to other origins (a sibling API, a CDN, analytics) are kept apart, one group per origin,
- * so they never read as the application's own endpoints. Derived entirely from evidence already captured for other
- * purposes; no additional crawling or browsing happens to build this. */
+ * so they never read as the application's own endpoints. What a page of another site asked for is left out. Derived
+ * entirely from evidence already captured for other purposes; no additional crawling or browsing happens to build
+ * this. */
 export function buildCoverage(
   runs: Array<{ persona: string; entries: EvidenceEntry[] }>,
   applicationUrl: string,
@@ -78,6 +79,7 @@ export function buildCoverage(
   for (const run of runs) {
     for (const entry of run.entries) {
       for (const net of entry.network) {
+        if (net.foreignPage) continue;
         // A response Appwalk fabricated is a visit, but its status is not the endpoint's.
         const found = hitOf(net.url, net.method, run.persona, net.simulated ? {} : { status: net.status });
         if (found) hits.push(found);
@@ -86,7 +88,7 @@ export function buildCoverage(
       // block by the safety guard is Appwalk's doing and a cancel during navigation is routine, neither says anything
       // about the endpoint. A failure Appwalk staged still visited the endpoint, but the failure is not the endpoint's.
       for (const error of entry.runtimeErrors ?? []) {
-        if (error.kind !== 'request_failed' || error.safetyRelated || error.lifecycle) continue;
+        if (error.kind !== 'request_failed' || error.safetyRelated || error.lifecycle || error.foreignPage) continue;
         if (!error.method || !error.url) continue;
         const found = hitOf(error.url, error.method, run.persona, error.simulated ? {} : { failed: true });
         if (found) hits.push(found);
