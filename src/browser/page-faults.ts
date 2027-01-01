@@ -117,7 +117,7 @@ function readContentFaults(page: Page): Promise<PageFault[]> {
     if (document.contentType !== 'text/html') return [];
     const faults: Array<'blank' | 'no-content' | 'broken-value'> = [];
     // A router may keep the page it left in the document, hidden as a whole: its main area is not the one of this page.
-    const mains = Array.from(document.querySelectorAll('main, [role="main"]')).filter((main) => main.checkVisibility());
+    const mains = Array.from(document.querySelectorAll('main, [role="main"]')).filter(isRendered);
     if (!document.body || !showsSomething(document.body)) faults.push('blank');
     else if (mains.length > 0 && !mains.some(showsSomething)) faults.push('no-content');
     if (document.body && showsBrokenValue()) faults.push('broken-value');
@@ -133,7 +133,7 @@ function readContentFaults(page: Page): Promise<PageFault[]> {
       while (texts.nextNode()) {
         const element = texts.currentNode.parentElement;
         if (!element || !isBrokenValue(texts.currentNode.nodeValue ?? '', element)) continue;
-        if (element.checkVisibility({ visibilityProperty: true })) return true;
+        if (isRendered(element) && getComputedStyle(element).visibility === 'visible') return true;
       }
       return false;
     }
@@ -159,6 +159,8 @@ function readContentFaults(page: Page): Promise<PageFault[]> {
 
     function showsContent(element: Element): boolean {
       const style = getComputedStyle(element);
+      // Nothing that is measured or set on a box says anything about an element without one.
+      if (style.display === 'contents') return showsInside(element);
       if (style.display === 'none' || style.opacity === '0') return false;
       if (isAside(element, style)) return false;
       const rect = element.getBoundingClientRect();
@@ -169,12 +171,32 @@ function readContentFaults(page: Page): Promise<PageFault[]> {
         if (element.matches('[aria-busy="true"], [role="progressbar"]')) return true;
         // A component that keeps its content to itself cannot be looked into.
         if (element.localName.includes('-') && !element.shadowRoot && !element.hasChildNodes()) return true;
-        if (Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim()))
-          return true;
       }
       // Text hidden for everyone but a screen reader sits in a box of one pixel that clips it.
       if (!hasSize && style.overflow !== 'visible') return false;
-      return [...(element.shadowRoot?.children ?? []), ...element.children].some(showsContent);
+      return showsInside(element);
+    }
+
+    function showsInside(element: Element): boolean {
+      return showsOwnText(element) || [...(element.shadowRoot?.children ?? []), ...element.children].some(showsContent);
+    }
+
+    /** A text is measured where it is drawn: it also shows out of a box of no size, or without a box around it. */
+    function showsOwnText(element: Element): boolean {
+      if (getComputedStyle(element).visibility !== 'visible') return false;
+      return Array.from(element.childNodes).some((node) => {
+        if (node.nodeType !== Node.TEXT_NODE || !node.nodeValue?.trim()) return false;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const { width, height } = range.getBoundingClientRect();
+        return width > 1 && height > 1;
+      });
+    }
+
+    /** `checkVisibility` takes an element without a box of its own (`display: contents`) for a hidden one. */
+    function isRendered(element: Element): boolean {
+      if (getComputedStyle(element).display !== 'contents') return element.checkVisibility();
+      return element.parentElement !== null && isRendered(element.parentElement);
     }
 
     /** What stands beside the content of a page: a "skip to content" link, or a small button floating over it. */
