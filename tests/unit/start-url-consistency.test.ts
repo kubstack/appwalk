@@ -30,9 +30,9 @@ for (const [label, extraArgs] of [
   });
 }
 
-test('the first flow of a later run starts on the entry page, not on a start URL of its own', () => {
+test('a later flow opens the entry page first, which the first flow of every run starts on', () => {
   const { generateSpec } = generateBothWays({ runs: 2, flowsPerRun: 2 });
   const byTest = navigationsByTest(generateSpec);
   assert.deepEqual(byTest['run-2 flow 1'], ['https://example.test']);
-  assert.deepEqual(byTest['run-2 flow 2'], ['https://example.test/dash']);
+  assert.deepEqual(byTest['run-2 flow 2'], ['https://example.test', 'https://example.test/dash']);
 });

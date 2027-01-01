@@ -5,7 +5,7 @@ import { logCodegenCompleted, logCodegenPlan } from './codegen-log.js';
 import { toCodegenAccounts, writeGeneratedSuite, type GeneratedSuiteOutput } from './generated-suite.js';
 import { accountsOf } from '../accounts.js';
 import { appLogger } from '../logging/logger-state.js';
-import type { RunOptions } from './run-options.js';
+import { addressKeysIn, type RunOptions } from './run-options.js';
 import type { ExplorationBatch } from './orchestrate.js';
 import type { ReportGeneration } from './report.js';
 
@@ -31,6 +31,7 @@ export function generateTestSuite(batch: ExplorationBatch, args: RunOptions): Ge
   try {
     suite = writeGeneratedSuite(args.output, flows, {
       url: args.url,
+      addressKeys: addressKeysIn(args),
       accounts: toCodegenAccounts(accountsOf(args)),
       allowedOrigins: args.allowOrigins,
       uploadInputs: createUploadInputPolicy(args.uploadsDir),

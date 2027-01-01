@@ -1,5 +1,6 @@
 import type { EvidenceEntry } from '../evidence/log.js';
 import type { ResponseFixture, ResponseVariant } from '../response/variants.js';
+import type { AddressKeys } from '../security/address-parameters.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
 import type { CreatedNumberSource } from '../verify/created-numbers.js';
 import type { LastingLocators } from '../verify/lasting-names.js';
@@ -17,6 +18,8 @@ export interface CodegenAccount {
 
 export interface CodegenOptions {
   url: string;
+  /** The keys in `url` and in the login pages. A test has them as references, and reads them when it runs. */
+  addressKeys?: AddressKeys;
   /** The accounts the flows sign in as, by name. A flow's account is `flow.account`, or `default`. */
   accounts?: Record<string, CodegenAccount>;
   /** Origins besides `url`'s own that a `navigate` or `apiRequest` step may reach; any other step target is refused. */
@@ -88,6 +91,8 @@ export interface GeneratedSpecBundle {
   fileCopies: GeneratedSpecFileCopy[];
   /** Titles of the tests emitted as `test.fixme`, because they use a value that had to be redacted. */
   fixmeTests: string[];
+  /** The parameters of the address whose key the tests need and the suite was not given. */
+  missingKeys: string[];
   /** The test of each flow, in the order the flows were passed in. */
   tests: GeneratedTest[];
 }

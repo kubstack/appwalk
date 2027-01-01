@@ -16,6 +16,7 @@ import {
 } from '../execution/manifest.js';
 import { appLogger } from '../logging/logger-state.js';
 import { renderArtifactPanel, type ArtifactRow } from '../report/terminal-summary.js';
+import { addressKeysOf, addressKeyVariable } from '../security/address-keys.js';
 import { createUploadInputPolicy } from '../security/upload-inputs.js';
 import { applyConfigGenerationInputs, type CliArgs } from './args.js';
 
@@ -85,7 +86,8 @@ export function generateFromManifest(args: CliArgs): void {
   }
   const entries = evidence.entries;
   const selected = selectManifestFlows(manifest, args.flowSelection);
-  if (args.configPath) applyConfigGenerationInputs(args, loadAppwalkConfig(args.configPath));
+  const config = args.configPath ? loadAppwalkConfig(args.configPath) : undefined;
+  if (config) applyConfigGenerationInputs(args, config);
   validateLogin({ ...args }, 'CLI options');
   const runs = new Map(manifest.runs.map((run) => [run.id, run]));
   const accounts = accountsOf(args);
@@ -103,6 +105,8 @@ export function generateFromManifest(args: CliArgs): void {
   const execution = createExecutionDirectory(args.output);
   const generatedSuite = writeGeneratedSuite(execution.path, flows, {
     url: manifest.url,
+    // The files of an exploration hold no key, only the address in the config does.
+    addressKeys: addressKeysOf([manifest.url, config?.url, ...Object.values(accounts).map(({ loginUrl }) => loginUrl)]),
     accounts: toCodegenAccounts(accounts),
     allowedOrigins: args.allowOrigins,
     uploadInputs: createUploadInputPolicy(args.uploadsDir),
@@ -115,6 +119,11 @@ export function generateFromManifest(args: CliArgs): void {
   logCodegenCompleted(appLogger, 'generate', generatedFlows);
   const skippedNotice = skippedTestsNotice(generatedSuite.fixmeTests);
   if (skippedNotice) appLogger.warn(skippedNotice);
+  if (generatedSuite.missingKeys.length > 0) {
+    appLogger.warn(
+      `The address has a key that an exploration does not store. Set ${generatedSuite.missingKeys.map(addressKeyVariable).join(' and ')} before you run the tests, or generate them with --config and the whole address as url.`,
+    );
+  }
   const rows: ArtifactRow[] = [
     { label: 'execution', value: execution.path },
     { label: `test suite (${generatedFlows.length})`, value: generatedSuite.specPath },

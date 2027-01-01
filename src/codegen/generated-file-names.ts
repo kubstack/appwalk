@@ -1,6 +1,7 @@
 // Filenames for sidecar artifacts codegen writes beside the generated spec. Kept separate from
 // spec.ts and the templates/ helpers so both can reference them without a circular import.
-/** One file for every account's login: `{ "accounts": { "<name>": { "username": …, "password": … } } }`. */
+/** One file for what the tests get in with: `{ "accounts": { "<name>": { "username": …, "password": … } }, "address":
+ * { "<parameter>": … } }`. */
 export const GENERATED_CREDENTIALS_FILE = '.secrets.json';
 /** A stored session is a file of its own, one per account that signs in with one. */
 export function generatedStorageStateFile(account: string): string {
@@ -8,7 +9,7 @@ export function generatedStorageStateFile(account: string): string {
 }
 /** Written beside files with a login, so that git leaves them out. */
 export const GENERATED_IGNORE_FILE = '.gitignore';
-export const GENERATED_IGNORE_CONTENT = `# These files hold the login of the tests.
+export const GENERATED_IGNORE_CONTENT = `# These files hold what the tests sign in with.
 ${GENERATED_CREDENTIALS_FILE}
 ${generatedStorageStateFile('*')}
 `;

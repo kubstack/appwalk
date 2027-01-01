@@ -1441,3 +1441,17 @@ test('files with a login are kept out of git, and a .gitignore that is already t
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('a test that signs in on a page of its own opens the given address before the page its flow starts on', () => {
+  const spec = generateSpec([{ name: 'Orders', startUrl: 'https://example.test/shop', entries: [] }], {
+    url: 'https://example.test/?access=kolo-7f3a',
+    addressKeys: { access: 'kolo-7f3a' },
+    accounts: { default: { username: 'jana', password: 'made-up-word', loginUrl: 'https://example.test/login' } },
+  });
+  assert.deepEqual(spec.match(/goto\(.*\);|loginWith\w+(?=\(page)/g), [
+    "goto('https://example.test/login');",
+    'loginWithConfiguredCredentials',
+    "goto('https://example.test/?access=' + addressKey('access'));",
+    "goto('https://example.test/shop');",
+  ]);
+});

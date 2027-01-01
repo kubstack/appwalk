@@ -25,6 +25,8 @@ export interface GeneratedSuiteOutput {
   skippedFlows: SkippedFlow[];
   fixtureHelperPath?: string;
   credentialsPath?: string;
+  /** The parameters of the address whose key was not given, so that the tests have to get it when they run. */
+  missingKeys: string[];
   /** The stored sessions copied beside the spec, one per account that signs in with one. */
   storageStatePaths: string[];
   /** Titles of tests emitted as `test.fixme` because they use a value that had to be redacted. */
@@ -159,6 +161,7 @@ export function writeGeneratedSuite(
     credentialsPath: artifacts.some((artifact) => artifact.relativePath === GENERATED_CREDENTIALS_FILE)
       ? join(directory, GENERATED_CREDENTIALS_FILE)
       : undefined,
+    missingKeys: bundle.missingKeys,
     storageStatePaths: storageStates.map((state) => join(directory, state.relativePath)),
     fixmeTests: bundle.fixmeTests,
     tests: bundle.tests.map((test, index) => ({ ...test, flowIndex: allFlows.indexOf(usable[index]!) })),
