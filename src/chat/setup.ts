@@ -79,6 +79,26 @@ export function planWalk(
   return args;
 }
 
+/** The settings of a check of an earlier walk. Everything else is repeated the way the walk did it. */
+const CHECK_SETTINGS: readonly Setting[] = ['url', 'auth', 'accounts'];
+
+/** Checks the settings for checking a walk again. `walkUrl` is where that walk found the application. */
+export function planCheck(settings: Record<string, unknown>, walkUrl: string): RunOptions {
+  const unknown = Object.keys(settings).find((key) => !(CHECK_SETTINGS as readonly string[]).includes(key));
+  if (unknown) {
+    throw new Error(
+      `"${unknown}" cannot be set for a check, which repeats the walk as it was. It takes only ${CHECK_SETTINGS.join(', ')}.`,
+    );
+  }
+  if (assistedAccounts(settings).length > 0) {
+    throw new Error(
+      'A check signs in by itself, so "signIn" cannot be used. It needs the user name and the password, or a file with a stored session as "storageState".',
+    );
+  }
+  const config = validateConfig(expandStrings({ version: 1, url: walkUrl, ...settings }), 'the settings');
+  return { url: '', ...defaultRunOptions(), ...optionsFromConfig(config, (path) => path) };
+}
+
 /** Some personas need a login from the user first. */
 function assertPersonasReady(args: RunOptions): void {
   for (const { persona = '', account = usualAccountOf(persona) } of args.runs ?? []) {

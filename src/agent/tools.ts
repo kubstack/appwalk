@@ -407,14 +407,29 @@ async function evaluateCheck(
 
 /** What a replay needs to tell whether the check fails there the same way. Only a note on the check, so what cannot be
  * read is left out. */
-async function findingsOfFailure(page: Page, { locator }: ExpectationCheck): Promise<FailedCheckFindings> {
-  const read = (reading: Promise<number | undefined>) => reading.catch(() => undefined);
+async function findingsOfFailure(page: Page, { assertion, locator }: ExpectationCheck): Promise<FailedCheckFindings> {
+  const read = <T>(reading: Promise<T | undefined>) => reading.catch(() => undefined);
   const pageStatus = await read(pageErrorStatus(page));
-  const matched = locator ? await read(resolveLocator(page, locator).count()) : undefined;
+  const element = locator ? resolveLocator(page, locator) : undefined;
+  const matched = element && (await read(element.count()));
+  const said = element && matched === 1 ? await read(textInstead(element, assertion)) : undefined;
   return {
     ...(pageStatus === undefined ? {} : { pageStatus }),
     ...(matched === undefined ? {} : { matched }),
+    ...(said === undefined ? {} : { said }),
   };
+}
+
+/** What an element says in place of the text or the value that a check looked for. A long one tells a person nothing. */
+async function textInstead(element: Locator, assertion: ExpectationAssertion): Promise<string | undefined> {
+  const options = { timeout: ACTION_TIMEOUT_MS };
+  const text =
+    assertion === 'containsText'
+      ? (await element.innerText(options)).replace(/\s+/g, ' ').trim()
+      : assertion === 'value'
+        ? await element.inputValue(options)
+        : undefined;
+  return text !== undefined && text.length <= MAX_MATCHED_TEXT_CHARS ? text : undefined;
 }
 
 /**

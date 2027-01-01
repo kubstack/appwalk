@@ -198,7 +198,7 @@ test('cancelling during replay stops before the remaining flows and generates no
     assert.equal(report.runs[0].stopReason, 'cancelled');
     assert.equal(report.runs[0].flowsFound, 2);
     assert.ok(report.runs[0].replayConfirmed < 2, 'the second flow was not replayed');
-    assert.equal(existsSync(join(output, execution!, 'discovered.spec.ts')), false, 'no tests are generated');
+    assert.equal(existsSync(join(output, execution!, 'working.spec.ts')), false, 'no tests are generated');
   } finally {
     app.closeAllConnections();
     model.closeAllConnections();
@@ -308,7 +308,7 @@ test('cancelling while response scenarios are being planned stops the planner an
     const report = JSON.parse(readFileSync(join(output, execution!, 'report.json'), 'utf8'));
     assert.equal(report.runs[0].stopReason, 'cancelled');
     assert.equal(report.runs[0].responseVariants[0].planningStatus, 'incomplete');
-    assert.equal(existsSync(join(output, execution!, 'discovered.spec.ts')), false, 'no tests are generated');
+    assert.equal(existsSync(join(output, execution!, 'working.spec.ts')), false, 'no tests are generated');
   } finally {
     app.closeAllConnections();
     model.closeAllConnections();

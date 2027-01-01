@@ -11,7 +11,6 @@ export interface FinishedExecution {
   report: ExecutionReport;
   /** The generated tests; absent when none were asked for or nothing could be generated. */
   suite?: GeneratedSuiteOutput;
-  generatedFlows: number;
 }
 
 /** Everything after the exploration: the discovery files, the tests of what was confirmed, and the report. With
@@ -23,20 +22,18 @@ export function finishExecution(
   command: ExecutionReport['command'],
 ): FinishedExecution {
   writeDiscoveryArtifacts(batch);
-  const withoutTests = () => ({ report: writeExecutionReport(batch, command, execution), generatedFlows: 0 });
-
   // A cancellation that arrived after every run had finished cut nothing short, so it changes nothing.
   const cancelled = batch.runs.some((run) => runOutcome(run).stopReason === 'cancelled');
   if (cancelled) appLogger.warn('Cancelled: no tests are generated; the report covers what was completed.');
-  if (cancelled || command === 'explore') return withoutTests();
+  if (cancelled || command === 'explore') return { report: writeExecutionReport(batch, command, execution) };
   if (batch.confirmedFlows.length === 0) {
     appLogger.warn('No confirmed regression flow to generate; see the execution report.');
-    return withoutTests();
+    return { report: writeExecutionReport(batch, command, execution, {}) };
   }
 
   appLogger.phase('Generating test suite');
-  const { suite, generatedFlows, generation } = generateTestSuite(batch, args);
+  const { suite, generation } = generateTestSuite(batch, args);
   const skippedNotice = suite && skippedTestsNotice(suite.fixmeTests);
   if (skippedNotice) appLogger.warn(skippedNotice);
-  return { report: writeExecutionReport(batch, command, execution, generation), suite, generatedFlows };
+  return { report: writeExecutionReport(batch, command, execution, generation), suite };
 }

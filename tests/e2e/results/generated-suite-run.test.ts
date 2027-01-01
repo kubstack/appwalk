@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
 import { writeGeneratedSuite } from '../../../src/execution/generated-suite.js';
 import type { CodegenOptions } from '../../../src/codegen/suite-types.js';
@@ -85,13 +85,13 @@ async function runGeneratedSuite(
   try {
     if (packageJson) writeFileSync(join(directory, 'package.json'), JSON.stringify(packageJson));
     const flows = typeof flowsOrBuilder === 'function' ? flowsOrBuilder(url) : flowsOrBuilder;
-    const output = writeGeneratedSuite(directory, flows, { url, ...codegenOptions });
-    writeFileSync(output.specPath, readFileSync(output.specPath, 'utf8') + '\n' + probe);
+    const suite = writeGeneratedSuite(directory, flows, { url, ...codegenOptions });
+    writeFileSync(suite.specs[0]!.path, readFileSync(suite.specs[0]!.path, 'utf8') + '\n' + probe);
     // Asynchronous on purpose: the app under test is served from this very process.
     const result = await new Promise<{ status: number | null; output: string }>((resolve) => {
       const child = spawn(
         join(process.cwd(), 'node_modules', '.bin', 'playwright'),
-        ['test', 'discovered.spec.ts', '--workers=1', '--reporter=line'],
+        ['test', ...suite.specs.map(({ path }) => basename(path)), '--workers=1', '--reporter=line'],
         { cwd: directory },
       );
       let output = '';
@@ -103,7 +103,8 @@ async function runGeneratedSuite(
         resolve({ status, output });
       });
     });
-    return { status: result.status, output: result.output, spec: readFileSync(output.specPath, 'utf8') };
+    const spec = suite.specs.map(({ path }) => readFileSync(path, 'utf8')).join('\n');
+    return { status: result.status, output: result.output, spec };
   } finally {
     rmSync(directory, { recursive: true, force: true });
     await new Promise<void>((resolve) => server.close(() => resolve()));

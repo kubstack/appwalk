@@ -1,3 +1,4 @@
+import { escapeHtml } from './html-report-format.js';
 import type { ReportFlowTest } from './contract.js';
 import type { FlowView, ProblemView, ReportView } from './html-report-model.js';
 
@@ -7,13 +8,11 @@ export const SKIPPED_TEST_NOTE = 'Skipped until you fill in what Appwalk could n
 export const EXPECTED_RESULT: Record<ReportFlowTest['expected'], string> = {
   pass: 'should pass',
   fail: 'should fail until fixed',
-  unsure: 'does not check the problem',
 };
 
 const TEST_NOTE: Record<ReportFlowTest['expected'], string> = {
   pass: 'From these steps. It should pass.',
   fail: 'From these steps. It should fail until the problem is fixed.',
-  unsure: 'It only repeats these steps and does not check the problem, so it may pass while the problem is there.',
 };
 
 function isReproduced({ flow, state }: FlowView): boolean {
@@ -74,9 +73,7 @@ export function renderProof(view: FlowView, { report }: ReportView): string {
           'No test',
           report.command === 'explore'
             ? '<code>explore</code> does not write tests.'
-            : flow.repeatedWithout
-              ? 'Only a confirmed flow becomes a test.'
-              : 'This flow did not become a test.',
+            : escapeHtml(flow.noTest ?? 'Only a confirmed flow becomes a test.'),
         ),
       ];
   return `<ol class="proof">${[reproduced, ...tests].join('')}</ol>`;

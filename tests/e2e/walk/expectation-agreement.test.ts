@@ -3,7 +3,7 @@ import test from 'node:test';
 import { chromium, type Page } from 'playwright';
 import { expect } from 'playwright/test';
 import { executeToolCall, verifyExpectation, type ExpectationCheck } from '../../../src/agent/tools.js';
-import { generateSpec } from '../../../src/codegen/spec.js';
+import { generateSpec } from '../../generated-spec.js';
 import type { ExpectationObservation } from '../../../src/types.js';
 
 // A check the run reports as met becomes an assertion in the generated test, and a check it reports as violated

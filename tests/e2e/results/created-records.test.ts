@@ -152,7 +152,7 @@ test('a flow works with the record it created under its new number, in the repla
     // Written again from the stored evidence, the suite reads the numbers the same way.
     await runCli(['generate', execution, '--output', join(directory, 'again')], { cwd: directory, modelPort: 0 });
     const again = join(directory, 'again', readdirSync(join(directory, 'again'))[0]!);
-    for (const file of ['discovered.spec.ts', 'created-number.ts'])
+    for (const file of ['working.spec.ts', 'created-number.ts'])
       assert.equal(readFileSync(join(again, file), 'utf8'), readFileSync(join(execution, file), 'utf8'));
 
     writeFileSync(join(execution, 'package.json'), '{"type":"module"}');

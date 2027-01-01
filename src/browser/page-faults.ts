@@ -49,7 +49,7 @@ export function faultLabelOf(fault: PageFault): FaultLabel {
   return FAULT_LABELS.find((label) => FAULT_NOTES[fault].startsWith(`${label}:`))!;
 }
 
-const PAGE_FAULTS = Object.keys(FAULT_NOTES) as PageFault[];
+export const PAGE_FAULTS = Object.keys(FAULT_NOTES) as PageFault[];
 
 export function formatPageFaults(faults: readonly SeenPageFault[]): string {
   return faults.map(({ fault, detail }) => `${[FAULT_NOTES[fault], detail].filter(Boolean).join(' ')}\n\n`).join('');

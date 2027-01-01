@@ -1,6 +1,7 @@
 /** Runtime validation for a persisted discovery manifest. */
 
 import { DEFAULT_ACCOUNT, isValidAccountName } from '../accounts.js';
+import { PAGE_FAULTS } from '../browser/page-faults.js';
 import {
   type ArtifactValidationIssue,
   arrayAt,
@@ -11,6 +12,7 @@ import {
   knownKeys,
   optionalInteger,
   optionalString,
+  optionalText,
   recordAt,
   requiredBoolean,
   requiredInteger,
@@ -21,6 +23,7 @@ import {
 } from './validation-primitives.js';
 
 const RESPONSE_ASSERTIONS = new Set(['visible', 'hidden', 'containsText', 'urlContains', 'urlEquals']);
+const BROWSER_ENGINES = new Set(['chromium', 'firefox', 'webkit']);
 const STOP_REASONS = new Set(['completed', 'agent_stopped', 'budget_exhausted', 'no_progress', 'error', 'cancelled']);
 
 function validateResponseFixture(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
@@ -82,6 +85,39 @@ function validateCreatedNumber(value: unknown, path: string, issues: ArtifactVal
   optionalString(item, 'pattern', path, issues);
 }
 
+function validatePageFault(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
+  const item = recordAt(value, path, issues);
+  if (!item) return;
+  knownKeys(item, new Set(['fault', 'url', 'detail', 'reported']), path, issues);
+  enumValue(item, 'fault', path, new Set<string>(PAGE_FAULTS), issues, true);
+  requiredString(item, 'url', path, issues);
+  optionalString(item, 'detail', path, issues);
+  if (has(item, 'reported')) requiredBoolean(item, 'reported', path, issues);
+}
+
+function validateConditions(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
+  const conditions = recordAt(value, path, issues);
+  if (!conditions) return;
+  knownKeys(
+    conditions,
+    new Set(['browserEngine', 'allowDestructive', 'allowOrigins', 'loadOnlyFrom', 'safetyRules', 'uploadsDir']),
+    path,
+    issues,
+  );
+  enumValue(conditions, 'browserEngine', path, BROWSER_ENGINES, issues, true);
+  optionalString(conditions, 'uploadsDir', path, issues);
+  requiredBoolean(conditions, 'allowDestructive', path, issues);
+  validateStringArray(conditions.allowOrigins, `${path}.allowOrigins`, issues);
+  if (has(conditions, 'loadOnlyFrom')) validateStringArray(conditions.loadOnlyFrom, `${path}.loadOnlyFrom`, issues);
+  if (!has(conditions, 'safetyRules')) return;
+  const rules = recordAt(conditions.safetyRules, `${path}.safetyRules`, issues);
+  if (!rules) return;
+  const lists = ['allow', 'block', 'ignoreBlocked'];
+  knownKeys(rules, new Set(lists), `${path}.safetyRules`, issues);
+  for (const list of lists.filter((name) => has(rules, name)))
+    validateStringArray(rules[list], `${path}.safetyRules.${list}`, issues);
+}
+
 export function validateDiscoveryManifest(value: unknown): ArtifactValidationIssue[] {
   const issues: ArtifactValidationIssue[] = [];
   const path = 'manifest';
@@ -89,7 +125,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
   if (!manifest) return issues;
   knownKeys(
     manifest,
-    new Set(['version', 'executionId', 'url', 'createdAt', 'exhausted', 'intent', 'runs', 'flows']),
+    new Set(['version', 'executionId', 'url', 'createdAt', 'exhausted', 'conditions', 'intent', 'runs', 'flows']),
     path,
     issues,
   );
@@ -104,6 +140,8 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
   requiredWebUrl(manifest, 'url', path, issues);
   requiredString(manifest, 'createdAt', path, issues);
   requiredBoolean(manifest, 'exhausted', path, issues);
+
+  if (has(manifest, 'conditions')) validateConditions(manifest.conditions, `${path}.conditions`, issues);
 
   const intent = recordAt(manifest.intent, `${path}.intent`, issues);
   if (intent) {
@@ -187,6 +225,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'startIndex',
         'endIndex',
         'startUrl',
+        'startSnapshot',
         'signIn',
         'ownNames',
         'createdNumbers',
@@ -199,6 +238,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'responseVariant',
         'finding',
         'problemChecks',
+        'pageFaults',
       ]),
       flowPath,
       issues,
@@ -223,6 +263,12 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
     optionalInteger(item, 'sourceFlowId', flowPath, issues, 1);
     optionalString(item, 'scenarioId', flowPath, issues);
     optionalString(item, 'signIn', flowPath, issues);
+    optionalText(item, 'startSnapshot', flowPath, issues);
+    if (has(item, 'pageFaults')) {
+      arrayAt(item.pageFaults, `${flowPath}.pageFaults`, issues)?.forEach((fault, position) =>
+        validatePageFault(fault, `${flowPath}.pageFaults[${position}]`, issues),
+      );
+    }
     if (has(item, 'ownNames')) validateStringArray(item.ownNames, `${flowPath}.ownNames`, issues);
     if (has(item, 'createdNumbers')) {
       arrayAt(item.createdNumbers, `${flowPath}.createdNumbers`, issues)?.forEach((source, position) =>

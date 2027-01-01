@@ -5,6 +5,7 @@ import {
   credentialReference,
   findCredentialReferences,
   referenceCredentials,
+  resolveCredentialReferences,
   restoreLiteralText,
 } from '../../src/security/credential-references.js';
 
@@ -69,4 +70,14 @@ test('text that looks like a reference is marked, in any spelling a reference is
     assert.equal(restoreLiteralText(twice), once, 'text that was marked in the page itself comes back too');
     assert.equal(restoreLiteralText(escapeRegExp(once)), escapeRegExp(text), 'also inside a regular expression');
   }
+});
+
+test('a reference is put back as its value, in both forms, and stays where there is none', () => {
+  const valueOf = (kind: string) => (kind === 'username' ? 'qa.tester@example.com' : undefined);
+  assert.equal(resolveCredentialReferences('as {{credential:username}}', valueOf), 'as qa.tester@example.com');
+  assert.equal(
+    resolveCredentialReferences('/u/%7B%7Bcredential:username%7D%7D', valueOf),
+    `/u/${encodeURIComponent('qa.tester@example.com')}`,
+  );
+  assert.equal(resolveCredentialReferences('{{credential:password}}', valueOf), '{{credential:password}}');
 });

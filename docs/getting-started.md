@@ -102,7 +102,7 @@ appwalk-output/
   2026-08-27T09-42-18-291Z-8e2c4d91/
 ```
 
-Open `report.html` first. It is the human-facing result. The same directory contains machine-readable JSON, raw evidence, the discovery manifest, and, when applicable, `discovered.spec.ts`.
+Open `report.html` first. It is the human-facing result. The same directory contains machine-readable JSON, raw evidence, the discovery manifest, and, when applicable, the generated tests: `working.spec.ts` and `broken.spec.ts`.
 
 ## 5. Run generated tests
 
@@ -113,13 +113,27 @@ npm init -y
 npm install -D playwright
 ```
 
-Then run one generated spec with:
+The tests are in two files. Those in `working.spec.ts` check what worked, so they should pass:
 
 ```bash
-npx playwright test ./appwalk-output/<execution-id>/discovered.spec.ts
+npx playwright test ./appwalk-output/<execution-id>/working.spec.ts
 ```
 
+Those in `broken.spec.ts` check the problems Appwalk saw. Each fails until its problem is fixed, so run them after a fix:
+
+```bash
+npx playwright test ./appwalk-output/<execution-id>/broken.spec.ts
+```
+
+A file is there only when it has a test. To run both at once, name the folder and add `--workers=1`: Playwright runs files side by side otherwise, and their tests could change the same data at the same time.
+
 The generated suite always includes a sibling `consent.ts` helper that dismisses a known consent-management-platform banner (Didomi, OneTrust, Cookiebot, and a few others) right after navigating, the same way Appwalk itself does during exploration and replay — it carries no secrets, so unlike the files below it is ordinary generated source, not something to git-ignore. It may also include a sibling `auth.ts` helper and a local `.secrets.json` file for credential login or a [key in the address](configuration.md#a-key-in-the-address), a local `.storage-state.<account>.json` copy for each account that uses `--storage-state`, captured response fixtures, and an `uploads/` folder with copies of any files the tests upload (taken from `./agent-inputs/uploads` or `--uploads-dir`). These files make the suite runnable immediately and must not be committed: a `.gitignore` written beside them keeps them out of git. It is only in that folder, so when you move the files without it, add `.secrets.json` and `.storage-state*.json` to yours. In CI, use fresh credentials or an explicit storage state instead; without `.secrets.json`, the generated login helper reads `APPWALK_<ACCOUNT>_USERNAME` and `APPWALK_<ACCOUNT>_PASSWORD` from the environment (the default account is `APPWALK_DEFAULT_USERNAME` and `APPWALK_DEFAULT_PASSWORD`), and so does any test step that refers to the login account; a key in the address comes from `APPWALK_ADDRESS_<PARAMETER>`. Treat the generated files as source code: review them and place them in the appropriate test project. They run in CommonJS and ES module projects alike. Keep them in one folder: a test looks for its login, session, responses and uploads next to itself.
+
+To see everything that changed since the walk at once, without running the tests, use `check`. It says which problems are gone, which are still there and what stopped working, also [at another address](reports.md#with-a-pull-request):
+
+```bash
+npx @kubstack/appwalk check ./appwalk-output/<execution-id>
+```
 
 ## 6. Use a focused exploration
 

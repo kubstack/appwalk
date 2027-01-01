@@ -47,7 +47,7 @@ test('a flow that cannot be generated is skipped and the others are generated', 
       [{ index: 1, name: 'Broken order' }],
     );
     assert.match(output.skippedFlows[0]!.reason, /unknown tool/);
-    const spec = readFileSync(output.specPath, 'utf8');
+    const spec = readFileSync(output.specs[0]!.path, 'utf8');
     assert.match(spec, /First order/);
     assert.match(spec, /Second order/);
     assert.doesNotMatch(spec, /Broken order/);
@@ -60,7 +60,7 @@ test('when every flow fails the generation fails with the reason, and writes no 
       () => writeGeneratedSuite(directory, [bad('One'), bad('Two')], options),
       /No flow could be generated.*unknown tool/s,
     );
-    assert.equal(existsSync(join(directory, 'discovered.spec.ts')), false);
+    assert.equal(existsSync(join(directory, 'working.spec.ts')), false);
   });
 });
 
@@ -91,6 +91,6 @@ test('a response variant whose base flow was skipped is skipped with it', () => 
       [0, 1],
     );
     assert.match(output.skippedFlows[1]!.reason, /base flow/);
-    assert.match(readFileSync(output.specPath, 'utf8'), /Other/);
+    assert.match(readFileSync(output.specs[0]!.path, 'utf8'), /Other/);
   });
 });

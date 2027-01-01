@@ -6,6 +6,7 @@ import {
   type ExecutionReport,
   type ReportFinding,
   type ReportFlow,
+  type ReportFlowTest,
   type ReportRun,
   type ReportStep,
   type ReportStepExpectation,
@@ -55,20 +56,18 @@ function quoted(lines: string[]): string {
   return lines.length === 0 ? '' : pageContent(lines.join('\n'));
 }
 
-function describeTests({ summary, runs }: ExecutionReport, directory: string): string[] {
+function describeTests({ summary, runs, artifacts }: ExecutionReport, directory: string): string[] {
   if (summary.generatedTests === 0) return [];
   const tested = runs.flatMap(({ flows }) => flows).filter((flow) => flow.test);
-  const titles = (flows: ReportFlow[]) => quoted(flows.map((flow) => flow.test!.title));
-  const failing = titles(tested.filter(({ test }) => test!.expected === 'fail'));
-  const passing = titles(tested.filter(({ test }) => test!.expected === 'unsure'));
+  const titles = (expected: ReportFlowTest['expected']) =>
+    quoted(tested.filter(({ test }) => test!.expected === expected).map(({ test }) => test!.title));
+  const { pass: working, fail: broken } = artifacts.tests ?? {};
   return [
     [
       `Tests to offer: ${summary.generatedTests} Playwright test(s) of what was confirmed are in ${directory}. Appwalk wrote them but did not run them.`,
-      ...(failing ? [`These show a problem that was seen, so they fail until it is fixed:\n${failing}`] : []),
-      ...(passing
-        ? [
-            `These only repeat what happened, so they pass although there is a problem, and may fail once it is fixed:\n${passing}`,
-          ]
+      ...(working ? [`${working} has the tests of what works. They should pass:\n${titles('pass')}`] : []),
+      ...(broken
+        ? [`${broken} has the tests of the problems. Each fails until its problem is fixed:\n${titles('fail')}`]
         : []),
     ].join('\n'),
   ];
@@ -83,6 +82,7 @@ function describeProblem(report: ExecutionReport, finding: ReportFinding, number
     `   To repeat it, start at ${report.url}`,
     ...(flow ? repeatableSteps(flow) : []),
     ...(finding.status === 'suspected' ? [`   ${whyUnconfirmed(finding, flow)}`] : []),
+    ...(flow?.noTest ? [`   It has no test: ${flow.noTest}`] : []),
   ].join('\n');
 }
 

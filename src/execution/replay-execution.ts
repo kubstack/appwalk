@@ -35,7 +35,7 @@ import {
 /** What every replay in a run uses, whether it repeats a flow or a scenario derived from it. */
 export interface ReplaySetup {
   replayBrowser: Browser;
-  flow: FlowResult;
+  flow: Pick<FlowResult, 'startAddress' | 'outcome'>;
   flowIndex: number;
   args: RunOptions;
   persona?: Persona;

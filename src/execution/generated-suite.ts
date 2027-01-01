@@ -6,11 +6,17 @@ import { generateSpecBundle } from '../codegen/spec.js';
 import type {
   CodegenAccount,
   CodegenOptions,
+  ExpectedTestResult,
   FlowEntries,
   GeneratedSpecBundle,
   GeneratedTest,
 } from '../codegen/suite-types.js';
+import { SPEC_LABEL, type ArtifactRow } from '../report/terminal-summary.js';
 import { GENERATED_IGNORE_CONTENT, GENERATED_IGNORE_FILE } from '../codegen/generated-file-names.js';
+
+/** Why a flow with a problem has no test, although the replay repeated it. */
+export const NO_FAILING_CHECK =
+  'None of its checks fails because of the problem, so a test would pass while the problem is still there.';
 
 /** A flow that could not be turned into a test; `index` is its position in the flows that were passed in. */
 export interface SkippedFlow {
@@ -20,9 +26,12 @@ export interface SkippedFlow {
 }
 
 export interface GeneratedSuiteOutput {
-  specPath: string;
+  /** The files with the tests: of what works, and of the problems. Empty when no flow has a test. */
+  specs: Array<{ path: string; expected: ExpectedTestResult; testCount: number }>;
   /** Flows left out because they could not be generated; the rest of the suite was written without them. */
   skippedFlows: SkippedFlow[];
+  /** Positions of the flows with a problem that none of their checks shows, so that they have no test. */
+  uncheckedProblems: number[];
   fixtureHelperPath?: string;
   credentialsPath?: string;
   /** The parameters of the address whose key was not given, so that the tests have to get it when they run. */
@@ -31,8 +40,7 @@ export interface GeneratedSuiteOutput {
   storageStatePaths: string[];
   /** Titles of tests emitted as `test.fixme` because they use a value that had to be redacted. */
   fixmeTests: string[];
-  /** The generated tests, each with the position of its flow in the flows that were passed in. */
-  tests: Array<GeneratedTest & { flowIndex: number }>;
+  tests: GeneratedTest[];
 }
 
 function storageStateFileContent(path: string): string {
@@ -129,10 +137,10 @@ export function writeGeneratedSuite(
     }
   }
   const { bundle, usable, skipped: skippedFlows } = generateIsolated(allFlows, { ...options, accounts });
-  const specPath = join(directory, 'discovered.spec.ts');
-  writeFileSync(specPath, bundle.spec);
+  for (const { relativePath, content } of bundle.specs) writeFileSync(join(directory, relativePath), content);
 
-  const artifacts = [...bundle.artifacts, ...storageStates];
+  // What the tests need is of no use without them.
+  const artifacts = bundle.specs.length > 0 ? [...bundle.artifacts, ...storageStates] : [];
   const sensitive = new Set([GENERATED_CREDENTIALS_FILE, ...storageStates.map(({ relativePath }) => relativePath)]);
   if (artifacts.some(({ relativePath }) => sensitive.has(relativePath))) writeIgnoreFile(directory);
   for (const artifact of artifacts) {
@@ -152,9 +160,16 @@ export function writeGeneratedSuite(
     copyFileSync(copy.sourcePath, copyPath);
   }
 
+  const tests = bundle.tests.map((test) => ({ ...test, flowIndex: allFlows.indexOf(usable[test.flowIndex]!) }));
+  const settled = new Set([...tests.map(({ flowIndex }) => flowIndex), ...skippedFlows.map(({ index }) => index)]);
   return {
-    specPath,
+    specs: bundle.specs.map(({ relativePath, expected, testCount }) => ({
+      path: join(directory, relativePath),
+      expected,
+      testCount,
+    })),
     skippedFlows,
+    uncheckedProblems: [...allFlows.keys()].filter((index) => !settled.has(index)),
     fixtureHelperPath: artifacts.some((artifact) => artifact.relativePath === 'fixtures.ts')
       ? join(directory, 'fixtures.ts')
       : undefined,
@@ -162,10 +177,18 @@ export function writeGeneratedSuite(
       ? join(directory, GENERATED_CREDENTIALS_FILE)
       : undefined,
     missingKeys: bundle.missingKeys,
-    storageStatePaths: storageStates.map((state) => join(directory, state.relativePath)),
+    storageStatePaths: bundle.specs.length > 0 ? storageStates.map((state) => join(directory, state.relativePath)) : [],
     fixmeTests: bundle.fixmeTests,
-    tests: bundle.tests.map((test, index) => ({ ...test, flowIndex: allFlows.indexOf(usable[index]!) })),
+    tests,
   };
+}
+
+/** The files with the tests, for the lists of what was written. */
+export function specRows({ specs }: Pick<GeneratedSuiteOutput, 'specs'>): ArtifactRow[] {
+  return specs.map(({ path, expected, testCount }) => ({
+    label: `${SPEC_LABEL[expected]} (${testCount})`,
+    value: path,
+  }));
 }
 
 /** Tells the user which tests were generated skipped, and why, or nothing when there are none. */

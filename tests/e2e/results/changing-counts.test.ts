@@ -84,12 +84,12 @@ test('a button with a count in its name is found when the count has changed, in 
       log,
     );
 
-    const spec = readFileSync(join(execution, 'discovered.spec.ts'), 'utf8');
+    const spec = readFileSync(join(execution, 'working.spec.ts'), 'utf8');
     const again = join(directory, 'again');
     const generated = await runCli(['generate', execution, '--output', again], { cwd: directory, modelPort: 0 });
-    assert.equal(readFileSync(join(again, readdirSync(again)[0]!, 'discovered.spec.ts'), 'utf8'), spec, generated.log);
+    assert.equal(readFileSync(join(again, readdirSync(again)[0]!, 'working.spec.ts'), 'utf8'), spec, generated.log);
 
-    writeFileSync(join(execution, 'playwright.config.ts'), "export default { testMatch: 'discovered.spec.ts' };\n");
+    writeFileSync(join(execution, 'playwright.config.ts'), "export default { testMatch: 'working.spec.ts' };\n");
     lists.push('Home', 'Travel');
     const later = await runSuite(execution);
     assert.equal(later.status, 0, `${later.output}\n${spec}`);

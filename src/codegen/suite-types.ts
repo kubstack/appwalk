@@ -88,21 +88,30 @@ export interface GeneratedSpecFileCopy {
   sourcePath: string;
 }
 
+/** One of the files with tests. */
+export interface GeneratedSpec {
+  relativePath: string;
+  content: string;
+  /** What its tests should do; every file holds one kind only. */
+  expected: ExpectedTestResult;
+  testCount: number;
+}
+
 export interface GeneratedSpecBundle {
-  spec: string;
+  /** A file without tests is not among them. */
+  specs: GeneratedSpec[];
   artifacts: GeneratedSpecArtifact[];
   fileCopies: GeneratedSpecFileCopy[];
   /** Titles of the tests emitted as `test.fixme`, because they use a value that had to be redacted. */
   fixmeTests: string[];
   /** The parameters of the address whose key the tests need and the suite was not given. */
   missingKeys: string[];
-  /** The test of each flow, in the order the flows were passed in. */
+  /** The tests in the order of their flows. A flow whose problem no check shows has none. */
   tests: GeneratedTest[];
 }
 
-/** What a test should do as long as the application stays as it is: a test of a problem fails until that is fixed, unless
- * nothing in it checks the problem. */
-export type ExpectedTestResult = 'pass' | 'fail' | 'unsure';
+/** What a test should do as long as the application stays as it is: a test of a problem fails until that is fixed. */
+export type ExpectedTestResult = 'pass' | 'fail';
 
 export interface GeneratedTest {
   title: string;
@@ -110,4 +119,6 @@ export interface GeneratedTest {
   /** Emitted as `test.fixme`. */
   skipped: boolean;
   expected: ExpectedTestResult;
+  /** The position of its flow in the flows that were passed in. */
+  flowIndex: number;
 }

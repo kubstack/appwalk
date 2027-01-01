@@ -62,6 +62,7 @@ const toolInput: FieldCheck = (object, key, path, issues) => {
 const FOUND: FieldChecks<FailedCheckFindings> = {
   pageStatus: optionalInteger,
   matched: optionalInteger,
+  said: optionalText,
 };
 
 const NUMBERS_AT_FIRST: FieldChecks<NumbersAtFirst> = {

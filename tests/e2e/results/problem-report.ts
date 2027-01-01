@@ -102,7 +102,7 @@ export async function report(
       { cwd: directory, modelPort: await listen(model) },
     );
     const execution = join(output, readdirSync(output)[0]!);
-    const spec = join(execution, 'discovered.spec.ts');
+    const specs = ['working.spec.ts', 'broken.spec.ts'].map((file) => join(execution, file)).filter(existsSync);
     const screenshots = join(execution, 'screenshots');
     return {
       code,
@@ -110,7 +110,7 @@ export async function report(
       json: JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8')),
       html: readFileSync(join(execution, 'report.html'), 'utf8'),
       screenshots: existsSync(screenshots) ? readdirSync(screenshots).sort() : [],
-      tests: existsSync(spec) ? readFileSync(spec, 'utf8') : undefined,
+      tests: specs.length > 0 ? specs.map((spec) => readFileSync(spec, 'utf8')).join('\n') : undefined,
     };
   } finally {
     app.closeAllConnections();

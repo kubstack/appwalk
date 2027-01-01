@@ -53,17 +53,17 @@ const MAX_TEXTS = 3;
 /** The first page of a replay that shows what exploring, or a replay before it, has changed. */
 export function findChangedData(pages: ComparedPages): ChangedData | undefined {
   const { before, explored, after, earlierReplays, replayed, ownNames } = pages;
-  const alreadySeen = new Set(before.flatMap(textsOf));
+  const alreadySeen = new Set(before.flatMap(pageTextsOf));
   for (const [step, page] of replayed.entries()) {
     const original = explored[step];
     if (!original) return undefined;
-    textsOf(original).forEach((text) => alreadySeen.add(text));
+    pageTextsOf(original).forEach((text) => alreadySeen.add(text));
     // Some applications tell their pages apart only by the query or the fragment, so the whole address counts.
     if (original.url !== page.url) continue;
     const later = [...pagesAfterWrite([...explored.slice(step + 1), ...after]), ...earlierReplays];
-    const seenLater = new Set(later.flatMap(textsOf));
-    const shown = textsOf(page);
-    const texts = replacedTexts(textsOf(original), shown).filter(
+    const seenLater = new Set(later.flatMap(pageTextsOf));
+    const shown = pageTextsOf(page);
+    const texts = replacedTexts(pageTextsOf(original), shown).filter(
       (changed) =>
         seenLater.has(changed.replayed) &&
         !alreadySeen.has(changed.replayed) &&
@@ -84,7 +84,7 @@ function pagesAfterWrite(pages: readonly ExploredPage[]): readonly ExploredPage[
 }
 
 /** What the page says, without the symbols of icon fonts and the spaces around them. */
-function textsOf({ snapshot }: Page): string[] {
+export function pageTextsOf({ snapshot }: Page): string[] {
   return accessibilityTreeOf(snapshot)
     .split('\n')
     .flatMap(
@@ -96,7 +96,7 @@ function textsOf({ snapshot }: Page): string[] {
 }
 
 /** The texts that stand in the place of others, both read from top to bottom. */
-function replacedTexts(explored: readonly string[], replayed: readonly string[]): ChangedText[] {
+export function replacedTexts(explored: readonly string[], replayed: readonly string[]): ChangedText[] {
   const common = commonLengths(explored, replayed);
   const changes: ChangedText[] = [];
   let [left, right] = [0, 0];

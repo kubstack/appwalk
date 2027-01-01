@@ -14,6 +14,7 @@ import { buildCoverage } from '../report/coverage.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { actionLabel } from '../agent/steps.js';
 import { personaGroupOf, PERSONAS } from '../agent/personas.js';
+import { NO_FAILING_CHECK } from './generated-suite.js';
 import { pageFaultFindings, type RunPageFaults } from './page-fault-findings.js';
 import { ReportPictures } from './report-pictures.js';
 import { runOutcome, type ExplorationBatch, type ExplorationRun } from './orchestrate.js';
@@ -95,11 +96,21 @@ export function flowSimilarityKey(title: string): string {
     .trim();
 }
 
-/** `testOf` gives the generated test of one of the run's confirmed flows, by its position among them. */
+type FlowTest = Pick<ReportFlow, 'test' | 'noTest'>;
+
+/** Why a flow with a confirmed problem has no test when it isn't among the confirmed flows, which are the ones tests are
+ * made of. Of any other such flow the report says why it isn't confirmed. */
+function untestedProblem({ finding, pageFaults }: Pick<ReportFlow, 'finding' | 'pageFaults'>): FlowTest {
+  if (finding?.status === 'confirmed') return { noTest: NO_FAILING_CHECK };
+  return pageFaults ? { noTest: ONLY_PAGE_REPEATED } : {};
+}
+
+/** `testOf` gives the generated test of one of the run's confirmed flows, by its position among them, or why it has none.
+ * It is undefined when no tests were to be written. */
 function reportFlowsForRun(
   run: ExplorationRun,
   redactor: ExplorationBatch['redactor'],
-  testOf: (confirmedIndex: number) => ReportFlowTest | undefined,
+  testOf: ((confirmedIndex: number) => FlowTest) | undefined,
   pageFaults: RunPageFaults['byFlow'],
   pictures: ReportPictures,
 ): ReportFlow[] {
@@ -110,6 +121,10 @@ function reportFlowsForRun(
       (error) => error.phase === 'replay' && error.flowIndex === index + 1 && !error.lifecycle,
     );
     const id = `${run.runId}-flow-${index + 1}`;
+    const confirmedIndex = run.confirmedFlows.findIndex(
+      (base) => base.origin !== 'derived' && base.sourceFlowIndex === index,
+    );
+    const faults = pageFaults.get(index)?.map((fault) => ({ ...fault, picture: pictures.add(id, fault.picture) }));
     return {
       id,
       title: flow.title ?? formatTestTitle(flow.finalText || `Flow ${index + 1}`),
@@ -126,8 +141,8 @@ function reportFlowsForRun(
       repeatedWithout: run.repeatedWithout[index],
       uncheckedRepeats: flow.uncheckedRepeats ?? run.uncheckedRepeats[index],
       finding: finding && { ...finding, picture: pictures.add(id, flow.problemPicture) },
-      pageFaults: pageFaults.get(index)?.map((fault) => ({ ...fault, picture: pictures.add(id, fault.picture) })),
-      test: testOf(run.confirmedFlows.findIndex((base) => base.origin !== 'derived' && base.sourceFlowIndex === index)),
+      pageFaults: faults,
+      ...(confirmedIndex >= 0 ? testOf?.(confirmedIndex) : testOf && untestedProblem({ finding, pageFaults: faults })),
     };
   });
   const derived = run.confirmedFlows
@@ -142,7 +157,7 @@ function reportFlowsForRun(
       replayConfirmed: true,
       runtimeIssues: [],
       steps: reportSteps(flow.entries, 'Replay action failed', redactor),
-      test: testOf(run.confirmedFlows.indexOf(flow)),
+      ...testOf?.(run.confirmedFlows.indexOf(flow)),
     }));
   const firstBySimilarity = new Map<string, string>();
   return [...discovered, ...derived].map((flow) => {
@@ -158,13 +173,17 @@ function reportFlowsForRun(
   });
 }
 
-/** What generating the test suite produced, for the report: how many tests, the helper files, and the problems. */
+const ONLY_PAGE_REPEATED =
+  'Appwalk came across the faulty page again, but not across the rest of the flow, which a test would repeat.';
+
+/** What generating the test suite produced, for the report: the tests, their files, and the problems. */
 export interface ReportGeneration {
-  generatedFlowCount?: number;
   fixtures?: string;
-  /** Positions, among the runs' confirmed flows in order, of the flows left out of the suite. */
-  skippedFlowIndexes?: number[];
-  /** The generated tests; `flowIndex` is a position among the runs' confirmed flows, as above. */
+  /** The files with the tests. */
+  specs?: Array<{ file: string; expected: ReportFlowTest['expected'] }>;
+  /** The confirmed flows without a test, and why; `flowIndex` is a position among the runs' confirmed flows in order. */
+  untested?: Array<{ flowIndex: number; reason: string }>;
+  /** The generated tests; `flowIndex` is a position as above. */
   tests?: Array<ReportFlowTest & { flowIndex: number }>;
   issues?: ReportIssue[];
 }
@@ -173,22 +192,17 @@ export function writeExecutionReport(
   batch: ExplorationBatch,
   command: 'explore' | 'run',
   execution: { id: string; startedAt: string },
-  generation: ReportGeneration = {},
+  generation?: ReportGeneration,
 ): ExecutionReport {
-  const generatedTests = generation.generatedFlowCount ?? 0;
-  // The flows passed to generation are the runs' confirmed flows one after the other, so a skipped flow's position
-  // says which run it belonged to.
-  const skippedPerRun = batch.runs.map(() => 0);
+  const { tests = [], untested = [], specs = [], fixtures, issues = [] } = generation ?? {};
+  // The flows passed to generation are the runs' confirmed flows one after the other, so a position says which run a
+  // flow belongs to.
   const runStarts: number[] = [];
   let runStart = 0;
-  batch.runs.forEach((run, runIndex) => {
-    const runEnd = runStart + run.confirmedFlows.length;
+  for (const run of batch.runs) {
     runStarts.push(runStart);
-    skippedPerRun[runIndex] = (generation.skippedFlowIndexes ?? []).filter(
-      (index) => index >= runStart && index < runEnd,
-    ).length;
-    runStart = runEnd;
-  });
+    runStart += run.confirmedFlows.length;
+  }
   const pageFaults = pageFaultFindings(batch.runs);
   const pictures = new ReportPictures();
   const artifacts = {
@@ -196,8 +210,8 @@ export function writeExecutionReport(
     reportHtml: 'report.html',
     discovery: 'discovery.json',
     evidence: 'evidence.jsonl',
-    ...(generatedTests > 0 ? { testSuite: 'discovered.spec.ts' } : {}),
-    ...(generation.fixtures ? { fixtures: generation.fixtures } : {}),
+    ...(specs.length > 0 ? { tests: Object.fromEntries(specs.map(({ file, expected }) => [expected, file])) } : {}),
+    ...(fixtures ? { fixtures } : {}),
   };
   const report = buildExecutionReport({
     executionId: execution.id,
@@ -207,7 +221,7 @@ export function writeExecutionReport(
     completedAt: new Date().toISOString(),
     scope: batch.args.scope,
     expectations: batch.args.expectations,
-    generatedTests,
+    generatedTests: tests.length,
     artifacts,
     coverage: buildCoverage(
       batch.runs.map((run) => ({ persona: run.args.personaName ?? run.runName, entries: run.allEntries })),
@@ -221,9 +235,11 @@ export function writeExecutionReport(
         line: issue.line,
         message: issue.reason,
       })),
-      ...(generation.issues ?? []),
+      ...issues,
     ],
     runs: batch.runs.map((run, runIndex) => {
+      const start = runStarts[runIndex]!;
+      const ofRun = (position: number) => position >= start && position < start + run.confirmedFlows.length;
       const outcome = runOutcome(run);
       const faultsOfRun = pageFaults.get(run)!;
       const persona = run.args.personaName ? PERSONAS[run.args.personaName] : undefined;
@@ -240,7 +256,7 @@ export function writeExecutionReport(
         expectations: run.args.expectations,
         flowsFound: run.discovery?.flows.length ?? 0,
         replayConfirmed: run.replayConfirmedIds.length,
-        generatedTests: command === 'run' ? run.confirmedFlows.length - skippedPerRun[runIndex]! : 0,
+        generatedTests: tests.filter(({ flowIndex }) => ofRun(flowIndex)).length,
         exhausted: outcome.exhausted,
         stopReason: outcome.stopReason,
         notFinished: run.discovery?.notFinished,
@@ -249,12 +265,14 @@ export function writeExecutionReport(
         flows: reportFlowsForRun(
           run,
           batch.redactor,
-          (confirmedIndex) => {
-            const test = generation.tests?.find(
-              (candidate) => confirmedIndex >= 0 && candidate.flowIndex === runStarts[runIndex]! + confirmedIndex,
-            );
-            return test && { title: test.title, code: test.code, skipped: test.skipped, expected: test.expected };
-          },
+          generation &&
+            ((confirmedIndex) => {
+              const test = tests.find(({ flowIndex }) => flowIndex === start + confirmedIndex);
+              if (!test)
+                return { noTest: untested.find(({ flowIndex }) => flowIndex === start + confirmedIndex)?.reason };
+              const { title, code, skipped, expected } = test;
+              return { test: { title, code, skipped, expected } };
+            }),
           faultsOfRun.byFlow,
           pictures,
         ),

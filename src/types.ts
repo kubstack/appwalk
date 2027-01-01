@@ -54,6 +54,8 @@ export interface FailedCheckFindings {
   pageStatus?: number;
   /** How many elements the locator of the check matched. */
   matched?: number;
+  /** What the one element said where the check looked for another text or value. */
+  said?: string;
 }
 
 export interface NumbersAtFirst {

@@ -1,5 +1,7 @@
 // Filenames for sidecar artifacts codegen writes beside the generated spec. Kept separate from
 // spec.ts and the templates/ helpers so both can reference them without a circular import.
+/** One file for what works, where a red test is news, and one for the problems, where it is not until they are fixed. */
+export const GENERATED_SPEC_FILES = { pass: 'working.spec.ts', fail: 'broken.spec.ts' } as const;
 /** One file for what the tests get in with: `{ "accounts": { "<name>": { "username": …, "password": … } }, "address":
  * { "<parameter>": … } }`. */
 export const GENERATED_CREDENTIALS_FILE = '.secrets.json';
