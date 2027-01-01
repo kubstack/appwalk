@@ -9,6 +9,14 @@ Entries below are generated and maintained by [release-please](https://github.co
 ## [0.10.3](https://github.com/kubstack/appwalk/compare/v0.10.2...v0.10.3) (2027-01-01)
 
 
+### Changed behaviour
+
+* A confirmed problem that the application should have refused, such as another customer's order that opens, now gets a generated test too. It fails until the problem is fixed, so a suite you generate again may have more failing tests than before. See [Reports](https://github.com/kubstack/appwalk/blob/main/docs/reports.md).
+* Generated tests of one account sign in once and go on from that login, instead of signing in for every test. They sign in again when the application asks for it.
+* A key in the address, such as `?access=...`, is no longer written into the generated tests. They read it from `.secrets.json` beside them, or from `APPWALK_ADDRESS_<PARAMETER>` in CI. See [A key in the address](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md#a-key-in-the-address).
+* Errors on a page of another site, such as one that a link opened, no longer count against the application, so a run that used to end as inconclusive because of them may now pass.
+
+
 ### Bug Fixes
 
 * judge a login only after the application has answered it ([#170](https://github.com/kubstack/appwalk/issues/170)) ([ad28bbc](https://github.com/kubstack/appwalk/commit/ad28bbca502b1136303ecefc490a23b5a33ed8da))
