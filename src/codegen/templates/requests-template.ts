@@ -9,6 +9,7 @@ const CONTENT_TYPES = ${JSON.stringify([...CONTENT_TYPES])};
 /** Follows what the pages of a test ask for, to tell when a page has got it. */
 export class Requests {
   private readonly pending = new Set<Request>();
+  private readonly keptBack = new Set<Request>();
   private lastActivityAt = Date.now();
   private sent = 0;
 
@@ -36,9 +37,23 @@ export class Requests {
     await page.waitForTimeout(${SETTLE_MS});
     while (Date.now() < reactionEnd && this.sent === sentBefore) await page.waitForTimeout(25);
     const deadline = Date.now() + ${ANSWER_TIMEOUT_MS};
-    while (Date.now() < deadline && (this.pending.size > 0 || Date.now() - this.lastActivityAt < ${QUIET_MS})) {
+    while (Date.now() < deadline && (this.awaitsAnswer() || Date.now() - this.lastActivityAt < ${QUIET_MS})) {
       await page.waitForTimeout(25);
     }
+  }
+
+  /** A request that the test keeps back on purpose is not waited for: what the page shows meanwhile is what the test
+   * looks at. */
+  held(request: Request): void {
+    this.keptBack.add(request);
+  }
+
+  released(request: Request): void {
+    this.keptBack.delete(request);
+  }
+
+  private awaitsAnswer(): boolean {
+    return [...this.pending].some((request) => !this.keptBack.has(request));
   }
 
   private done(request: Request): void {
