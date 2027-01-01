@@ -3,6 +3,7 @@ import test from 'node:test';
 import { parseArgs } from '../../src/cli/args.js';
 import { OPTIONS, usageText } from '../../src/cli/options.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
+import { PERSONA_GROUPS } from '../../src/agent/personas.js';
 import packageJson from '../../package.json' with { type: 'json' };
 
 /** Runs the parser with `process.exit` and the console replaced, so what it said and how it ended can be read. */
@@ -115,4 +116,19 @@ test('generate names its discovery directory, and a command takes one positional
 test('every option the parser accepts is in the usage text and nothing else is', () => {
   const text = usageText();
   for (const option of OPTIONS) for (const flag of option.flags) assert.ok(text.includes(flag), flag);
+});
+
+test('personas lists every built-in persona by its key, needs no API key and opens no browser', () => {
+  const result = parse(['personas']);
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.equal(result.err, '');
+  for (const group of PERSONA_GROUPS) {
+    assert.ok(result.out.includes(group.title), group.title);
+    for (const [key, persona] of Object.entries(group.personas)) {
+      assert.ok(result.out.includes(key), key);
+      assert.ok(result.out.includes(persona.summary), persona.summary);
+    }
+  }
+  assert.doesNotMatch(parse(['personas']).out, /https?:\/\//, 'lists personas without reaching the network');
+  assert.ok(usageText().includes('appwalk personas'));
 });

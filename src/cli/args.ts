@@ -6,6 +6,7 @@ import type { LogLevel } from '../logging/logger.js';
 import packageJson from '../../package.json' with { type: 'json' };
 import { findOption, usageText, type Command, type OptionSpec } from './options.js';
 import { SAFE_METHODS_TEXT } from '../safety/methods.js';
+import { PERSONA_GROUPS } from '../agent/personas.js';
 
 /** A command line, parsed: the options of the run it asks for, and what only the command line has. */
 export interface CliArgs extends RunOptions {
@@ -32,6 +33,20 @@ function appwalkVersion(): string {
   return (packageJson as { version: string }).version;
 }
 
+/** `appwalk personas`: every built-in persona, grouped the way the docs group them, with the key `--persona` takes. */
+function personasText(): string {
+  const sections = PERSONA_GROUPS.map((group) => {
+    const entries = Object.entries(group.personas);
+    const width = Math.max(...entries.map(([key]) => key.length)) + 2;
+    const rows = entries.map(([key, persona]) => `  ${key.padEnd(width)}${persona.name} — ${persona.summary}`);
+    return [`${group.title} — ${group.question}`, ...rows].join('\n');
+  });
+  return [
+    ...sections,
+    'Pick one with --persona <key> on `run` or `explore`. See docs/personas.md for the full briefs.',
+  ].join('\n\n');
+}
+
 /** The text of a value for an option that takes one, or the error saying why it cannot be taken. */
 function valueFor(option: OptionSpec, flag: string, raw: string | undefined): unknown {
   if (raw === undefined) throw new Error(`${flag} requires a value.`);
@@ -54,6 +69,7 @@ export function parseArgs(argv: string[]): CliArgs {
   const [first, ...rest] = argv;
   if (first !== undefined && HELP_FLAGS.has(first)) printAndExit(usageText());
   if (first !== undefined && VERSION_FLAGS.has(first)) printAndExit(appwalkVersion());
+  if (first === 'personas') printAndExit(personasText());
   if (first === 'test') {
     printUsage("The 'test' command is reserved for running generated tests. Use 'run' for the full Appwalk workflow.");
   }
