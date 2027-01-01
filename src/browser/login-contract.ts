@@ -25,6 +25,8 @@ export const LOGIN_CONTRACT = {
   formTimeoutMs: 15_000,
   /** How long a password field may take to follow the username field, before the username counts as a step of its own. */
   passwordAfterUsernameMs: 2_000,
+  /** How long an application may take for each step after the password: to take the form away and to leave the login. */
+  outcomeTimeoutMs: 10_000,
   loginRoutePattern: String.raw`(^|\/)login(?:\/|$)`,
   errors: {
     noForm: `Login form not found. ${LOGIN_PAGE}, or ${STORED_SESSION_REST} if the site uses SSO, 2FA, or has no password login.`,

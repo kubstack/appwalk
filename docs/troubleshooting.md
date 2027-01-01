@@ -104,6 +104,10 @@ The site showed no password field any more, but did not sign in either, as it do
 
 A site whose login page shows the form also to those who are signed in, and which answers the login without leading to another page, looks the same. Use a storage state there too.
 
+## The login outcome could not be verified
+
+The login form is gone, but the page is still at an address with `login` in it, 10 seconds after the application answered. Appwalk cannot tell whether that is an application that stays there when somebody is signed in, one that is still loading, or a refusal. If the application keeps this address on purpose, [capture a storage state](getting-started.md#3-run-a-first-exploration). If it only needs longer, look at why the test environment is that slow.
+
 ## A mutation is blocked
 
 This is the default safety behavior for `POST`, `DELETE`, `PUT`, and `PATCH`. First decide whether the mutation is required for the test. If it is, use a disposable environment and explicitly choose either:

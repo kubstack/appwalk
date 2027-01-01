@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright';
@@ -238,10 +239,12 @@ const NOT_COMPLETED_SITES: Record<string, { pages: Record<string, string>; error
 /** The places a generated test for `https://app.test/` names, and those of the local pages in here. */
 const PLACES = ['app.test', '*.app.test', '127.0.0.1'];
 
-/** Signs in to an application made of these pages, by path or whole address, as a run does and as a generated test does. */
+/** Signs in to an application made of these pages, by path or whole address, as a run does and as a generated test does.
+ * `delaysMs` says which of them answer late. */
 async function signInBothWays(
   pages: Record<string, string>,
   judge: (signIn: () => Promise<unknown>, page: import('playwright').Page) => Promise<void>,
+  delaysMs: Record<string, number> = {},
 ): Promise<void> {
   const directory = mkdtempSync(join(tmpdir(), 'appwalk-login-steps-'));
   const browser = await chromium.launch({ headless: true });
@@ -260,9 +263,10 @@ async function signInBothWays(
     };
     const open = async () => {
       const page = await browser.newPage();
-      await page.route('**/*', (route) => {
+      await page.route('**/*', async (route) => {
         const { origin, pathname } = new URL(route.request().url());
         const address = origin === 'https://app.test' ? pathname : `${origin}${pathname}`;
+        await delay(delaysMs[address] ?? 0);
         return route.fulfill({ contentType: 'text/html', body: pages[address] ?? '' });
       });
       return page;
@@ -291,6 +295,36 @@ for (const [name, pages] of Object.entries(USERNAME_FIRST_SITES)) {
 for (const [name, { pages, error }] of Object.entries(NOT_COMPLETED_SITES)) {
   test(`a login with ${name} is not taken for a completed one`, async () => {
     await signInBothWays(pages, (signIn) => assert.rejects(signIn(), error));
+  });
+}
+
+/** An application that takes its form away as soon as it is sent, and then does `next`. */
+const formGoneAtOnce = (next: string): string => `<main></main><script>
+  const main = document.querySelector('main');
+  const showForm = () => {
+    main.innerHTML = '<input name="username"><input type="password"><button>Sign in</button>';
+    document.querySelector('button').onclick = async () => { main.innerHTML = '<p>Loading</p>'; ${next} };
+  };
+  const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  showForm();
+</script>`;
+
+test('a login that leaves its address only some time after the form is gone is a completed one', async () => {
+  const next = `await later(1500); history.pushState({}, '', '/account'); main.innerHTML = '<h1>Account</h1>';`;
+  const pages = { '/': '<a href="/login">Log in</a>', '/login': formGoneAtOnce(next) };
+  await signInBothWays(pages, async (signIn, page) => {
+    await signIn();
+    assert.equal(await page.locator('h1').innerText(), 'Account');
+  });
+});
+
+for (const [address, next] of [
+  ['/login', 'await later(1500); showForm();'],
+  ['/signin', `await fetch('/session'); showForm();`],
+] as const) {
+  test(`a form that comes back at ${address} after the server has answered is not a completed login`, async () => {
+    const pages = { '/': `<a href="${address}">Log in</a>`, [address]: formGoneAtOnce(next) };
+    await signInBothWays(pages, (signIn) => assert.rejects(signIn(), /Login did not complete/), { '/session': 900 });
   });
 }
 
