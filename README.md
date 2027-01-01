@@ -16,7 +16,7 @@
 
 </div>
 
-AI personas use your web app like real users, report the problems they find and write Playwright tests.
+Built your app with AI? AI personas use it like real people and show you what's broken, with steps your AI can follow to fix it.
 
 ## Get started
 
@@ -24,8 +24,6 @@ AI personas use your web app like real users, report the problems they find and 
 
 1. Open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready. In Claude Code, run `/plugin install appwalk --marketplace kubstack/appwalk`.
 2. Ask in a new chat, in your own words, such as "Find bugs on https://your-app.example", or "Test only the checkout at https://your-app.example/cart".
-
-At the end you get the problems it found, with the steps to repeat them, the whole report as an HTML file, and Playwright tests.
 
 **In ChatGPT**, also with your subscription, just send:
 
@@ -36,7 +34,23 @@ Start by running: npx -y @kubstack/appwalk chat
 
 If the report file is missing at the end, ask for it.
 
-**In your terminal**, with Node 24 and OpenAI, Anthropic, Gemini, Grok or Ollama:
+Test only apps you own or have permission to test. Appwalk has no telemetry: what it reads in your app goes to the AI you chose, and [nothing comes to us](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#where-your-data-goes).
+
+## What you get
+
+<img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/report.png" width="900" alt="An Appwalk report: two confirmed problems, a booking that another user can open and a fare held twice after a double click.">
+
+A report with what's broken and the exact steps to repeat it. Appwalk repeats each problem in a clean browser without AI, and keeps the confirmed ones apart from those to check.
+
+Paste the steps to the AI that builds your app, such as Lovable, Cursor or Claude, and ask for a fix. In Claude Code, Appwalk can also test your app on `localhost`, right next to its code.
+
+## 31 personas, each looking for something else
+
+<a href="https://github.com/kubstack/appwalk/blob/main/docs/personas.md"><img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/personas.png" width="900" alt="The 31 personas, among them noah the Newcomer, mia the Mobile Baseline, kai the Keyboard-only, freddie the Form Breaker, iris the ID Swapper and riley the Rusher."></a>
+
+## For developers
+
+Run it in your terminal, with Node 24 and OpenAI, Anthropic, Gemini, Grok or Ollama:
 
 ```bash
 npx -p @kubstack/appwalk -- playwright install chromium
@@ -46,15 +60,9 @@ npx @kubstack/appwalk run https://your-app.example \
   --provider openai --model your-model --persona noah
 ```
 
-Test only apps you own or have permission to test. Appwalk has no telemetry: what it reads in your app goes to the AI you chose, and [nothing comes to us](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#where-your-data-goes).
+What holds up in the replay becomes plain Playwright tests that run without AI, and `report.json` is there for [your CI](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#ci-pattern).
 
-## 31 personas, each looking for something else
-
-<a href="https://github.com/kubstack/appwalk/blob/main/docs/personas.md"><img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/personas.png" width="900" alt="The 31 personas, among them noah the Newcomer, mia the Mobile Baseline, kai the Keyboard-only, freddie the Form Breaker, iris the ID Swapper and riley the Rusher."></a>
-
-## Put it in a config
-
-Pick the personas, tell each one where to look and what should be true:
+Put it in a config: pick the personas, tell each one where to look and what should be true:
 
 ```yaml
 # appwalk.config.yaml
@@ -81,12 +89,6 @@ npx @kubstack/appwalk run --config ./appwalk.config.yaml
 ```
 
 Logins, safety rules and everything else are in [Configuration](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md).
-
-## What a run leaves behind
-
-<img src="https://raw.githubusercontent.com/kubstack/appwalk/main/docs/images/report.png" width="900" alt="An Appwalk report: two confirmed problems, a booking that another user can open and a fare held twice after a double click.">
-
-A report to read, and Playwright tests that run without AI.
 
 ## Documentation
 
