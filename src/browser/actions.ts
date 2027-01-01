@@ -334,38 +334,34 @@ export async function clearStorage(page: Page, name?: string): Promise<StepResul
   return stepResultWithStorage(page);
 }
 
-/** Opens the current page's URL in a fresh context seeded from the same storageState — the closest
- * simulation of "restart the browser" / "open a bookmark fresh" this codebase can produce for a tab
- * that's meant to be abandoned. Used only by `openInNewTab`, which intentionally wants an independent
- * context (a real page reload from a cold context, not a live-shared one). */
-async function cloneIntoNewTab(page: Page, lifecycle: BrowserLifecycle): Promise<Page> {
-  const url = page.url();
-  // `indexedDB: true` is required or the snapshot omits it, unlike a real new tab.
-  const storageState = await page.context().storageState({ indexedDB: true });
-  const browser = page.context().browser();
-  if (!browser) throw new Error('cloneIntoNewTab: page has no browser (persistent context?)');
-  const newContext = await lifecycle.createContext(browser, storageState);
-  try {
-    await lifecycle.prepareContext(newContext);
-    const newPage = await lifecycle.createPage(newContext);
-    await lifecycle.preparePage(newPage);
-    await arrive(newPage, (options) => newPage.goto(url, options));
-    return newPage;
-  } catch (error) {
-    await newContext.close().catch(() => undefined);
-    throw error;
-  }
+/** Opens an address in a page that is still empty, and reads it once it has what it asked for. */
+async function openIn(newPage: Page, step: StepName, url: string): Promise<StepResult> {
+  const open = () => arrive(newPage, (options) => newPage.goto(url, options));
+  return withStorage(newPage, await actAndRead(newPage, step, open));
 }
 
-/** Opens the current URL in a new tab and switches the active page to it. The old tab is left open —
+/** Opens the current URL in a new tab and switches the active page to it. It is a fresh context seeded from the same
+ * storage, so a real page load and not a live-shared tab: the closest to opening a bookmark. The old tab is left open —
  * matches a real user, and the caller closes the whole browser at the end of a run regardless. */
 export async function openInNewTab(
   page: Page,
   lifecycle: BrowserLifecycle,
 ): Promise<StepResult & { activePage: Page }> {
-  const newPage = await cloneIntoNewTab(page, lifecycle);
-  const result = await stepResultWithStorage(newPage);
-  return { ...result, activePage: newPage };
+  const url = page.url();
+  // `indexedDB: true` is required or the snapshot omits it, unlike a real new tab.
+  const storageState = await page.context().storageState({ indexedDB: true });
+  const browser = page.context().browser();
+  if (!browser) throw new Error('openInNewTab: page has no browser (persistent context?)');
+  const newContext = await lifecycle.createContext(browser, storageState);
+  try {
+    await lifecycle.prepareContext(newContext);
+    const newPage = await lifecycle.createPage(newContext);
+    await lifecycle.preparePage(newPage);
+    return { ...(await openIn(newPage, 'openInNewTab', url)), activePage: newPage };
+  } catch (error) {
+    await newContext.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 /** Opens the current URL in a genuine second page of the *same* browser context — real, live-shared
@@ -377,9 +373,7 @@ export async function openTab(page: Page, lifecycle: BrowserLifecycle): Promise<
   const url = page.url();
   const newPage = await lifecycle.createPage(page.context());
   await lifecycle.preparePage(newPage);
-  await arrive(newPage, (options) => newPage.goto(url, options));
-  const result = await stepResultWithStorage(newPage);
-  return { ...result, activePage: newPage };
+  return { ...(await openIn(newPage, 'openTab', url)), activePage: newPage };
 }
 
 /** Makes a previously opened tab (tracked by the tools layer) the active page again. */
@@ -414,9 +408,7 @@ export async function reopenBrowser(
     const newPage = await lifecycle.createPage(newContext);
     await hooks?.afterRestart?.(newPage);
     await lifecycle.preparePage(newPage);
-    await arrive(newPage, (options) => newPage.goto(url, options));
-    const result = await stepResultWithStorage(newPage);
-    return { ...result, activePage: newPage };
+    return { ...(await openIn(newPage, 'reopenBrowser', url)), activePage: newPage };
   } catch (error) {
     await newBrowser.close().catch(() => undefined);
     throw error;
