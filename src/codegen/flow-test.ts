@@ -1,4 +1,4 @@
-import { onlyChecks, preparesNextStep } from '../agent/steps.js';
+import { onlyChecks, preparesNextStep, reactsLate } from '../agent/steps.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { assertOriginAllowed, createOriginPolicy } from '../safety/origin-policy.js';
 import { ENCODED_REDACTED_VALUE, REDACTED_VALUE, containsRedactedValue } from '../security/redaction.js';
@@ -35,7 +35,7 @@ import {
 /** Waits for the page to settle after the steps so far, for as long as the run waited after the last one that acted. */
 function settledAfter(steps: readonly EvidenceEntry[]): string {
   const last = steps.findLast(({ toolCall }) => !onlyChecks(toolCall!.name) && !preparesNextStep(toolCall!.name));
-  return `await requests.settled(page${last?.toolCall!.name === 'fill' ? ', { afterFill: true }' : ''});`;
+  return `await requests.settled(page${last && reactsLate(last.toolCall!.name) ? ', { afterFill: true }' : ''});`;
 }
 
 /** The lines of the checks after one step, which wait once for the page to settle before the first that needs it. */

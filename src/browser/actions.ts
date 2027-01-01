@@ -14,6 +14,7 @@ import { clearUnusedRouteHandlers } from './network-simulation.js';
 import { waitForContent } from './page-faults.js';
 import { trackInFlight } from './in-flight.js';
 import { arrive } from './open-page.js';
+import { reactsLate, type StepName } from '../agent/steps.js';
 import { FILL_SETTLE_MS, QUIET_MS, SETTLE_MS, settle } from './settle.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
 import { describeFocus, focusedElement, hasKeyboardFocus, rememberKey } from './keyboard-focus.js';
@@ -170,7 +171,7 @@ export async function navigate(page: Page, url: string): Promise<StepResult> {
     await arrive(page, (options) => page.goto(url, options)).catch(explainDownload);
     await waitForContent(page);
   };
-  return actAndRead(page, open);
+  return actAndRead(page, 'navigate', open);
 
   function explainDownload(err: Error): never {
     // A response the browser saves as a file never becomes a page, so the page stays where it was.
@@ -190,8 +191,8 @@ export function isPointerInterceptionError(error: unknown): boolean {
 }
 
 /** Carries out an action and reads the page once it has what it asked for. */
-async function actAndRead(page: Page, act: () => Promise<unknown>, reactionMs?: number): Promise<StepResult> {
-  const unanswered = await settle(page, act, reactionMs);
+async function actAndRead(page: Page, step: StepName, act: () => Promise<unknown>): Promise<StepResult> {
+  const unanswered = await settle(page, act, reactsLate(step) ? FILL_SETTLE_MS : SETTLE_MS);
   const result = await toStepResult(page);
   if (unanswered.length === 0) return result;
   const note = `Still loading: no answer yet from ${unanswered.join(', ')}, so the page may still change. Use waitFor on what should come before you judge it.`;
@@ -204,7 +205,7 @@ export async function click(
   button?: ClickButton,
   modifiers?: ClickModifier[],
 ): Promise<StepResult> {
-  return actAndRead(page, () => clickThrough(page, locator, { button, modifiers }));
+  return actAndRead(page, 'click', () => clickThrough(page, locator, { button, modifiers }));
 }
 
 async function clickThrough(page: Page, locator: string, options?: ClickOptions): Promise<void> {
@@ -225,15 +226,15 @@ export async function doubleClick(
   button?: ClickButton,
   modifiers?: ClickModifier[],
 ): Promise<StepResult> {
-  return actAndRead(page, () => resolveLocator(page, locator).dblclick({ button, modifiers }));
+  return actAndRead(page, 'doubleClick', () => resolveLocator(page, locator).dblclick({ button, modifiers }));
 }
 
 export async function fill(page: Page, locator: string, value: string): Promise<StepResult> {
-  return actAndRead(page, () => resolveLocator(page, locator).fill(value), FILL_SETTLE_MS);
+  return actAndRead(page, 'fill', () => resolveLocator(page, locator).fill(value));
 }
 
 export async function select(page: Page, locator: string, value: string | string[]): Promise<StepResult> {
-  return actAndRead(page, () => resolveLocator(page, locator).selectOption(value));
+  return actAndRead(page, 'select', () => resolveLocator(page, locator).selectOption(value));
 }
 
 /** How long an application may take to move the focus to where the next key is meant to go. */
@@ -267,7 +268,7 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
   });
   const shown = focusable || (await target.isVisible());
   const before = await focusedElement(page);
-  const result = await actAndRead(page, () => target.press(key));
+  const result = await actAndRead(page, 'pressKey', () => target.press(key));
   rememberKey(page, { key, frames: framesOfLocator(locator), focused: before });
   if (focusable) {
     const focus = await describeFocus(page, before);
@@ -280,31 +281,34 @@ export async function pressKey(page: Page, locator: string, key: string): Promis
 }
 
 export async function check(page: Page, locator: string): Promise<StepResult> {
-  return actAndRead(page, () => resolveLocator(page, locator).check());
+  return actAndRead(page, 'check', () => resolveLocator(page, locator).check());
 }
 
 export async function uncheck(page: Page, locator: string): Promise<StepResult> {
-  return actAndRead(page, () => resolveLocator(page, locator).uncheck());
+  return actAndRead(page, 'uncheck', () => resolveLocator(page, locator).uncheck());
 }
 
 export async function hover(page: Page, locator: string): Promise<StepResult> {
-  return actAndRead(page, () => resolveLocator(page, locator).hover());
+  return actAndRead(page, 'hover', () => resolveLocator(page, locator).hover());
 }
 
 export async function dragAndDrop(page: Page, source: string, target: string): Promise<StepResult> {
-  return actAndRead(page, () => resolveLocator(page, source).dragTo(resolveLocator(page, target)));
+  return actAndRead(page, 'dragAndDrop', () => resolveLocator(page, source).dragTo(resolveLocator(page, target)));
 }
 
 export async function goBack(page: Page): Promise<StepResult> {
-  return withStorage(page, await actAndRead(page, () => arrive(page, (options) => page.goBack(options))));
+  return withStorage(page, await actAndRead(page, 'goBack', () => arrive(page, (options) => page.goBack(options))));
 }
 
 export async function goForward(page: Page): Promise<StepResult> {
-  return withStorage(page, await actAndRead(page, () => arrive(page, (options) => page.goForward(options))));
+  return withStorage(
+    page,
+    await actAndRead(page, 'goForward', () => arrive(page, (options) => page.goForward(options))),
+  );
 }
 
 export async function reload(page: Page): Promise<StepResult> {
-  return withStorage(page, await actAndRead(page, () => arrive(page, (options) => page.reload(options))));
+  return withStorage(page, await actAndRead(page, 'reload', () => arrive(page, (options) => page.reload(options))));
 }
 
 /** Removes one cookie, or all cookies when no name is supplied, so the next request can exercise
@@ -421,14 +425,14 @@ export async function reopenBrowser(
 
 /** Scrolls a specific element into view, or one screen further down when no locator is given (infinite-scroll pages). */
 export async function scroll(page: Page, locator?: string): Promise<StepResult> {
-  return actAndRead(page, () =>
+  return actAndRead(page, 'scroll', () =>
     locator ? resolveLocator(page, locator).scrollIntoViewIfNeeded() : page.evaluate(`(${SCROLL_ONE_SCREEN_SOURCE})()`),
   );
 }
 
 export async function setViewportSize(page: Page, width: unknown, height: unknown): Promise<StepResult> {
   const size = { width: viewportDimension(width, 'width'), height: viewportDimension(height, 'height') };
-  return actAndRead(page, () => page.setViewportSize(size));
+  return actAndRead(page, 'setViewportSize', () => page.setViewportSize(size));
 }
 
 /**
@@ -445,9 +449,9 @@ export async function uploadFile(
   const files = approved.map((file) => file.absolutePath);
   const target = resolveLocator(page, locator);
   const isFileField = await target.evaluate((element) => element.matches('input[type="file"]'));
-  if (isFileField) return actAndRead(page, () => target.setInputFiles(files));
+  if (isFileField) return actAndRead(page, 'uploadFile', () => target.setInputFiles(files));
 
-  const result = await actAndRead(page, async () => {
+  const result = await actAndRead(page, 'uploadFile', async () => {
     const fileWindow = await watchFileWindows(page.context()).openedBy(page, () => clickThrough(page, locator));
     if (!fileWindow) {
       throw new Error(

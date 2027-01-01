@@ -6,6 +6,7 @@ import {
   onlyChecks,
   onlyLooks,
   preparesNextStep,
+  reactsLate,
   STEP_NAMES,
 } from '../../src/agent/steps.js';
 import { TOOL_DEFINITIONS } from '../../src/agent/tool-definitions.js';
@@ -21,6 +22,7 @@ test('every step is named for a reader', () => {
 test('a name that is not a step is shown as it is, and nothing is claimed about it', () => {
   for (const name of ['somethingElse', 'toString', '__proto__']) {
     assert.equal(actionLabel(name), name);
-    for (const claim of [onlyChecks, onlyLooks, preparesNextStep, leavesDocument]) assert.equal(claim(name), false);
+    for (const claim of [onlyChecks, onlyLooks, preparesNextStep, leavesDocument, reactsLate])
+      assert.equal(claim(name), false);
   }
 });
