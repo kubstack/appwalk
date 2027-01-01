@@ -9,6 +9,13 @@ Entries below are generated and maintained by [release-please](https://github.co
 ## [0.10.2](https://github.com/kubstack/appwalk/compare/v0.10.1...v0.10.2) (2027-01-01)
 
 
+### Changed behaviour
+
+* A run that left a part of the scope unfinished, or an expectation that nobody verified, now ends as inconclusive with exit code `3`. It used to end with `0`, so a CI job that passed until now may fail. See [Exit codes](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#exit-codes).
+* Appwalk signs in, types and uploads only on the site of the application. When your login or another part of it is on a different site, name that site in `safety.allowOrigins` or `--allow-origin`. See [Safety](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md#safety).
+* In a chat, the login is deleted once the walk has finished with a result. Another walk needs it again.
+
+
 ### Bug Fixes
 
 * check that a count changed, not its exact number ([#157](https://github.com/kubstack/appwalk/issues/157)) ([e8f630d](https://github.com/kubstack/appwalk/commit/e8f630d076efd657c6cbd96d1a4559746c6f654e))
