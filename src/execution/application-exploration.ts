@@ -83,9 +83,11 @@ export async function exploreApplication(
   const flowStarter = createFlowStarter({
     lifecycle,
     baseline: baselineStorageState,
-    // A flow that signed out ended the session on the server too, and the ones after it would start signed out.
+    restoreData: session.restoresData ? () => session.restoreData() : undefined,
+    // A flow that signed out ended the session on the server too, and the ones after it would start signed out. So can
+    // restoring the data.
     renewBaseline: async (browser) =>
-      endsSession(record.ofLastFlow().entries) ? session.signInAgain(browser) : undefined,
+      session.restoresData || endsSession(record.ofLastFlow().entries) ? session.signInAgain(browser) : undefined,
     openFlowStart: (browser, address, fromBaseline) => session.openFlowStart(browser, address, fromBaseline),
     logger,
   });
@@ -106,6 +108,7 @@ export async function exploreApplication(
     signal,
     contextCheckpointActions,
     startFlowPage: flowStarter,
+    restoresData: session.restoresData,
     onBrowserLost: (flowIndex) => session.browserLosses.push({ phase: 'exploration', flowIndex: flowIndex + 1 }),
     browserRestartHooks: trace,
     browserLifecycle: lifecycle,

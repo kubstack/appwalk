@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { DEFAULT_ACCOUNT, isValidAccountName, NOBODY } from './accounts.js';
+import { isRecord } from './artifacts/validation-primitives.js';
 import { SAFE_METHODS_TEXT } from './safety/methods.js';
 import { normalizeOrigin } from './safety/origin-policy.js';
 import { webUrlProblem } from './url.js';
@@ -72,6 +73,8 @@ export interface AppwalkConfig {
     allowOrigins?: string[];
     loadOnlyFrom?: string[];
   };
+  /** A command that puts the data of the application back. It runs before every flow, its replay and its test. */
+  restoreData?: string;
   uploads?: {
     /** Directory of files the agent may upload. Defaults to ./agent-inputs/uploads. */
     dir?: string;
@@ -288,6 +291,7 @@ export const CONFIG_KEYS = [
   'auth',
   'accounts',
   'safety',
+  'restoreData',
   'uploads',
   'scope',
   'expect',
@@ -312,6 +316,8 @@ export function validateConfig(value: unknown, path: string): AppwalkConfig {
   if (config.url !== undefined) assertConfigUrl(config.url, path);
   if (config.output !== undefined && !isNonEmptyString(config.output))
     throw new Error(`output must be a non-empty string in ${path}.`);
+  if (config.restoreData !== undefined && !isNonEmptyString(config.restoreData))
+    throw new Error(`restoreData must be a command, written as one text, in ${path}.`);
   if (config.maxSteps !== undefined) validateMaxSteps(config.maxSteps, 'maxSteps', path);
   if (config.maxConcurrentPersonas !== undefined) {
     validateMaxSteps(config.maxConcurrentPersonas, 'maxConcurrentPersonas', path);
@@ -428,6 +434,13 @@ export function validateConfig(value: unknown, path: string): AppwalkConfig {
 }
 
 export function loadAppwalkConfig(path: string): AppwalkConfig {
-  const parsed = expandStrings(parse(readFileSync(path, 'utf-8')));
-  return validateConfig(parsed, path);
+  return validateConfig(expandConfig(parse(readFileSync(path, 'utf-8'))), path);
+}
+
+/** Fills in the variables of the environment, except in the command that restores the data. The shell that runs it reads
+ * them by itself. Filled in here, a password would end up in the generated tests. */
+function expandConfig(parsed: unknown): unknown {
+  if (!isRecord(parsed) || parsed.restoreData === undefined) return expandStrings(parsed);
+  const { restoreData, ...rest } = parsed;
+  return { ...(expandStrings(rest) as object), restoreData };
 }

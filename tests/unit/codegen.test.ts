@@ -216,6 +216,7 @@ test('a representative generated suite compiles as TypeScript', () => {
       {
         url: 'https://example.test',
         accounts: { default: { username: 'tester', password: 'secret' } },
+        restoreData: { command: 'npm run "restore"', directory: process.cwd() },
       },
     );
     const sourcePaths = [

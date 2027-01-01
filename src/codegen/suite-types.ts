@@ -27,6 +27,8 @@ export interface CodegenOptions {
   /** Where `uploadFile` steps find their files. Required to generate a flow that uploads; the files are
    * copied beside the spec so the suite does not depend on this directory afterwards. */
   uploadInputs?: UploadInputPolicy;
+  /** The command each test runs first, to put the data back. `writeGeneratedSuite` makes `directory` relative to the tests. */
+  restoreData?: { command: string; directory: string };
 }
 
 export interface FlowEntries {

@@ -146,9 +146,17 @@ function fillFromConfig(args: CliArgs, config: AppwalkConfig, only?: ReadonlyArr
   Object.assign(args, Object.fromEntries(taken));
 }
 
-/** What a config gives the `generate` command: the accounts it declares and the origins it allows. */
+/** What a config gives the `generate` command: the accounts it declares, the origins it allows and how to restore the data. */
 export function applyConfigGenerationInputs(args: CliArgs, config: AppwalkConfig): void {
-  fillFromConfig(args, config, ['allowOrigins', 'email', 'password', 'loginUrl', 'storageStatePath', 'accounts']);
+  fillFromConfig(args, config, [
+    'allowOrigins',
+    'email',
+    'password',
+    'loginUrl',
+    'storageStatePath',
+    'accounts',
+    'restoreData',
+  ]);
 }
 
 export function applyConfig(args: CliArgs): CliArgs {

@@ -21,6 +21,14 @@ test('a stored session beats credentials in the panel, as it does when the run s
   assert.match(renderConfiguration(resolve(), new Redactor(), false), /authentication\s+anonymous/);
 });
 
+test('the command that restores the data is shown before it runs, without secrets', () => {
+  const args = resolve();
+  args.restoreData = { command: 'reset --token secret-token', directory: '/shop' };
+  const panel = renderConfiguration(args, new Redactor(['secret-token']), false);
+  assert.match(panel, /before every flow\s+reset --token/);
+  assert.doesNotMatch(panel, /secret-token/);
+});
+
 test('the runs listed are the runs the execution starts, under the same names', () => {
   for (const extra of [[], ['--persona', 'noah']]) {
     const args = resolve(...extra);

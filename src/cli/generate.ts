@@ -110,6 +110,7 @@ export function generateFromManifest(args: CliArgs): void {
     accounts: toCodegenAccounts(accounts),
     allowedOrigins: args.allowOrigins,
     uploadInputs: createUploadInputPolicy(args.uploadsDir),
+    restoreData: args.restoreData,
   });
   const skippedIndexes = new Set(generatedSuite.skippedFlows.map((flow) => flow.index));
   for (const flow of generatedSuite.skippedFlows) {

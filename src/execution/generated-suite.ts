@@ -1,6 +1,6 @@
 import { DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { GENERATED_CREDENTIALS_FILE, generatedStorageStateFile } from '../codegen/generated-file-names.js';
 import { generateSpecBundle } from '../codegen/spec.js';
 import type {
@@ -128,7 +128,11 @@ export function writeGeneratedSuite(
       accounts[name] = account;
     }
   }
-  const { bundle, usable, skipped: skippedFlows } = generateIsolated(allFlows, { ...options, accounts });
+  const restoreData = options.restoreData && {
+    ...options.restoreData,
+    directory: relative(resolve(directory), options.restoreData.directory).replaceAll('\\', '/'),
+  };
+  const { bundle, usable, skipped: skippedFlows } = generateIsolated(allFlows, { ...options, accounts, restoreData });
   const specPath = join(directory, 'discovered.spec.ts');
   writeFileSync(specPath, bundle.spec);
 

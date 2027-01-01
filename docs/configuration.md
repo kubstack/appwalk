@@ -57,6 +57,9 @@ safety:
   # The only other origins pages may load from; [] for none. Without it they load whatever they ask for.
   # loadOnlyFrom: [https://cdn.example.com]
 
+# Puts your test data back before every flow. See "Restoring the data" below.
+# restoreData: npm run restore-data
+
 uploads:
   # Files the agent may upload, relative to this config file. Defaults to ./agent-inputs/uploads in the working directory.
   # dir: ./test-files
@@ -111,6 +114,7 @@ A path written in the config file (`output`, `auth.storageState`, `accounts.<nam
 | `safety.allow`              | list of strings      | No                           | Addresses that pass whatever their method: the `allow` rules of the safety JSON, written in the config itself.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `safety.block`              | list of strings      | No                           | Addresses that never pass, unless an `allow` rule names them too.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `safety.ignoreBlocked`      | list of strings      | No                           | Addresses nothing depends on, such as statistics the application collects itself. They are still blocked, but do not keep a flow from being confirmed. See [Safety](#safety).                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `restoreData`               | string               | No                           | A command that puts the data of the application back. It runs before every flow, every replay and every generated test. See [Restoring the data](#restoring-the-data).                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `uploads.dir`               | string               | No                           | Directory of files the agent may upload and generated tests reuse, relative to the config file. Defaults to `./agent-inputs/uploads` in the working directory. The CLI option `--uploads-dir` takes precedence and is relative to the working directory.                                                                                                                                                                                                                                                                                                                       |
 | `accounts.<name>`           | object               | No                           | A further account of the application under test, with the same `email`/`password`/`loginUrl`/`storageState` fields as `auth`. The name is lowercase letters, digits and underscores, starting with a letter; `default` is reserved for `auth` and `nobody` for a run without a login.                                                                                                                                                                                                                                                                                          |
 | `runs`                      | run list             | No                           | Independent persona runs. Every run needs a `name`; `persona`, `maxSteps`, `scope`, `expect`, and `account` override global values for that run. `account` names an entry under `accounts`, `default`, or `nobody` for a run that stays signed out; the run signs in as that whole account, never as a mix of it and the default one. Without it a run signs in as `default`, except for [`owen` and `logan`](personas.md#access), which start signed out. The per-run `email`/`password`/`storageState` of earlier versions are rejected: declare the login under `accounts`. |
@@ -139,7 +143,9 @@ JSON is captured from the application's origin and the ones in `safety.allowOrig
 
 ## Environment variables
 
-`${NAME}` is expanded in YAML string values; a name is letters, digits and `_`, in either case. An unset variable is an error, and so is anything else between the braces (`${my-var}`), so a misspelt reference never reaches the run as text. Write `$${NAME}` for the literal text `${NAME}`. Only string values are expanded: a number or a boolean (`maxSteps`) has to be written in the file. Secrets should not be committed to the config file. A config can read any variable of your environment and decides where Appwalk goes with it, so read one from somebody else before you run it.
+`${NAME}` is expanded in YAML string values; a name is letters, digits and `_`, in either case. An unset variable is an error, and so is anything else between the braces (`${my-var}`), so a misspelt reference never reaches the run as text. Write `$${NAME}` for the literal text `${NAME}`. Only string values are expanded: a number or a boolean (`maxSteps`) has to be written in the file. Secrets should not be committed to the config file. A config can read any variable of your environment and decides where Appwalk goes with it, so read one from somebody else before you run it. With `restoreData` it can also run any command on your computer.
+
+`restoreData` is the one value Appwalk does not expand: the shell that runs the command reads the variables in it. So a password given as a variable stays out of the log and the generated tests.
 
 ```yaml
 auth:
@@ -204,6 +210,37 @@ Give an address with a key, such as a link to a preview, as it is: `https://your
 Recognized are the usual names of secrets (`token`, `key`, `code`, `signature`, `password` and the like) and of what lets a visitor in (`access`, `invite`, `share`, `bypass`, `pass`), also as a part of a longer name such as `x-vercel-protection-bypass`. A key under another name, or in the path (`/invite/…`), is written out like the rest of the address.
 
 Every generated test opens this address first and then the page its flow starts on, as the run did. So it also has what the application stores at the first visit, such as the cookie it gives for the key.
+
+## Restoring the data
+
+The browser is clean for every flow, but the application keeps what was saved. A flow that buys the last lamp cannot be repeated, because the lamp is sold, so it stays unconfirmed and gets no test. If you have a command that puts your test data back, name it:
+
+```yaml
+restoreData: npm run restore-data
+```
+
+It can be anything that runs in a terminal. Appwalk runs it in the folder of the config file before every flow, so each one starts from the same data:
+
+```text
+Exploring:  restore, flow 1, restore, flow 2
+Replay:     restore, flow 1, restore, flow 2
+Tests:      restore, test 1, restore, test 2
+```
+
+What the command has to do:
+
+- **Finish within 60 seconds**, and only when the application is ready again. A server it starts again may go on running.
+- **End with an error when it fails.** If it fails before a flow, the exploration of that persona ends. If it fails before a replay, that flow stays unconfirmed. Both say that the data could not be restored, so it does not look like a problem of the application.
+- **Keep the session, if you sign in with `storageState`.** With an e-mail and a password Appwalk signs in again after every restore, so there the command may end all sessions.
+
+What else to know:
+
+- **Use it only with test data.** The command does whatever it says, also to a real database. `safety` has no say in it.
+- Personas go one after another, because they share the data. `maxConcurrentPersonas` above 1 is refused.
+- Run the generated tests with `--workers=1`, for the same reason. They contain the command and the path to its folder, so they need the project around them. [`generate`](commands.md#generate) takes the command from `--config`.
+- What the last flow or test did stays in the application.
+- Appwalk shows the command before it runs it, hides the passwords it knows in its output, and does not give it the key of the AI provider. Nothing from a page or from the AI gets into it.
+- It works only on the command line, not [in a chat](chat.md#settings), where an assistant writes the settings.
 
 ## Multi-person coverage
 

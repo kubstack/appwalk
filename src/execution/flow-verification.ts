@@ -33,6 +33,7 @@ import {
   type FlowBaselineState,
 } from './browser-lifecycle.js';
 import { toPersistedAddress } from './persisted-entry.js';
+import { RestoreDataError } from './restore-data.js';
 import { endsSession, executeReplay, type ReplaySetup, SessionStartError } from './replay-execution.js';
 import { runResponseVariants } from './response-variant-runner.js';
 import { navigateOrLogin, type RunSession } from './run-session.js';
@@ -203,6 +204,12 @@ export class FlowVerification {
     try {
       replayed = await this.replay(replay);
     } catch (error) {
+      if (error instanceof RestoreDataError)
+        return this.notReplayed(replay, 'The data could not be restored before the replay.', error);
+      if (this.signal?.aborted) {
+        this.results.cancelled = true;
+        return;
+      }
       const browserLost = !this.browser?.isConnected();
       if (browserLost) {
         this.session.browserLosses.push({ phase: 'replay', flowIndex: index + 1 });
@@ -218,15 +225,7 @@ export class FlowVerification {
         : error instanceof SessionStartError
           ? 'The clean session for the replay could not be started.'
           : 'The replay was stopped by an error.';
-      const message = (error as Error).message;
-      this.results.replayFailures[index] = {
-        reason,
-        error: message,
-        lastUrl: flow.startUrl,
-        lastSnapshot: '',
-      };
-      logger.warn(`Flow ${index + 1} not confirmed: ${reason} ${message}`);
-      return;
+      return this.notReplayed(replay, reason, error as Error);
     }
     const { result, recorder } = replayed;
     const changedData = this.changedData(replay, result);
@@ -295,6 +294,11 @@ export class FlowVerification {
     await closeTrackedContexts(this.contexts, logger, `flow ${index + 1} finalization`);
   }
 
+  private notReplayed({ flow, index, logger }: FlowReplay, reason: string, { message }: Error): void {
+    this.results.replayFailures[index] = { reason, error: message, lastUrl: flow.startUrl, lastSnapshot: '' };
+    logger.warn(`Flow ${index + 1} not confirmed: ${reason} ${message}`);
+  }
+
   private async replay(replay: FlowReplay): Promise<{ result: ReplayResult; recorder: EvidenceRecorder }> {
     const { renamed, createdNumbers, index } = replay;
     const { args, runId } = this.session;
@@ -356,7 +360,8 @@ export class FlowVerification {
       guardOptions: session.guardOptions,
       uploadInputs: session.uploadInputs,
       baselineStorageState: this.baselineStorageState,
-      signInAgain: session.signsInEveryFlow || endsSession(this.record.entries),
+      signInAgain: session.signsInEveryFlow || session.restoresData || endsSession(this.record.entries),
+      restoreData: () => session.restoreData(logger),
       getBlockedRequests: () => session.blockedRequests('replay'),
       navigateOrLogin,
       setActiveRecorder: (recorder: EvidenceRecorder) => {

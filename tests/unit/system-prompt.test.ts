@@ -46,3 +46,9 @@ test('a persona may use every action its brief names', () => {
     }
   }
 });
+
+test('the agent is told when the data is restored before every flow', () => {
+  const told = /restored before every flow/;
+  assert.doesNotMatch(buildSystemPrompt(20, false), told);
+  assert.match(buildSystemPrompt(20, false, undefined, undefined, undefined, undefined, true), told);
+});

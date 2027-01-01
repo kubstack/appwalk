@@ -11,6 +11,7 @@ type Setting = Exclude<(typeof CONFIG_KEYS)[number], 'version'>;
 export const UNAVAILABLE_SETTINGS: Readonly<Partial<Record<Setting, string>>> = {
   persona: 'said for each entry of runs',
   maxConcurrentPersonas: 'personas take turns, because one conversation leads them all',
+  restoreData: 'a command, which only a person may write, so it works in the command line alone',
   provider: 'not needed: you decide the steps',
   model: 'not needed: you decide the steps',
 };

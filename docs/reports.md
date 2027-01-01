@@ -24,6 +24,7 @@ appwalk-output/
     keyboard.ts               # presses a key as the run did, when a flow used the keyboard
     created-number.ts         # reads the number the application gives to a record, when a test works with one it created
     number-change.ts          # reads a number before the test changes it, when a test checks by how much it changed
+    restore-data.ts           # puts the data back before every test, with `restoreData`
     suite-file.ts             # finds the login, session, response and upload files next to the tests, when they need one
     fixtures.ts               # shared response fixture loader, when response mocking is used
     fixtures/                 # baseline JSON and compact variant patch descriptors
@@ -52,6 +53,7 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | `keyboard.ts`                   | Playwright users              | Presses a key on a control that is ready for it and has the focus, as the run did.                                                                                                                                                                 |
 | `created-number.ts`             | Playwright users              | Reads the number the application gives to a record the test creates, such as an order, for the steps after it.                                                                                                                                     |
 | `number-change.ts`              | Playwright users              | Reads a number before the test changes it, such as how many tasks a button counts, and checks by how much it changed.                                                                                                                              |
+| `restore-data.ts`               | Playwright users              | Runs the command from [`restoreData`](configuration.md#restoring-the-data) before every test.                                                                                                                                                      |
 | `suite-file.ts`                 | Playwright users              | Finds the files that belong to the tests in the folder of the running test, in CommonJS and ES module projects alike.                                                                                                                              |
 | `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                                                                     |
 
@@ -188,6 +190,8 @@ The note on the flow says which one it was.
 Replay starts in a clean browser, not in a clean application: what the exploration saved is still there. A flow that takes a gift each account gets once cannot be repeated, although it worked. When such a replay fails, its flow page shows what the page said while exploring and what it said when the flow was repeated, in `report.json` as `runs[].flows[].replayFailure.changedData`.
 
 Appwalk concludes this from the order of things: the replay came across a text that exploring saw only later, after a request that saves something. A clock or a random number does not match that, but a value that moves on slowly by itself can. So it is a likely reason, not a certain one, and the flow stays unconfirmed. When the pages show nothing of the kind, the report says nothing about it.
+
+If you have a command that puts the data back, Appwalk can run it before every flow, so that such a flow can be repeated: see [Restoring the data](configuration.md#restoring-the-data).
 
 ## Report interpretation
 

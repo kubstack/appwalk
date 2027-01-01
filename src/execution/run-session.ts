@@ -18,6 +18,7 @@ import type { Redactor } from '../security/redaction.js';
 import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import { createUploadInputPolicy, type UploadInputPolicy } from '../security/upload-inputs.js';
 import { runSecrets, type RunSecrets } from './persisted-entry.js';
+import { restoreData } from './restore-data.js';
 import type { RunOptions } from './run-options.js';
 import { BrowserTracker, createBrowserLifecycle, type FlowBaselineState } from './browser-lifecycle.js';
 import {
@@ -134,6 +135,7 @@ export class RunSession {
     readonly redactor: Redactor,
     readonly logger: Logger,
     launchOptions?: LaunchOptions,
+    readonly signal?: AbortSignal,
   ) {
     this.browsers = new BrowserTracker(launchOptions);
     // The name was checked against the known personas when the options were resolved (`applyConfig`).
@@ -250,7 +252,18 @@ export class RunSession {
     return resolveAuthMethod({ storageState, email, password }) === 'credentials';
   }
 
-  /** The browser's storage after a new sign-in, for the flows after one that signed out; nothing without a login form. */
+  get restoresData(): boolean {
+    return this.args.restoreData !== undefined;
+  }
+
+  /** Puts the data of the application back, when the user said how. Every flow and every replay starts with it. */
+  async restoreData(logger: Logger = this.logger): Promise<void> {
+    const { args, redactor, signal } = this;
+    if (args.restoreData) await restoreData(args.restoreData, { logger, redactor, signal });
+  }
+
+  /** The browser's storage after a new sign-in, for the flows after one that may have ended the session; nothing without
+   * a login form. */
   async signInAgain(browser: Browser): Promise<FlowBaselineState | undefined> {
     const { args, logger, redactor, lifecycle } = this;
     if (!this.signsInWithPassword || this.signsInEveryFlow) return undefined;
@@ -261,7 +274,7 @@ export class RunSession {
       redactor.learn(storageStateSecrets(state));
       return state;
     } catch (error) {
-      logger.warn(`Could not sign in again after a flow signed out: ${(error as Error).message}`);
+      logger.warn(`Could not sign in again for the next flow: ${(error as Error).message}`);
       return undefined;
     } finally {
       await context.close();

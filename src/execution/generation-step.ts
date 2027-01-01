@@ -35,6 +35,7 @@ export function generateTestSuite(batch: ExplorationBatch, args: RunOptions): Ge
       accounts: toCodegenAccounts(accountsOf(args)),
       allowedOrigins: args.allowOrigins,
       uploadInputs: createUploadInputPolicy(args.uploadsDir),
+      restoreData: args.restoreData,
     });
   } catch (error) {
     failure = logError(error);

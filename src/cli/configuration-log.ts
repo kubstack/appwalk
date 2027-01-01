@@ -95,6 +95,7 @@ export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnab
         ...(args.safetyConfigPath ? [`URL rules: ${args.safetyConfigPath}`] : []),
       ].join('; '),
     },
+    ...(args.restoreData ? [{ label: 'before every flow', value: shown(args.restoreData.command) }] : []),
     { label: 'runs', value: String(runs.length) },
     ...(args.scope ? [{ label: 'scope', value: shown(args.scope) }] : []),
     ...(args.scope && args.expectations.length > 0
@@ -160,6 +161,7 @@ export function configurationDetails(args: CliArgs): Record<string, unknown> {
       allowOrigins: args.allowOrigins,
       loadOnlyFrom: args.loadOnlyFrom,
     },
+    restoreData: args.restoreData,
     runs: resolvedRuns(args),
   };
 }
