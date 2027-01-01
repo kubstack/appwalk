@@ -17,7 +17,7 @@ const MANIFEST = {
   displayName: 'Appwalk',
   version: packageJson.version,
   description:
-    'AI personas use your web app like real users, report the problems they find and write Playwright tests.',
+    "Built your app with AI? AI personas use it like real people and show you what's broken, with steps your AI can follow to fix it.",
   author: { name: 'Jakub Mareš', url: 'https://github.com/kubzej' },
   homepage: 'https://appwalk.dev',
   repository: packageJson.repository.url.replace(/^git\+/, ''),

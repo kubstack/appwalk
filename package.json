@@ -4,7 +4,7 @@
     "access": "public"
   },
   "version": "0.10.2",
-  "description": "AI personas walk your web app like real users, find its bugs and write Playwright tests. Run it in a Claude or ChatGPT chat with your subscription, no API key needed, or in your terminal with your own key.",
+  "description": "Built your app with AI? AI personas use it like real people and show you what's broken, with steps your AI can follow to fix it. Run it in a Claude or ChatGPT chat with your subscription, no API key needed, or in your terminal with your own key. Writes Playwright tests too.",
   "keywords": [
     "ai-testing",
     "bug-finding",

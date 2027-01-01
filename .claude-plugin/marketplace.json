@@ -1,6 +1,6 @@
 {
   "name": "kubstack",
-  "description": "AI personas use your web app like real users, report the problems they find and write Playwright tests.",
+  "description": "Built your app with AI? AI personas use it like real people and show you what's broken, with steps your AI can follow to fix it.",
   "owner": { "name": "kubstack", "url": "https://github.com/kubstack" },
   "plugins": [
     {
