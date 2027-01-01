@@ -1,6 +1,14 @@
 # Commands and options
 
-Appwalk exposes three commands, and [`appwalk chat`](chat.md) for the assistant of a chat. The command parser accepts the long forms shown below and the short aliases where noted.
+Appwalk exposes three commands, `appwalk personas` to list the built-in personas, and [`appwalk chat`](chat.md) for the assistant of a chat. The command parser accepts the long forms shown below and the short aliases where noted.
+
+## `personas`
+
+```text
+appwalk personas
+```
+
+Lists every built-in persona, grouped the same way as [Personas](personas.md), with the key `--persona` takes and a sentence of what it does. Takes no arguments, needs no API key, and opens no browser.
 
 ## `run`
 
