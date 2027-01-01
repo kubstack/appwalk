@@ -9,7 +9,7 @@ import { generateTestSuite } from '../../src/execution/generation-step.js';
 import { generateFromManifest } from '../../src/cli/generate.js';
 import type { ExplorationBatch, ExplorationRun } from '../../src/execution/orchestrate.js';
 import { emptySafety } from '../../src/execution/run-summaries.js';
-import type { ConfirmedFlow } from '../../src/execution/run-types.js';
+import { signInName, type ConfirmedFlow } from '../../src/execution/run-types.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import { Redactor } from '../../src/security/redaction.js';
 
@@ -92,6 +92,7 @@ export function exploredBatch(directory: string, options: ExploredBatchOptions):
       sourceFlowIndex: flowIndex,
       startUrl: flowIndex === 0 ? undefined : FLOW_START_URL,
       account: accountName,
+      signIn: signInName(runId, 1),
     }));
     return {
       runId,

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { listen, runCli, scriptedModel, type ScriptedStep } from '../scripted-model.js';
+import type { DiscoveryManifest } from '../../../src/execution/manifest.js';
 
 /** Notes kept on the server, each on its own numbered page, for one user whose session ends when they sign out. */
 function notesApplication({ failsLogin = () => false }: { failsLogin?: (notesSoFar: number) => boolean } = {}) {
@@ -143,6 +144,14 @@ test('flows replay, and their tests run again and again, over the records earlie
       log,
     );
     assert.equal(notes.size, 4, 'exploration and replay each left the two notes that are not deleted');
+    const { flows } = JSON.parse(readFileSync(join(execution, 'discovery.json'), 'utf8')) as DiscoveryManifest;
+    const [first, ...later] = flows.map(({ signIn }) => signIn);
+    assert.ok(first, 'every flow names the sign-in it started from');
+    assert.deepEqual(
+      later.map((signIn) => signIn === first),
+      [true, true, false],
+      'the flow after the one that signed out started from a new one',
+    );
 
     writeFileSync(join(execution, 'package.json'), '{"type":"module"}');
     for (const run of ['first', 'second']) {

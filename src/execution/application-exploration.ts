@@ -115,7 +115,10 @@ export async function exploreApplication(
       await lifecycle.prepareContext(newPage.context());
       await lifecycle.preparePage(newPage);
     },
-    onStep: (step, index, flowIndex) => record.add(step, index, flowIndex, recorder),
+    onStep: (step, index, flowIndex) => {
+      session.noteSignIn(flowIndex);
+      record.add(step, index, flowIndex, recorder);
+    },
   });
   logger.debug('exploration.finalization_started', 'Finalizing exploration evidence and browser session');
   await recorder.waitForPendingBodies();

@@ -539,6 +539,206 @@ test('flows of two accounts each run signed in as their own, by login and by sto
   }
 });
 
+/**
+ * An application that lets a user sign in only so often and keeps who is signed in on the server, where signing out
+ * ends it. Its form is a page of its own, to which it also sends everybody who is not signed in, and which shows the
+ * form to somebody signed in as well.
+ */
+function limitedLoginApp(
+  allowed: number,
+  home = '<h1>Welcome alice</h1><a href="/logout">Leave</a>',
+): { handler: RequestListener; logins: () => number } {
+  const sessions = new Set<string>();
+  const baskets = new Set<string>();
+  let logins = 0;
+  const handler: RequestListener = (request, response) => {
+    const page = (body: string): void => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<!doctype html><main>${body}</main>`);
+    };
+    const go = (location: string, cookie?: string): void => {
+      response.writeHead(303, { location, ...(cookie ? { 'set-cookie': cookie } : {}) });
+      response.end();
+    };
+    const session = /(?:^|; )session=([^;]+)/.exec(request.headers.cookie ?? '')?.[1] ?? '';
+    const signedIn = sessions.has(session);
+    if (request.method === 'POST') {
+      logins += 1;
+      if (logins > allowed) return go('/login?limited');
+      sessions.add(`s${logins}`);
+      return go('/home', `session=s${logins}; Path=/`);
+    }
+    if (request.url === '/logout') {
+      sessions.delete(session);
+      return go('/login');
+    }
+    if (request.url!.startsWith('/login')) {
+      return page(`<p>${request.url!.includes('limited') ? 'Too many logins' : 'Welcome'}</p><form method="post">
+        <label for="u">Username</label><input id="u" name="username">
+        <label for="p">Password</label><input id="p" name="password" type="password"><button>Log in</button></form>`);
+    }
+    if (!signedIn) return go('/login');
+    if (request.url === '/data') return void setTimeout(() => response.end('[]'), 1500);
+    if (request.url === '/basket') {
+      if (request.method === 'PUT') baskets.add(session);
+      return void response.end(baskets.has(session) ? 'a lamp' : 'nothing');
+    }
+    return page(home);
+  };
+  return { handler, logins: () => logins };
+}
+
+const ALICE = { accounts: { alice: { username: 'alice', password: 'alice-pass' } } };
+
+test('the tests of an account sign in once, so an application that limits logins does not turn them away', async () => {
+  const app = limitedLoginApp(1);
+  const run = await runGeneratedSuite(
+    (url) =>
+      [1, 2, 3].map((n) => ({
+        ...welcomes('alice', 'alice', `${url}home`),
+        name: `Flow ${n}`,
+        startUrl: `${url}home`,
+        signIn: 'first',
+      })),
+    '',
+    app.handler,
+    ALICE,
+  );
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /3 passed/);
+  assert.equal(app.logins(), 1);
+});
+
+test('a test that goes on with a session waits for a page that reacts late, as after every page it opens', async () => {
+  const app = limitedLoginApp(
+    1,
+    `<h1>Hello</h1><button id="go">Greet</button><script>
+      fetch('/data').then(() => { go.onclick = () => { document.querySelector('h1').textContent = 'Welcome alice'; }; });
+    </script>`,
+  );
+  const run = await runGeneratedSuite(
+    (url) =>
+      [1, 2].map((n) => {
+        // It starts on the page that was opened with the session, so nothing else waits for that page.
+        const flow = { ...welcomes('alice', 'alice', url), name: `Flow ${n}`, startUrl: url, signIn: 'first' };
+        return { ...flow, entries: [entry('click', { locator: '#go' }), ...flow.entries] };
+      }),
+    '',
+    app.handler,
+    ALICE,
+  );
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /2 passed/);
+  assert.equal(app.logins(), 1);
+});
+
+test('a test after one that signed out signs in again', async () => {
+  const app = limitedLoginApp(2);
+  const run = await runGeneratedSuite(
+    (url) => {
+      const flow = (name: string) => ({
+        ...welcomes('alice', 'alice', `${url}home`),
+        name,
+        startUrl: `${url}home`,
+        signIn: 'first',
+      });
+      const leaves = flow('Leaves');
+      leaves.entries.push({
+        ...entry('click', { locator: 'text="Leave"' }),
+        result: { url: `${url}login`, snapshot: '-' },
+      } as EvidenceEntry);
+      return [flow('Looks'), leaves, flow('Looks again'), flow('Looks once more')];
+    },
+    '',
+    app.handler,
+    ALICE,
+  );
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /4 passed/);
+  assert.equal(app.logins(), 2);
+});
+
+test('every test signs in where the application keeps the login only in the open page and draws its form late', async () => {
+  let logins = 0;
+  const run = await runGeneratedSuite(
+    (url) =>
+      [1, 2].map((n) => ({ ...welcomes('alice', 'alice', url), name: `Flow ${n}`, startUrl: url, signIn: 'first' })),
+    '',
+    (request, response) => {
+      if (request.method === 'POST') logins += 1;
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<!doctype html><main></main><script>
+        const main = document.querySelector('main');
+        const welcome = () => { main.innerHTML = '<h1>Welcome alice</h1>'; };
+        if (sessionStorage.getItem('user')) welcome();
+        else setTimeout(() => {
+          main.innerHTML = '<label for="u">Username</label><input id="u" name="username">' +
+            '<label for="p">Password</label><input id="p" type="password"><button>Log in</button>';
+          main.querySelector('button').onclick = async () => {
+            await fetch('/session', { method: 'POST' });
+            sessionStorage.setItem('user', 'alice');
+            welcome();
+          };
+        }, 1500);
+      </script>`);
+    },
+    ALICE,
+  );
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /2 passed/);
+  assert.equal(logins, 2);
+});
+
+test('a test whose flow started from another sign-in signs in anew, without what the tests before it left', async () => {
+  const app = limitedLoginApp(
+    2,
+    `<h1>Welcome alice</h1><p id="basket"></p><button id="add">Add a lamp</button><script>
+      const ask = (method) => fetch('/basket', { method }).then((answer) => answer.text())
+        .then((text) => { basket.textContent = 'In the basket: ' + text; });
+      add.onclick = () => ask('PUT');
+      ask('GET');
+    </script>`,
+  );
+  const inBasket = (value: string) => {
+    const expectation = { expectationIndex: 1, status: 'met', assertion: 'containsText', locator: '#basket', value };
+    return {
+      ...entry('verifyExpectation', { ...expectation, status: undefined }),
+      result: { url: '-', snapshot: '-', expectation: { ...expectation, detail: 'ok' } },
+    } as EvidenceEntry;
+  };
+  const run = await runGeneratedSuite(
+    (url) => {
+      const flow = (name: string, signIn: string, entries: EvidenceEntry[]) => ({
+        ...{ name, signIn, entries, account: 'alice', startUrl: `${url}home` },
+      });
+      return [
+        flow('Buys', 'of one persona', [inBasket('nothing'), entry('click', { locator: '#add' }), inBasket('a lamp')]),
+        flow('Goes on', 'of one persona', [inBasket('a lamp')]),
+        flow('Looks', 'of another persona', [inBasket('nothing')]),
+      ];
+    },
+    '',
+    app.handler,
+    ALICE,
+  );
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /3 passed/);
+  assert.equal(app.logins(), 2);
+});
+
+test('a test that finds no login form says so, before the time of the test is over', async () => {
+  const run = await runGeneratedSuite(
+    (url) => [{ ...welcomes('alice', 'alice', url), startUrl: url, signIn: 'first' }],
+    '',
+    (_request, response) =>
+      response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><h1>Down for maintenance</h1>'),
+    ALICE,
+  );
+  assert.equal(run.status, 1, run.output);
+  assert.match(run.output, /Login form not found/);
+  assert.doesNotMatch(run.output, /Test timeout/);
+});
+
 test('a test signed in as the wrong account fails, so the accounts above were really told apart', async () => {
   const run = await runGeneratedSuite((url) => [welcomes('bob', 'alice', `${url}home`)], '', twoUserApp, {
     accounts: { alice: { username: 'alice', password: 'alice-pass' } },

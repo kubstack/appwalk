@@ -97,11 +97,17 @@ async function explore(application: Application, start: string) {
       readdirSync(directory).find((name) => name.startsWith('20'))!,
     );
     const { flows } = JSON.parse(readFileSync(join(execution, 'discovery.json'), 'utf8')) as {
-      flows: Array<{ startUrl: string }>;
+      flows: Array<{ startUrl: string; signIn: string }>;
     };
     const signInsOfRun = signIns;
     const suite = await runSuite(execution);
-    return { log, suite, signIns: signInsOfRun, starts: flows.map(({ startUrl }) => new URL(startUrl).pathname) };
+    return {
+      log,
+      suite,
+      signIns: signInsOfRun,
+      starts: flows.map(({ startUrl }) => new URL(startUrl).pathname),
+      namedSignIns: new Set(flows.map(({ signIn }) => signIn)).size,
+    };
   } finally {
     rmSync(directory, { recursive: true, force: true });
     app.close();
@@ -109,7 +115,15 @@ async function explore(application: Application, start: string) {
   }
 }
 
-const cases: Array<{ name: string; application: Application; start: string; starts: string; signIns: number }> = [
+const cases: Array<{
+  name: string;
+  application: Application;
+  start: string;
+  starts: string;
+  signIns: number;
+  /** From how many sign-ins the two flows say they started. */
+  namedSignIns: number;
+}> = [
   {
     name: 'a login in a variable of the page: every flow starts where the login leads',
     application: { keepsLoginIn: 'variable', signInLink: 'Sign in' },
@@ -117,6 +131,7 @@ const cases: Array<{ name: string; application: Application; start: string; star
     starts: '/orders',
     // One more than below, to find out that the start page of the run ends the login.
     signIns: 5,
+    namedSignIns: 2,
   },
   {
     name: 'a login in sessionStorage, on a site whose language Appwalk does not know: every flow signs in',
@@ -124,6 +139,7 @@ const cases: Array<{ name: string; application: Application; start: string; star
     start: '/',
     starts: '/',
     signIns: 4,
+    namedSignIns: 2,
   },
   {
     name: 'a login in a cookie, and a start page that offers the login to everyone: one login is enough',
@@ -131,17 +147,19 @@ const cases: Array<{ name: string; application: Application; start: string; star
     start: '/',
     starts: '/',
     signIns: 2,
+    namedSignIns: 1,
   },
 ];
 
 describe('flows after the first are signed in too', { concurrency: true }, () => {
-  for (const { name, application, start, starts, signIns } of cases) {
+  for (const { name, application, start, starts, signIns, namedSignIns } of cases) {
     test(name, async () => {
       const result = await explore(application, start);
       assert.match(result.log, /replay-confirmed\s+2/);
       assert.deepEqual(result.starts, [starts, starts]);
       assert.match(result.suite, /2 passed/);
       assert.equal(result.signIns, signIns, result.log);
+      assert.equal(result.namedSignIns, namedSignIns);
     });
   }
 });

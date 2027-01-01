@@ -567,6 +567,25 @@ test('every flow starts from the same setup: later flows get no state of their o
   ]);
 });
 
+test('a test names the sign-in its flow started from, and how to open the page again only when its flow opens one', () => {
+  const spec = generateSpec(
+    [
+      { name: 'Browse catalog', signIn: 'run-1-sign-in-1', entries: [] },
+      { name: 'Update profile', signIn: 'run-1-sign-in-1', startUrl: 'https://example.test/account', entries: [] },
+      { name: 'From an older walk', startUrl: 'https://example.test/account', entries: [] },
+    ],
+    { url: 'https://example.test', accounts: { default: { username: 'tester', password: 'secret' } } },
+  );
+  assert.deepEqual(
+    [...spec.matchAll(/loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\](.*)\);/g)].map(([, given]) => given),
+    [
+      ", { name: 'run-1-sign-in-1' }",
+      ", { name: 'run-1-sign-in-1', openAgain: async () => { await page.goto('https://example.test'); await requests.settled(page); } }",
+      '',
+    ],
+  );
+});
+
 test('a flow without a device preset still uses the plain ambient page fixture', () => {
   const spec = generateSpec([{ name: 'Desktop checkout', entries: [] }], { url: 'https://example.test' });
 

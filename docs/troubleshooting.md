@@ -100,7 +100,7 @@ Do not pass dummy credentials to a public application. Omit `--email` and `--pas
 
 ## The site answered the login with a refusal
 
-The site showed no password field any more, but did not sign in either, as it does after too many logins in a short time. Every persona signs in, and so does the replay of its first flow and every generated test, so a site that allows only a few logins a minute can turn some of them away. Appwalk waits a minute and tries once more; a generated test fails with this message instead of going on signed out. Allow more logins in the test environment, or [capture a storage state](getting-started.md#3-run-a-first-exploration), which needs no login at all.
+The site showed no password field any more, but did not sign in either, as it does after too many logins in a short time. Every persona signs in, and so does the replay of its first flow, so a site that allows only a few logins a minute can turn some of them away. Generated tests sign in as often as the walk did for their flows: once for every persona, and again after a flow that signed out. A test also signs in by itself when the session has ended, and when a test before it failed. Tests generated from a walk of an older version sign in every time. Appwalk waits a minute and tries once more; a generated test fails with this message instead of going on signed out. Allow more logins in the test environment, or [capture a storage state](getting-started.md#3-run-a-first-exploration), which needs no login at all.
 
 A site whose login page shows the form also to those who are signed in, and which answers the login without leading to another page, looks the same. Use a storage state there too.
 
