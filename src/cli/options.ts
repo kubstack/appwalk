@@ -200,7 +200,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     kind: 'integer',
     placeholder: 'number',
     commands: EXPLORING,
-    help: 'Maximum captured fixture size',
+    help: 'Skips captured JSON response bodies larger than this byte limit',
   },
   {
     flags: ['--persona'],
@@ -285,6 +285,7 @@ export function usageText(command?: Command): string {
     'Usage:',
     ...commands.map((name) => `  appwalk ${name} ${TARGET_NAME[name]} [options]`),
     ...(command ? [] : ['  appwalk chat  (for AI assistants: explore from a conversation, without an API key)']),
+    ...(command ? [] : ['  appwalk personas  (list the built-in personas)']),
     '  appwalk --help | --version',
     '',
     'Options:',
