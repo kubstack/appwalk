@@ -4,6 +4,7 @@ import {
   assertEntryAllowed,
   assertOriginAllowed,
   createOriginPolicy,
+  isForeignSite,
   normalizeOrigin,
 } from '../../src/safety/origin-policy.js';
 
@@ -88,4 +89,24 @@ test('something may be entered on the site of the application, on that of its lo
   assert.ok(allows(app, 'https://sso.idp.test/form', ['https://sso.idp.test']));
   assert.ok(!allows(app, 'https://www.idp.test/', ['https://sso.idp.test']), 'an origin is only itself');
   assert.ok(allows(app, 'https://accounts.idp.test/', [], 'https://sso.idp.test/login'));
+});
+
+test('a foreign site is one that is neither of the application, nor of its sign-in page, nor allowed', () => {
+  const policy = createOriginPolicy(
+    'https://app.example.com',
+    ['https://api.partner.test'],
+    'https://id.login.test/in',
+  );
+  for (const url of ['https://github.com/a', 'https://other.partner.test/', 'blob:https://github.com/1'])
+    assert.equal(isForeignSite(policy, url), true, url);
+  for (const url of [
+    'https://docs.example.com/',
+    'https://api.partner.test/v1',
+    'https://login.test/',
+    'about:blank',
+    'chrome-error://chromewebdata/',
+    '',
+  ])
+    assert.equal(isForeignSite(policy, url), false, url);
+  assert.equal(isForeignSite(undefined, 'https://github.com/'), false);
 });

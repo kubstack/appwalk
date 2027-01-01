@@ -66,11 +66,19 @@ function mayEnterAt(url: URL, places: readonly string[]): boolean {
   );
 }
 
-/** Throws when the page at `pageUrl` belongs to a site where nothing may be entered. A page without an address on the
- * web, such as a window that the application writes itself, belongs to the application. */
+/** Whether an address belongs to another site than the application, the one it signs in at and the origins the user
+ * allowed. A page without an address on the web, such as a window that the application writes itself, belongs to the
+ * application. */
+export function isForeignSite(policy: OriginPolicy | undefined, url: string): boolean {
+  if (!policy || !URL.canParse(url)) return false;
+  const { origin } = new URL(url);
+  return origin !== 'null' && !mayEnterAt(new URL(origin), policy.entryPlaces);
+}
+
+/** Throws when the page at `pageUrl` belongs to a site where nothing may be entered. */
 export function assertEntryAllowed(policy: OriginPolicy | undefined, pageUrl: string, what: string): void {
+  if (!isForeignSite(policy, pageUrl)) return;
   const { origin } = new URL(pageUrl);
-  if (!policy || origin === 'null' || mayEnterAt(new URL(origin), policy.entryPlaces)) return;
   throw new Error(
     `${what}: this page is at ${origin}, which is another site than the application, so nothing was entered. If it belongs to the application, allow it with --allow-origin ${origin} or safety.allowOrigins.`,
   );

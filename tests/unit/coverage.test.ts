@@ -174,3 +174,28 @@ test('a failure Appwalk staged is a visit of its endpoint, not an error of it', 
     ],
   );
 });
+
+test('leaves out what a page of another site asked for, and keeps what the application asked another site for', () => {
+  const coverage = coverageOf([
+    {
+      persona: 'paige',
+      entries: [
+        {
+          ...entry([
+            { method: 'GET', url: 'https://elsewhere.test/', status: 200 },
+            { method: 'GET', url: 'https://elsewhere.test/app.js', status: 404, foreignPage: true },
+          ]),
+          runtimeErrors: [
+            { kind: 'request_failed', message: 'x', method: 'GET', url: 'https://cdn.test/a.js', foreignPage: true },
+            { kind: 'request_failed', message: 'x', method: 'GET', url: 'https://api.test/prices' },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    coverage.groups.flatMap(({ endpoints }) => endpoints.map(({ origin, path }) => `${origin}${path}`)).sort(),
+    ['https://api.test/prices', 'https://elsewhere.test/'],
+  );
+  assert.equal(coverage.totalErrorVisits, 1);
+});
