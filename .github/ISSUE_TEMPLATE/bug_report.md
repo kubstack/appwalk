@@ -20,9 +20,10 @@ Command/config used (redact URLs, credentials, and any secrets):
 
 **Environment**
 
+- Where you ran it (terminal, Claude or ChatGPT):
 - Appwalk version:
 - Node version:
-- Provider/model:
+- Provider/model (in a chat, the model you chose):
 - OS:
 
 **Relevant output**
