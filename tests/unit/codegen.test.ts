@@ -118,6 +118,7 @@ test('only a variant replays captured responses; the discovered flow it derives 
   const artifactPaths = bundle.artifacts.map((artifact) => artifact.relativePath);
   assert.deepEqual(artifactPaths, [
     'consent.ts',
+    'requests.ts',
     'suite-file.ts',
     'fixtures.ts',
     'fixtures/flow-001.base.json',
@@ -566,6 +567,7 @@ test('every flow starts from the same setup: later flows get no state of their o
     '.secrets.json',
     'auth.ts',
     'consent.ts',
+    'requests.ts',
     'suite-file.ts',
   ]);
 });
@@ -583,7 +585,7 @@ test('every generated suite dismisses a consent banner right after navigating, w
   assert.match(bundle.spec, /import \{ dismissConsentBanner \} from '\.\/consent\.js';/);
   assert.match(
     bundle.spec,
-    /await page\.goto\('https:\/\/example\.test'\);\s*\n\s*await dismissConsentBanner\(page\);/,
+    /await page\.goto\('https:\/\/example\.test'\);\s*\n\s*await requests\.settled\(page\);\s*\n\s*await dismissConsentBanner\(page\);/,
   );
   const consentHelper = bundle.artifacts.find((artifact) => artifact.relativePath === 'consent.ts');
   assert.ok(consentHelper, 'consent.ts must be generated even without login or fixtures');
@@ -868,6 +870,7 @@ test('a stored session wins over credentials: the suite neither calls nor ships 
     '.secrets.json',
     'auth.ts',
     'consent.ts',
+    'requests.ts',
     'suite-file.ts',
   ]);
 
@@ -885,7 +888,7 @@ test('a stored session wins over credentials: the suite neither calls nor ships 
   assert.match(both.spec, /test\.use\(\{ storageState: '\.\/session\.json' \}\);/);
   assert.deepEqual(
     both.artifacts.map((artifact) => artifact.relativePath),
-    ['consent.ts'],
+    ['consent.ts', 'requests.ts'],
     'credentials the suite does not use must not be written to disk',
   );
 });
@@ -1035,6 +1038,24 @@ function accountFlow() {
   };
 }
 
+test('a page is left at once after another one opened, and only once it has settled after an action', () => {
+  const steps = (...names: string[]) =>
+    names.map((name, index) => ({
+      index,
+      flowIndex: 0,
+      timestamp: '2026-01-01T00:00:00.000Z',
+      toolCall: { name, input: name === 'click' ? { locator: '#save' } : {} },
+      network: [],
+      console: [],
+    })) as unknown as EvidenceEntry[];
+  const waits = (...names: string[]) =>
+    generateSpec([{ name: 'Flow', entries: steps(...names) }], { url: 'https://example.test' }).match(
+      /(?<=page\.)(?:goto|reload|goBack)|click|settled/g,
+    );
+  assert.deepEqual(waits('reload', 'goBack'), ['goto', 'settled', 'reload', 'settled', 'goBack', 'settled']);
+  assert.deepEqual(waits('click', 'reload'), ['goto', 'settled', 'click', 'settled', 'reload', 'settled']);
+});
+
 test('a step that used the login account is generated as a reference to it, not as its value', () => {
   const bundle = generateSpecBundle([accountFlow()], { url: 'https://example.test', accounts: { default: ACCOUNT } });
 
@@ -1046,6 +1067,7 @@ test('a step that used the login account is generated as a reference to it, not 
     '.secrets.json',
     'auth.ts',
     'consent.ts',
+    'requests.ts',
     'suite-file.ts',
   ]);
   assert.deepEqual(bundle.fixmeTests, []);
@@ -1453,7 +1475,7 @@ test('a test that signs in on a page of its own opens the given address before t
     addressKeys: { access: 'kolo-7f3a' },
     accounts: { default: { username: 'jana', password: 'made-up-word', loginUrl: 'https://example.test/login' } },
   });
-  assert.deepEqual(spec.match(/goto\(.*\);|loginWith\w+(?=\(page)/g), [
+  assert.deepEqual(spec.match(/goto\(.*?\);|loginWith\w+(?=\(page)/g), [
     "goto('https://example.test/login');",
     'loginWithConfiguredCredentials',
     "goto('https://example.test/?access=' + addressKey('access'));",

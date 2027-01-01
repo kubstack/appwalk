@@ -1,5 +1,5 @@
 import { checksOfProblem } from '../agent/flow-checks.js';
-import { leavesDocument, onlyChecks } from '../agent/steps.js';
+import { leavesDocument, onlyChecks, opensPage } from '../agent/steps.js';
 import { DISPLAY_FAULTS_NAME } from '../browser/display-faults.js';
 import { focusHolders, HAS_KEYBOARD_FOCUS_NAME } from '../browser/keyboard-focus.js';
 import { PAGE_FITS_WIDTH_NAME } from '../browser/page-width.js';
@@ -16,7 +16,6 @@ import { findCredentialReferences } from '../security/credential-references.js';
 import type { ExpectationObservation } from '../types.js';
 import { withoutNumbers } from './changing-numbers.js';
 import { escapeJsString, toLocatorExpression } from './locator.js';
-import { checksNumberChanges } from './number-changes.js';
 import type { ExpectedTestResult, FlowEntries } from './suite-types.js';
 
 const PROBLEM_CHECK_COMMENT = '// Did not hold when Appwalk ran this flow: the test fails until the problem is fixed.';
@@ -69,20 +68,13 @@ export function needsSettledPage(entry: EvidenceEntry, problemChecks: ProblemChe
 
 /**
  * Whether a step leaves the page right after one that may still be saving something there. The browser drops what the
- * page has not sent yet, so the test would look for a change that was never made. The run waits after every step.
+ * page has not sent yet, so the test would look for a change that was never made. The run waits after every step, and the
+ * test does after one that opened a page.
  */
 export function cutsOffAnswers(toolCalls: readonly EvidenceEntry[], index: number): boolean {
   if (!leavesDocument(toolCalls[index]!.toolCall!.name)) return false;
   const before = toolCalls.slice(0, index).findLast(({ toolCall }) => !onlyChecks(toolCall!.name));
-  return before !== undefined && !leavesDocument(before.toolCall!.name);
-}
-
-/** Whether the test of a flow waits for a page to settle: before a check that needs it, or to read a number that the
- * flow then changes, which can start as 0 on a page that is still loading. */
-export function settlesPages(flow: FlowEntries): boolean {
-  if (checksNumberChanges(flow)) return true;
-  const problemChecks = problemChecksIn(flow.entries, flow);
-  return flow.entries.some((entry) => needsSettledPage(entry, problemChecks));
+  return before !== undefined && !opensPage(before.toolCall!.name);
 }
 
 /** The checks to write after each step, both by their position: after the step itself, but for `appeared` after the action

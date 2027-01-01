@@ -1,4 +1,4 @@
-import { onlyChecks, preparesNextStep, reactsLate } from '../agent/steps.js';
+import { onlyChecks, opensPage, preparesNextStep, reactsLate } from '../agent/steps.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { assertOriginAllowed, createOriginPolicy } from '../safety/origin-policy.js';
 import { ENCODED_REDACTED_VALUE, REDACTED_VALUE, containsRedactedValue } from '../security/redaction.js';
@@ -19,7 +19,7 @@ import {
 } from './checks.js';
 import { resolveCredentialReferences } from './credential-code.js';
 import { endingAssertion } from './ending.js';
-import { helpersOf, REQUESTS } from './helpers.js';
+import { helpersOf } from './helpers.js';
 import { escapeJsString } from './locator.js';
 import { stepStatement, type TestSetup } from './statements.js';
 import type { CodegenAccount, CodegenOptions, FlowEntries } from './suite-types.js';
@@ -31,6 +31,9 @@ import {
   UNIQUE_VARIABLE,
   useTestVariables,
 } from './test-variables.js';
+
+/** Waits for a page that was opened just now: it is there before the application is ready to react. */
+const OPENED_PAGE_SETTLED = 'await requests.settled(page);';
 
 /** Waits for the page to settle after the steps so far, for as long as the run waited after the last one that acted. */
 function settledAfter(steps: readonly EvidenceEntry[]): string {
@@ -256,17 +259,16 @@ function stepLines(
     setup.fixtureScenario === undefined &&
     onlyOpenedPages(toolCalls.slice(0, at), flow.startUrl ?? options.url);
   const steps = toolCalls.flatMap((entry, index) => [
-    setup.helpers.includes(REQUESTS) && cutsOffAnswers(toolCalls, index)
-      ? settledAfter(toolCalls.slice(0, index))
-      : null,
+    cutsOffAnswers(toolCalls, index) ? settledAfter(toolCalls.slice(0, index)) : null,
     stepStatement(entry, setup),
+    opensPage(entry.toolCall!.name) ? OPENED_PAGE_SETTLED : null,
     dialogsAnswered(toolCalls, index),
     ...createdNumbers.flatMap(({ afterStep, pattern }, number) =>
       afterStep === index && pattern !== undefined ? [readCreatedNumber(number, pattern)] : [],
     ),
     ...settledFirst(
       (checksAt.get(index) ?? []).map((at) => ({
-        needsSettling: needsSettledPage(toolCalls[at]!, problemChecks),
+        needsSettling: !opensPage(entry.toolCall!.name) && needsSettledPage(toolCalls[at]!, problemChecks),
         lines: checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, {
           numbersMayChange: numbersMayChange(at),
           change: changes.statementOf(toolCalls[at]!),
@@ -313,7 +315,7 @@ function navigationLines(flow: FlowEntries, options: CodegenOptions): string[] {
     (place) => `'${escapeJsString(place)}'`,
   );
   // A consent banner can cover the login form itself, so it must clear before login looks for one.
-  const lines = [goTo(login ?? url), dismissBanner];
+  const lines = [goTo(login ?? url), OPENED_PAGE_SETTLED, dismissBanner];
   const logsIn = usesCredentialLogin(account);
   // The form on the page the user gave leads to where the first flow starts.
   const leadsToStart = logsIn && !login && flow.startUrl === undefined;
@@ -327,7 +329,10 @@ function navigationLines(flow: FlowEntries, options: CodegenOptions): string[] {
   const next = leadsToStart ? [] : [...(login && new URL(url).href !== new URL(start).href ? [url] : []), start];
   for (const address of next.filter((address) => !isOpen(address))) {
     // Opening the page again would end a login that only the open page keeps.
-    lines.push(`if (page.url() !== '${escapeJsString(start)}') ${goTo(address)}`, dismissBanner);
+    lines.push(
+      `if (page.url() !== '${escapeJsString(start)}') { ${goTo(address)} ${OPENED_PAGE_SETTLED} }`,
+      dismissBanner,
+    );
   }
   return lines.map((line) => resolveCredentialReferences(line, accountName));
 }

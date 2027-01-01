@@ -15,8 +15,9 @@ interface Step {
   /** What it is called wherever a person reads it: the log, the report and its HTML. */
   label: string;
   effect: StepEffect;
-  /** Whether it leaves the document that is open, and with it what the document has not sent yet. */
-  leavesDocument: boolean;
+  /** Where a page opens that the next step goes on in: in place of the document that is open, which loses what it has
+   * not sent yet, or beside it. Nothing for a step that stays where it is. */
+  opensPage?: 'instead' | 'beside';
   /** Whether a page may react to it later than usual: a search often waits for the end of the typing. */
   reactsLate?: boolean;
 }
@@ -26,39 +27,39 @@ interface Step {
  * row here does not compile, and neither does a row that the run or the generated test does not know how to perform.
  */
 const STEPS = {
-  navigate: { label: 'Navigate', effect: 'shows', leavesDocument: true },
-  click: { label: 'Click', effect: 'acts', leavesDocument: false },
-  doubleClick: { label: 'Double click', effect: 'acts', leavesDocument: false },
-  fill: { label: 'Fill', effect: 'acts', leavesDocument: false, reactsLate: true },
-  select: { label: 'Select', effect: 'acts', leavesDocument: false },
-  pressKey: { label: 'Press key', effect: 'acts', leavesDocument: false },
-  check: { label: 'Check', effect: 'acts', leavesDocument: false },
-  uncheck: { label: 'Uncheck', effect: 'acts', leavesDocument: false },
-  hover: { label: 'Hover', effect: 'shows', leavesDocument: false },
-  dragAndDrop: { label: 'Drag and drop', effect: 'acts', leavesDocument: false },
-  goBack: { label: 'Go back', effect: 'shows', leavesDocument: true },
-  goForward: { label: 'Go forward', effect: 'shows', leavesDocument: true },
-  reload: { label: 'Reload', effect: 'shows', leavesDocument: true },
-  clearCookie: { label: 'Clear cookie', effect: 'acts', leavesDocument: false },
-  clearStorage: { label: 'Clear storage', effect: 'acts', leavesDocument: false },
-  openInNewTab: { label: 'Open new tab', effect: 'shows', leavesDocument: true },
+  navigate: { label: 'Navigate', effect: 'shows', opensPage: 'instead' },
+  click: { label: 'Click', effect: 'acts' },
+  doubleClick: { label: 'Double click', effect: 'acts' },
+  fill: { label: 'Fill', effect: 'acts', reactsLate: true },
+  select: { label: 'Select', effect: 'acts' },
+  pressKey: { label: 'Press key', effect: 'acts' },
+  check: { label: 'Check', effect: 'acts' },
+  uncheck: { label: 'Uncheck', effect: 'acts' },
+  hover: { label: 'Hover', effect: 'shows' },
+  dragAndDrop: { label: 'Drag and drop', effect: 'acts' },
+  goBack: { label: 'Go back', effect: 'shows', opensPage: 'instead' },
+  goForward: { label: 'Go forward', effect: 'shows', opensPage: 'instead' },
+  reload: { label: 'Reload', effect: 'shows', opensPage: 'instead' },
+  clearCookie: { label: 'Clear cookie', effect: 'acts' },
+  clearStorage: { label: 'Clear storage', effect: 'acts' },
+  openInNewTab: { label: 'Open new tab', effect: 'shows', opensPage: 'instead' },
   // The tab before it stays open, so nothing there is cut off.
-  openTab: { label: 'Open tab', effect: 'shows', leavesDocument: false },
-  switchTab: { label: 'Switch tab', effect: 'shows', leavesDocument: false },
-  reopenBrowser: { label: 'Reopen browser', effect: 'acts', leavesDocument: true },
-  scroll: { label: 'Scroll', effect: 'shows', leavesDocument: false },
-  setViewportSize: { label: 'Set viewport', effect: 'shows', leavesDocument: false },
-  uploadFile: { label: 'Upload file', effect: 'acts', leavesDocument: false },
-  download: { label: 'Download', effect: 'acts', leavesDocument: false },
-  handleDialog: { label: 'Answer the next browser dialog', effect: 'prepares', leavesDocument: false },
-  waitFor: { label: 'Wait for element', effect: 'checks', leavesDocument: false },
-  burst: { label: 'Repeat action', effect: 'acts', leavesDocument: false },
-  simulateFailure: { label: 'Simulate failure', effect: 'prepares', leavesDocument: false },
-  simulateLatency: { label: 'Simulate latency', effect: 'prepares', leavesDocument: false },
-  setOffline: { label: 'Set offline', effect: 'acts', leavesDocument: false },
-  apiRequest: { label: 'API request', effect: 'acts', leavesDocument: false },
-  verifyExpectation: { label: 'Verify expectation', effect: 'checks', leavesDocument: false },
-  flowComplete: { label: 'Complete flow', effect: 'ends', leavesDocument: false },
+  openTab: { label: 'Open tab', effect: 'shows', opensPage: 'beside' },
+  switchTab: { label: 'Switch tab', effect: 'shows' },
+  reopenBrowser: { label: 'Reopen browser', effect: 'acts', opensPage: 'instead' },
+  scroll: { label: 'Scroll', effect: 'shows' },
+  setViewportSize: { label: 'Set viewport', effect: 'shows' },
+  uploadFile: { label: 'Upload file', effect: 'acts' },
+  download: { label: 'Download', effect: 'acts' },
+  handleDialog: { label: 'Answer the next browser dialog', effect: 'prepares' },
+  waitFor: { label: 'Wait for element', effect: 'checks' },
+  burst: { label: 'Repeat action', effect: 'acts' },
+  simulateFailure: { label: 'Simulate failure', effect: 'prepares' },
+  simulateLatency: { label: 'Simulate latency', effect: 'prepares' },
+  setOffline: { label: 'Set offline', effect: 'acts' },
+  apiRequest: { label: 'API request', effect: 'acts' },
+  verifyExpectation: { label: 'Verify expectation', effect: 'checks' },
+  flowComplete: { label: 'Complete flow', effect: 'ends' },
 } satisfies Record<string, Step>;
 
 export type StepName = keyof typeof STEPS;
@@ -94,8 +95,15 @@ export function preparesNextStep(name: string): boolean {
   return stepOf(name)?.effect === 'prepares';
 }
 
+/** Whether a page opens with this step. It is there before the application is ready to react, so nothing goes on in it
+ * before it has settled, in the run and in a generated test. */
+export function opensPage(name: string): boolean {
+  return stepOf(name)?.opensPage !== undefined;
+}
+
+/** Whether a step leaves the document that is open, and with it what the document has not sent yet. */
 export function leavesDocument(name: string): boolean {
-  return stepOf(name)?.leavesDocument ?? false;
+  return stepOf(name)?.opensPage === 'instead';
 }
 
 /** Whether a page that has not asked for anything after this step gets longer to do so. */

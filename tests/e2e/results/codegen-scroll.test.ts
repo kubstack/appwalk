@@ -37,7 +37,9 @@ async function runGeneratedScroll(spec: string, page: Page): Promise<void> {
   const statement = spec
     .split('\n')
     .map((line) => line.trim())
-    .find((line) => line.startsWith('await') && !/page\.goto|dismissConsentBanner|expect\(/.test(line));
+    .find(
+      (line) => line.startsWith('await') && !/page\.goto|requests\.settled|dismissConsentBanner|expect\(/.test(line),
+    );
   assert.ok(statement, spec);
   const body = spec.slice(0, spec.search(/\ntest[.(]/)).replace(/^import .*$/gm, '');
   const run = new Function('page', `return (async () => {\n${body}\n${statement}\n})();`) as (

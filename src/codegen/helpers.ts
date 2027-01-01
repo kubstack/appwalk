@@ -1,12 +1,12 @@
 import type { EvidenceEntry } from '../evidence/log.js';
 import { isFileCheck } from '../expectation-matchers.js';
-import { settlesPages } from './checks.js';
 import { checksNumberChanges } from './number-changes.js';
 import type { FlowEntries } from './suite-types.js';
 import { GENERATED_CREATED_NUMBER_HELPER } from './templates/created-number-template.js';
 import { GENERATED_DIALOGS_HELPER } from './templates/dialogs-template.js';
 import { GENERATED_DOWNLOADS_HELPER } from './templates/downloads-template.js';
 import { GENERATED_NUMBER_CHANGE_HELPER } from './templates/number-change-template.js';
+import { GENERATED_KEYBOARD_HELPER } from './templates/keyboard-template.js';
 import { GENERATED_REQUESTS_HELPER } from './templates/requests-template.js';
 
 /** Code that a test needs besides Playwright, in a file next to the spec. All that is to be known about one is here, so
@@ -43,14 +43,23 @@ const DIALOGS: TestHelper = {
   watchNewContext: 'dialogs.watch(newContext);',
 };
 
-/** Tells when a page has what it asked for. */
-export const REQUESTS: TestHelper = {
+/** Tells when a page has what it asked for, which every test waits for once it has opened one. */
+const REQUESTS: TestHelper = {
   file: 'requests',
   name: 'Requests',
   content: GENERATED_REQUESTS_HELPER,
-  isNeeded: settlesPages,
+  isNeeded: () => true,
   setup: 'const requests = new Requests(page.context());',
   watchNewContext: 'requests.watch(newContext);',
+};
+
+const KEYBOARD: TestHelper = {
+  file: 'keyboard',
+  name: 'pressKey',
+  content: GENERATED_KEYBOARD_HELPER,
+  isNeeded: ({ entries }) => entries.some(({ toolCall, error }) => !error && toolCall?.name === 'pressKey'),
+  setup: undefined,
+  watchNewContext: undefined,
 };
 
 const CREATED_NUMBER: TestHelper = {
@@ -71,7 +80,7 @@ const NUMBER_CHANGE: TestHelper = {
   watchNewContext: undefined,
 };
 
-const TEST_HELPERS: readonly TestHelper[] = [DOWNLOADS, DIALOGS, REQUESTS, CREATED_NUMBER, NUMBER_CHANGE];
+const TEST_HELPERS: readonly TestHelper[] = [DOWNLOADS, DIALOGS, REQUESTS, KEYBOARD, CREATED_NUMBER, NUMBER_CHANGE];
 
 export function helpersOf(flows: readonly FlowEntries[]): TestHelper[] {
   return TEST_HELPERS.filter(({ isNeeded }) => flows.some(isNeeded));
