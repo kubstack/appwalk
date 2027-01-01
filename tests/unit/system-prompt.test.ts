@@ -7,9 +7,9 @@ import { buildSystemPrompt } from '../../src/agent/system-prompt.js';
 const promptFor = (personaName?: string, expectations: string[] = []) =>
   buildSystemPrompt(20, false, personaName ? PERSONAS[personaName] : undefined, undefined, expectations);
 
-const FINDING_EVIDENCE = /record it with `verifyExpectation` as an affirmative check of what should not be there/;
+const FINDING_EVIDENCE = /record it with `verifyExpectation` as a check of what should be true instead/;
 
-test('a persona that expects the application to refuse is told to record what got through as evidence', () => {
+test('a persona that expects the application to refuse is told to record a check that fails on what got through', () => {
   for (const name of ['iris', 'dana', 'freddie']) {
     assert.match(promptFor(name), FINDING_EVIDENCE, name);
   }
