@@ -68,7 +68,7 @@ export async function loginWithCredentials(
   const usernameFirst = await usernameComesFirst(page);
   if (usernameFirst) await submitUsername(page, username);
   assertEntryAllowed(page, places);
-  await answered(page, () => submitPassword(page, usernameFirst ? undefined : username, password));
+  await submitPassword(page, usernameFirst ? undefined : username, password);
 }
 
 function assertEntryAllowed(page: Page, places: readonly string[]): void {
@@ -134,6 +134,10 @@ function usernameFieldOf(root: Page | Locator): Locator {
   return root.locator(${text(LOGIN_CONTRACT.usernameSelector)}).first();
 }
 
+function codeFieldOf(page: Page): Locator {
+  return page.locator(${text(LOGIN_CONTRACT.codeSelector)}).first();
+}
+
 function scopeOf(field: Locator): Locator {
   return field.locator(${text(LOGIN_CONTRACT.scopeSelector)}).first();
 }
@@ -193,8 +197,11 @@ async function submitPassword(page: Page, username: string | undefined, password
   const name = /${LOGIN_CONTRACT.triggerPattern}/i;
   const answer = watchFormAnswer(page);
   try {
-    await submit(passwordField, page.getByRole('button', { name }).last());
-    await assertSignedIn(page, passwordField, passwordPageUrl, answer);
+    await answered(page, async () => {
+      await submit(passwordField, page.getByRole('button', { name }).last());
+      await formReacted(page, passwordField, passwordPageUrl);
+    });
+    await assertSignedIn(page, passwordPageUrl, answer);
   } finally {
     answer.stop();
   }
@@ -243,23 +250,42 @@ async function submit(field: Locator, other: Locator): Promise<void> {
   throw new Error(${text(LOGIN_CONTRACT.errors.noSubmit)});
 }
 
-async function assertSignedIn(page: Page, passwordField: Locator, passwordPageUrl: string, answer: FormAnswer): Promise<void> {
+async function formReacted(page: Page, passwordField: Locator, passwordPageUrl: string): Promise<void> {
+  const timeout = ${LOGIN_CONTRACT.outcomeTimeoutMs};
   await Promise.race([
-    page.waitForURL((nextUrl) => nextUrl.toString() !== passwordPageUrl, { timeout: 10000 }),
-    passwordField.waitFor({ state: 'hidden', timeout: 10000 }),
+    page.waitForURL((nextUrl) => nextUrl.toString() !== passwordPageUrl, { timeout }),
+    passwordField.waitFor({ state: 'hidden', timeout }),
   ]).catch(() => undefined);
-  const remaining = passwordFieldOf(page);
+}
+
+async function assertSignedIn(page: Page, passwordPageUrl: string, answer: FormAnswer): Promise<void> {
   if (page.url() !== passwordPageUrl) {
-    await remaining.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => undefined);
+    await passwordFieldOf(page).waitFor({ state: 'hidden', timeout: ${LOGIN_CONTRACT.outcomeTimeoutMs} }).catch(() => undefined);
   }
-  if (await remaining.isVisible().catch(() => false)) throw new Error(${text(LOGIN_CONTRACT.errors.notCompleted)});
-  if ((await page.locator(${text(LOGIN_CONTRACT.codeSelector)}).count()) > 0) {
-    throw new Error(${text(LOGIN_CONTRACT.errors.codeNeeded)});
-  }
+  await assertNothingMoreAsked(page);
   await assertNotRefused(page, passwordPageUrl, answer.status());
-  if (/${LOGIN_CONTRACT.loginRoutePattern}/.test(new URL(page.url()).pathname.toLowerCase())) {
-    throw new Error(${text(LOGIN_CONTRACT.errors.notVerified)});
-  }
+  if (!isLoginRoute(new URL(page.url()))) return;
+  await loginRouteDecided(page);
+  await assertNothingMoreAsked(page);
+  if (isLoginRoute(new URL(page.url()))) throw new Error(${text(LOGIN_CONTRACT.errors.notVerified)});
+}
+
+async function assertNothingMoreAsked(page: Page): Promise<void> {
+  if (await passwordFieldOf(page).isVisible()) throw new Error(${text(LOGIN_CONTRACT.errors.notCompleted)});
+  if (await codeFieldOf(page).isVisible()) throw new Error(${text(LOGIN_CONTRACT.errors.codeNeeded)});
+}
+
+/** The form can be gone before the application leaves the login: waits until it has, or asks for something again. */
+async function loginRouteDecided(page: Page): Promise<void> {
+  const timeout = ${LOGIN_CONTRACT.outcomeTimeoutMs};
+  await Promise.race([
+    page.waitForURL((nextUrl) => !isLoginRoute(nextUrl), { timeout }),
+    passwordFieldOf(page).or(codeFieldOf(page)).first().waitFor({ timeout }),
+  ]).catch(() => undefined);
+}
+
+function isLoginRoute(url: URL): boolean {
+  return /${LOGIN_CONTRACT.loginRoutePattern}/.test(url.pathname.toLowerCase());
 }
 
 /** A page that does not ask for the password can still refuse the login, for example after too many of them. */

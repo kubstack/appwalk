@@ -87,9 +87,7 @@ async function loginOnce(
     if (usernameFirst) await submitUsername(page, username);
     // The site may ask for the password at an address of its own.
     assertEntryAllowed(policy, page.url(), 'Login');
-    // Some applications take the form away at once and only then wait for the server. Whoever leaves the page or saves
-    // its session before the answer is not signed in.
-    await settle(page, () => submitPassword(page, usernameFirst ? undefined : username, password));
+    await submitPassword(page, usernameFirst ? undefined : username, password);
   } catch (error) {
     logger?.warn((error as Error).message);
     logger?.debug('auth.login_failed', 'Login did not reach a signed-in page', { url: page.url() });
@@ -110,6 +108,10 @@ function passwordFieldOf(page: Page): Locator {
 
 function usernameFieldOf(root: Page | Locator): Locator {
   return root.locator(LOGIN_CONTRACT.usernameSelector).first();
+}
+
+function codeFieldOf(page: Page): Locator {
+  return page.locator(LOGIN_CONTRACT.codeSelector).first();
 }
 
 function scopeOf(field: Locator): Locator {
@@ -177,8 +179,13 @@ async function submitPassword(page: Page, username: string | undefined, password
   const name = new RegExp(LOGIN_CONTRACT.triggerPattern, 'i');
   const answer = watchFormAnswer(page);
   try {
-    await submit(passwordField, page.getByRole('button', { name }).last());
-    await assertSignedIn(page, passwordField, passwordPageUrl, answer);
+    // Some applications take the form away at once and only then wait for the server. Until it has answered, nobody can
+    // tell how the login went, and whoever leaves the page or saves its session is not signed in.
+    await settle(page, async () => {
+      await submit(passwordField, page.getByRole('button', { name }).last());
+      await formReacted(page, passwordField, passwordPageUrl);
+    });
+    await assertSignedIn(page, passwordPageUrl, answer);
   } finally {
     answer.stop();
   }
@@ -232,37 +239,55 @@ async function submit(field: Locator, other: Locator): Promise<void> {
   throw new Error(LOGIN_CONTRACT.errors.noSubmit);
 }
 
+/** Waits until the page leaves its address or takes the password field away, whichever comes first. */
+async function formReacted(page: Page, passwordField: Locator, passwordPageUrl: string): Promise<void> {
+  const timeout = LOGIN_CONTRACT.outcomeTimeoutMs;
+  await Promise.race([
+    page.waitForURL((nextUrl) => nextUrl.toString() !== passwordPageUrl, { timeout }),
+    passwordField.waitFor({ state: 'hidden', timeout }),
+  ]).catch(() => undefined);
+}
+
 /**
  * A changed URL is not proof of authentication: some apps route failed submits to /login. Do not start exploration
  * until the login has at least left the login route and hidden the password field. A modal login keeps the address, so
  * an unchanged URL is not a failure by itself.
  */
-async function assertSignedIn(
-  page: Page,
-  passwordField: Locator,
-  passwordPageUrl: string,
-  answer: FormAnswer,
-): Promise<void> {
-  // SPA redirects can leave the login form mounted briefly after the submit succeeds. Wait for
-  // either the URL or the password field to settle before the caller starts exploring or replaying.
-  await Promise.race([
-    page.waitForURL((nextUrl) => nextUrl.toString() !== passwordPageUrl, { timeout: 10000 }),
-    passwordField.waitFor({ state: 'hidden', timeout: 10000 }),
-  ]).catch(() => undefined);
-  const remaining = passwordFieldOf(page);
+async function assertSignedIn(page: Page, passwordPageUrl: string, answer: FormAnswer): Promise<void> {
   if (page.url() !== passwordPageUrl) {
     // A successful SPA redirect can commit the new route before React removes the old
     // login panel. Give that stale panel a moment to unmount before judging the result.
-    await remaining.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => undefined);
+    await passwordFieldOf(page)
+      .waitFor({ state: 'hidden', timeout: LOGIN_CONTRACT.outcomeTimeoutMs })
+      .catch(() => undefined);
   }
-  if (await remaining.isVisible().catch(() => false)) throw new Error(LOGIN_CONTRACT.errors.notCompleted);
-  if ((await page.locator(LOGIN_CONTRACT.codeSelector).count()) > 0) {
-    throw new Error(LOGIN_CONTRACT.errors.codeNeeded);
-  }
+  await assertNothingMoreAsked(page);
   await assertNotRefused(page, passwordPageUrl, answer.status());
-  if (new RegExp(LOGIN_CONTRACT.loginRoutePattern).test(new URL(page.url()).pathname.toLowerCase())) {
-    throw new Error(LOGIN_CONTRACT.errors.notVerified);
-  }
+  if (!isLoginRoute(new URL(page.url()))) return;
+  await loginRouteDecided(page);
+  await assertNothingMoreAsked(page);
+  if (isLoginRoute(new URL(page.url()))) throw new Error(LOGIN_CONTRACT.errors.notVerified);
+}
+
+async function assertNothingMoreAsked(page: Page): Promise<void> {
+  if (await passwordFieldOf(page).isVisible()) throw new Error(LOGIN_CONTRACT.errors.notCompleted);
+  if (await codeFieldOf(page).isVisible()) throw new Error(LOGIN_CONTRACT.errors.codeNeeded);
+}
+
+/**
+ * An application can take the form away first and leave the login route only once it has loaded what it shows next. Waits
+ * until it has left, or asks for something again.
+ */
+async function loginRouteDecided(page: Page): Promise<void> {
+  const timeout = LOGIN_CONTRACT.outcomeTimeoutMs;
+  await Promise.race([
+    page.waitForURL((nextUrl) => !isLoginRoute(nextUrl), { timeout }),
+    passwordFieldOf(page).or(codeFieldOf(page)).first().waitFor({ timeout }),
+  ]).catch(() => undefined);
+}
+
+function isLoginRoute(url: URL): boolean {
+  return new RegExp(LOGIN_CONTRACT.loginRoutePattern).test(url.pathname.toLowerCase());
 }
 
 /**
