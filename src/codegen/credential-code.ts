@@ -1,4 +1,4 @@
-import { credentialReferencePattern, type CredentialKind } from '../security/credential-references.js';
+import { credentialKind, credentialReferencePattern, parameterOf } from '../security/credential-references.js';
 
 const QUOTES = new Set(["'", '"', '`']);
 
@@ -12,9 +12,12 @@ function closingQuote(statement: string, start: number): number {
   throw new Error(`Cannot generate a credential reference: unterminated string literal in: ${statement.slice(0, 120)}`);
 }
 
-/** The code for one reference: an encoded one sits in an address, so its value is encoded too. */
+/** The code for one reference: an encoded one sits in an address, so its value is encoded too. A key always sits in one,
+ * and `addressKey` returns it encoded. */
 function credentialExpression(reference: string, kind: string, account: string): string {
-  const value = `credentials('${account}').${kind.toLowerCase() as CredentialKind}`;
+  const parameter = parameterOf(credentialKind(kind));
+  if (parameter !== undefined) return `addressKey('${parameter}')`;
+  const value = `credentials('${account}').${credentialKind(kind)}`;
   return reference.startsWith('%') ? `encodeURIComponent(${value})` : value;
 }
 
@@ -36,7 +39,8 @@ function rewriteLiteral(quote: string, body: string, account: string): string {
 
 /**
  * Turns the credential references in one generated statement into code that reads the credential when the test
- * runs (`credentials('<account>')`, exported by the generated `auth.ts`), for the account the flow signs in as. A reference is text inside a string literal; the
+ * runs: `credentials('<account>')`, exported by the generated `auth.ts`, for the account the flow signs in as, or
+ * `addressKey('<parameter>')` of `address-key.ts`. A reference is text inside a string literal; the
  * literal is split around it, keeping its quote style. A reference anywhere else (in a regular expression, in
  * code) cannot be turned into a value safely, so generation fails there rather than emit a placeholder as if it
  * were real text.

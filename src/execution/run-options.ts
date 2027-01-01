@@ -1,8 +1,10 @@
-import { DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
+import { accountsOf, DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
 import { PERSONAS } from '../agent/personas.js';
 import type { AppwalkConfig, BrowserEngine, ProviderName, RunConfig } from '../config.js';
 import type { SafetyConfig } from '../safety/guard.js';
 import { normalizeOrigin } from '../safety/origin-policy.js';
+import { addressKeysOf } from '../security/address-keys.js';
+import type { AddressKeys } from '../security/address-parameters.js';
 
 /** Everything an execution is told, whoever tells it: the command line, a config file or a chat. */
 export interface RunOptions {
@@ -57,6 +59,11 @@ export function defaultRunOptions(): Omit<RunOptions, 'url'> {
     accountName: DEFAULT_ACCOUNT,
     expectations: [],
   };
+}
+
+/** The keys in the addresses that an execution was given: the one to test, and the login pages. */
+export function addressKeysIn(options: Pick<RunOptions, 'url' | 'accounts' | 'loginUrl'>): AddressKeys {
+  return addressKeysOf([options.url, ...Object.values(accountsOf(options)).map(({ loginUrl }) => loginUrl)]);
 }
 
 /** What a config sets, in the terms of a run. A setting the config leaves out is left out here too. `resolvePath` says

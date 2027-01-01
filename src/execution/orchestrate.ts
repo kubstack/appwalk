@@ -15,7 +15,7 @@ import type {
 } from '../report/contract.js';
 import { NotOpenedError } from '../browser/open-page.js';
 import { exploreApplication, RunRecord } from './application-exploration.js';
-import type { RunOptions } from './run-options.js';
+import { addressKeysIn, type RunOptions } from './run-options.js';
 import { FlowVerification, type ScenarioPlanner } from './flow-verification.js';
 import { appLogger, setAppLogger } from '../logging/logger-state.js';
 import { runWithConcurrencyLimit } from './concurrency.js';
@@ -117,6 +117,7 @@ export function redactorForArgs(args: RunOptions): Redactor {
     ...accounts.flatMap(({ email, storageState }) => [hiddenLoginName(email, args.url), storageState]),
   ]);
   redactor.learnPasswords(accounts.map(({ password }) => password));
+  redactor.learnAddressKeys(addressKeysIn(args));
   return redactor;
 }
 

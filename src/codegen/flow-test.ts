@@ -6,7 +6,7 @@ import { isValidWebUrl } from '../url.js';
 import { replaceNumbers, type CreatedNumberSource } from '../verify/created-numbers.js';
 import { FRESH, withFreshNames } from '../verify/own-names.js';
 import { withLastingLocators } from '../verify/lasting-names.js';
-import { accountNameOf, accountOf, storageStateExpression, usesCredentialLogin } from './accounts.js';
+import { accountNameOf, accountOf, openingAddresses, storageStateExpression, usesCredentialLogin } from './accounts.js';
 import { onlyOpenedPages } from './changing-numbers.js';
 import {
   checksByPosition,
@@ -124,8 +124,8 @@ function emulationOf({ devicePreset, timezone }: FlowEntries): string[] {
  * told apart from other text, so the test cannot be written faithfully; it is kept, skipped, rather than
  * emitted as a test that types the placeholder.
  */
-export function usesRedactedValue(flow: FlowEntries): boolean {
-  if (flow.startUrl !== undefined && containsRedactedValue(flow.startUrl)) return true;
+export function usesRedactedValue(flow: FlowEntries, options: CodegenOptions): boolean {
+  if (Object.values(openingAddresses(flow, options)).some(containsRedactedValue)) return true;
   return flow.entries.some(
     (entry) =>
       entry.toolCall &&
@@ -188,8 +188,8 @@ export function flowToTest(
   ];
   return [
     ...(expected === 'unsure' ? [PROBLEM_UNCHECKED_COMMENT] : []),
-    ...reasonToSkip(flow),
-    `${isSkipped(flow) ? 'test.fixme' : 'test'}('${escapeJsString(testTitle)}', async (${contexts.fixtures}) => {`,
+    ...reasonToSkip(flow, options),
+    `${isSkipped(flow, options) ? 'test.fixme' : 'test'}('${escapeJsString(testTitle)}', async (${contexts.fixtures}) => {`,
     ...indented(lines),
     '});',
   ].join('\n');
@@ -201,13 +201,13 @@ function indented(lines: readonly string[]): string[] {
 
 /** Whether the test of a flow cannot run as it is. It stays in the suite, visibly skipped, instead of being dropped or
  * typing a placeholder. */
-export function isSkipped(flow: FlowEntries): boolean {
-  return usesRedactedValue(flow) || lacksCreatedNumber(flow);
+export function isSkipped(flow: FlowEntries, options: CodegenOptions): boolean {
+  return usesRedactedValue(flow, options) || lacksCreatedNumber(flow);
 }
 
 /** The comment above a skipped test, which says what to do about it. */
-function reasonToSkip(flow: FlowEntries): string[] {
-  if (usesRedactedValue(flow)) {
+function reasonToSkip(flow: FlowEntries, options: CodegenOptions): string[] {
+  if (usesRedactedValue(flow, options)) {
     return [
       '// Appwalk could not keep a value this flow used (it matched a secret and was redacted), so this test is skipped.',
       `// Replace every ${REDACTED_VALUE} below (${ENCODED_REDACTED_VALUE} inside an address) with the real value, then change test.fixme to test.`,
@@ -299,28 +299,35 @@ function setupLines(flow: FlowEntries, options: CodegenOptions, setup: TestSetup
   ];
 }
 
-/** Opens the page the flow starts on, signed in as the flow was. */
+/**
+ * Opens the page the flow starts on, as the run reached it: by the address the user gave first. That can let the visitor
+ * in, or leave something in the browser that every later page needs, and a test begins with an empty browser.
+ */
 function navigationLines(flow: FlowEntries, options: CodegenOptions): string[] {
   const accountName = accountNameOf(flow);
   const account = accountOf(options, flow);
-  const startUrl = flow.startUrl ?? options.url;
+  const { login, url, start } = openingAddresses(flow, options);
   const goTo = (url: string) => `await page.goto('${escapeJsString(url)}');`;
   const dismissBanner = 'await dismissConsentBanner(page);';
   const entryPlaces = createOriginPolicy(options.url, options.allowedOrigins, account.loginUrl).entryPlaces.map(
     (place) => `'${escapeJsString(place)}'`,
   );
-  const lines = usesCredentialLogin(account)
-    ? [
-        goTo(account.loginUrl ?? options.url),
-        // A consent banner can cover the login form itself, so it must clear before login looks for one.
-        dismissBanner,
-        `await loginWithConfiguredCredentials(page, '${escapeJsString(accountName)}', [${entryPlaces.join(', ')}]);`,
-        ...(account.loginUrl || startUrl !== options.url
-          ? // Opening the page again would end a login that only the open page keeps.
-            [`if (page.url() !== '${escapeJsString(startUrl)}') ${goTo(startUrl)}`, dismissBanner]
-          : []),
-      ]
-    : [goTo(startUrl), dismissBanner];
+  // A consent banner can cover the login form itself, so it must clear before login looks for one.
+  const lines = [goTo(login ?? url), dismissBanner];
+  const logsIn = usesCredentialLogin(account);
+  if (logsIn) {
+    lines.push(
+      `await loginWithConfiguredCredentials(page, '${escapeJsString(accountName)}', [${entryPlaces.join(', ')}]);`,
+    );
+  }
+  // The form on the page the user gave leads to where the first flow starts.
+  const leadsToStart = logsIn && !login && flow.startUrl === undefined;
+  const isOpen = (address: string) => !logsIn && new URL(address).href === new URL(url).href;
+  const next = leadsToStart ? [] : [...(login && new URL(url).href !== new URL(start).href ? [url] : []), start];
+  for (const address of next.filter((address) => !isOpen(address))) {
+    // Opening the page again would end a login that only the open page keeps.
+    lines.push(`if (page.url() !== '${escapeJsString(start)}') ${goTo(address)}`, dismissBanner);
+  }
   return lines.map((line) => resolveCredentialReferences(line, accountName));
 }
 

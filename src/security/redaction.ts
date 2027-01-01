@@ -1,5 +1,6 @@
 import { anyCase, escapeRegExp } from '../regexp.js';
-import { REFERENCE_SOURCE } from './credential-references.js';
+import { mapAddressParameters, type AddressKeys } from './address-parameters.js';
+import { findCredentialReferences, REFERENCE_SOURCE } from './credential-references.js';
 import { containsJsonWebToken, replaceJsonWebTokens } from './json-web-token.js';
 import { stripTerminalControls } from './terminal-controls.js';
 
@@ -106,6 +107,16 @@ interface SecretForm {
   source: string;
 }
 
+/** Whether a value is a reference (`addressKeyReference`), which holds no secret and is needed to open the address. */
+function isReference(value: string): boolean {
+  return findCredentialReferences(value).length > 0;
+}
+
+/** A fragment without the parameters whose value is a reference. */
+function withoutReferences(hash: string): string {
+  return hash.replace(/[\w.-]+=([^&#]*)/g, (parameter, value: string) => (isReference(value) ? '' : parameter));
+}
+
 function redactUrlValue(value: string, options: RedactOptions): string {
   let blanked = false;
   const absolute = isAbsoluteUrl(value);
@@ -117,7 +128,7 @@ function redactUrlValue(value: string, options: RedactOptions): string {
       blanked = true;
     } else {
       for (const name of [...parsed.searchParams.keys()]) {
-        if (!SENSITIVE_QUERY.test(name)) continue;
+        if (!SENSITIVE_QUERY.test(name) || isReference(parsed.searchParams.get(name)!)) continue;
         parsed.searchParams.set(name, REDACTED_VALUE);
         blanked = true;
       }
@@ -128,7 +139,7 @@ function redactUrlValue(value: string, options: RedactOptions): string {
       if (parsed.password) parsed.password = REDACTED_VALUE;
       blanked = true;
     }
-    if (parsed.hash && /(token|secret|auth|session|state)/i.test(parsed.hash)) {
+    if (/(token|secret|auth|session|state)/i.test(withoutReferences(parsed.hash))) {
       parsed.hash = REDACTED_VALUE;
       blanked = true;
     }
@@ -153,7 +164,9 @@ function redactString(value: string, secrets: RegExp | undefined, options: Redac
     REDACTED_VALUE,
   );
   if (keyValueText) {
-    result = result.replace(KEY_VALUE_SECRET_REPLACE, (_match, key: string) => `${key}=${REDACTED_VALUE}`);
+    result = result.replace(KEY_VALUE_SECRET_REPLACE, (match, key: string, held: string) =>
+      isReference(held) ? match : `${key}=${REDACTED_VALUE}`,
+    );
   }
   result = result.replace(ABSOLUTE_URL, (url) => redactUrlValue(url, options));
   result = result.replace(
@@ -177,6 +190,7 @@ export class Redactor {
    * not be blanked inside `{{credential:username}}`, which no longer holds it. */
   private pattern: RegExp | undefined;
   private inText: RegExp | undefined;
+  private readonly addressKeys: AddressKeys[] = [];
 
   constructor(secrets: readonly (string | undefined)[] = []) {
     this.learn(secrets);
@@ -215,6 +229,23 @@ export class Redactor {
     this.pattern = new RegExp(`${REFERENCE_SOURCE}|${sources}`, 'g');
   }
 
+  /** Adds the keys in an address the user gave. They are blanked only as that parameter of an address, since one can be
+   * an ordinary word. */
+  learnAddressKeys(keys: AddressKeys): void {
+    this.addressKeys.push(keys);
+  }
+
+  /** The text with only those keys blanked, for what shows the addresses as the user gave them. */
+  withoutAddressKeys(text: string): string {
+    return this.addressKeys.reduce(
+      (left, keys) =>
+        mapAddressParameters(left, (name, value) =>
+          Object.hasOwn(keys, name) && keys[name] === value ? ENCODED_REDACTED_VALUE : undefined,
+        ),
+      text,
+    );
+  }
+
   /** Finds the secrets where a page shows them as text, for a picture, in which they cannot be replaced. */
   secretInText(): RegExp | undefined {
     return this.inText;
@@ -225,7 +256,7 @@ export class Redactor {
   }
 
   url(value: string, options: RedactOptions = {}): string {
-    return redactUrlValue(redactString(value, this.pattern, options, false), options);
+    return redactUrlValue(redactString(this.withoutAddressKeys(value), this.pattern, options, false), options);
   }
 
   diagnosticUrl(value: string): string {
@@ -265,7 +296,7 @@ export class Redactor {
     ancestors: Set<unknown> = new Set(),
   ): unknown {
     const resolved = { ...DEFAULT_OPTIONS, ...options };
-    if (typeof value === 'string') return redactString(value, this.pattern, resolved);
+    if (typeof value === 'string') return redactString(this.withoutAddressKeys(value), this.pattern, resolved);
     if (!value || typeof value !== 'object') return value;
     if (ancestors.has(value)) return CIRCULAR_REFERENCE_VALUE;
     const nextAncestors = new Set(ancestors).add(value);

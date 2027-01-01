@@ -15,9 +15,9 @@ import type { Logger } from '../logging/logger.js';
 import { installDestructiveActionGuard, type BlockedRequest, type SafetyConfig } from '../safety/guard.js';
 import { createOriginPolicy } from '../safety/origin-policy.js';
 import type { Redactor } from '../security/redaction.js';
-import type { Credentials } from '../security/credential-references.js';
 import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import { createUploadInputPolicy, type UploadInputPolicy } from '../security/upload-inputs.js';
+import { runSecrets, type RunSecrets } from './persisted-entry.js';
 import type { RunOptions } from './run-options.js';
 import { BrowserTracker, createBrowserLifecycle, type FlowBaselineState } from './browser-lifecycle.js';
 import {
@@ -268,9 +268,9 @@ export class RunSession {
     }
   }
 
-  /** What the account of this run signs in with, for what is written down (`toPersistedEntry`). */
-  get credentials(): Credentials {
-    return { username: this.args.email, password: this.args.password };
+  /** What lets this run in, its login and the keys in the addresses, for what is written down (`toPersistedEntry`). */
+  get secrets(): RunSecrets {
+    return runSecrets(this.args);
   }
 
   blockedRequests(phase: SafetyEvent['phase']): SafetyEvent[] {

@@ -190,6 +190,24 @@ describe('appwalk chat', { concurrency: true }, () => {
     });
   });
 
+  test('a key in the address is left out of what the walk shows, and its tests have it in a file of their own', async () => {
+    await withChat(async ({ site, run, act }) => {
+      const key = 'kolo-7f3a91bc';
+      await run('prepare', JSON.stringify({ url: `${site}/?access=${key}`, runs: [{ persona: 'noah' }] }));
+      assert.doesNotMatch((await run('start')).text, new RegExp(key));
+      assert.doesNotMatch(await act('click', openOrder), new RegExp(key));
+      await act('verifyExpectation', paid);
+      await act('flowComplete', asExpected);
+      const { text } = await run('finish');
+      const folder = dirname(/^Report: (.*)$/m.exec(text)![1]!);
+      const withKey = readdirSync(folder).filter(
+        (name) => name.includes('.') && readFileSync(join(folder, name), 'latin1').includes(key),
+      );
+      assert.deepEqual(withKey, ['.secrets.json']);
+      assert.doesNotMatch(text, new RegExp(key));
+    });
+  });
+
   test('personas take turns, and one that used up its actions is not ended twice', async () => {
     await withChat(async ({ site, run, act }) => {
       const runs = [

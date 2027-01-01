@@ -4,14 +4,15 @@ import { HAS_KEYBOARD_FOCUS_SOURCE } from '../browser/keyboard-focus.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from '../browser/page-scroll.js';
 import { PAGE_FITS_WIDTH_SOURCE } from '../browser/page-width.js';
 import type { EvidenceEntry } from '../evidence/log.js';
-import { restoreLiteralText } from '../security/credential-references.js';
+import { parameterOf, restoreLiteralText } from '../security/credential-references.js';
 import type { ExpectationObservation } from '../types.js';
 import { assertValidWebUrl } from '../url.js';
 import {
   accountNameOf,
   accountOf,
-  credentialsByAccount,
   referencedCredentials,
+  referencedParameters,
+  suiteSecrets,
   sessionBlock,
   usesCredentialLogin,
 } from './accounts.js';
@@ -28,6 +29,7 @@ import { GENERATED_CREDENTIALS_FILE } from './generated-file-names.js';
 import { helpersOf } from './helpers.js';
 import { planFixtureScenarios, planUploadCopies } from './suite-files.js';
 import type { CodegenOptions, FlowEntries, GeneratedSpecBundle, GeneratedTest } from './suite-types.js';
+import { GENERATED_ADDRESS_KEY_HELPER } from './templates/address-key-template.js';
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
@@ -58,11 +60,14 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
   // Steps that used the login account carry a reference, resolved at run time from the same credentials file the
   // login reads. The suite needs that file whether or not it also logs in with it.
   const credentialAccounts = new Set<string>();
+  const keyParameters = new Set<string>();
   let hasLogin = false;
   let hasCredentialReferences = false;
   for (const flow of flows) {
     const account = accountOf(options, flow);
-    const referencedKinds = referencedCredentials([flow]);
+    const referenced = referencedCredentials([flow], options);
+    for (const parameter of referencedParameters(referenced)) keyParameters.add(parameter);
+    const referencedKinds = referenced.filter((kind) => parameterOf(kind) === undefined);
     if (referencedKinds.length > 0 && !(account.username && account.password)) {
       throw new Error(
         `Cannot generate: flow "${flow.name}" refers to the login credentials (${referencedKinds.join(' and ')}) of account "${accountNameOf(flow)}", for example a value typed from the account, but none were provided for it.`,
@@ -73,7 +78,8 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     hasCredentialReferences ||= referencedKinds.length > 0;
     if (logsIn || referencedKinds.length > 0) credentialAccounts.add(accountNameOf(flow));
   }
-  const needsCredentialFiles = credentialAccounts.size > 0;
+  const needsLogin = credentialAccounts.size > 0;
+  const secrets = suiteSecrets(options, credentialAccounts, keyParameters);
   // Accounts that sign in with a stored session: each one's tests run inside a block that sets that session.
   const sessionAccounts = [
     ...new Set(flows.filter((flow) => accountOf(options, flow).storageStatePath).map(accountNameOf)),
@@ -100,6 +106,7 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     ...(hasLogin ? ['loginWithConfiguredCredentials'] : []),
   ];
   if (authImports.length > 0) parts.push(`import { ${authImports.join(', ')} } from './auth.js';`);
+  if (keyParameters.size > 0) parts.push("import { addressKey } from './address-key.js';");
   if (hasFixtures) parts.push("import { installFixtures, loadScenario } from './fixtures.js';");
   const helpers = helpersOf(flows);
   for (const { file, name } of helpers) parts.push(`import { ${name} } from './${file}.js';`);
@@ -150,9 +157,9 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
       testTitle = `${titleRoot} (${suffix++})`;
     }
     usedTitles.add(testTitle);
-    if (usesRedactedValue(flow)) fixmeTests.push(testTitle);
+    if (usesRedactedValue(flow, options)) fixmeTests.push(testTitle);
     const code = flowToTest(flow, options, testTitle, fixturePlan.scenarioNames[index]);
-    tests.push({ title: testTitle, code, skipped: isSkipped(flow), expected: expectedResultOf(flow) });
+    tests.push({ title: testTitle, code, skipped: isSkipped(flow, options), expected: expectedResultOf(flow) });
     units.push({
       session: sessionAccounts.includes(accountNameOf(flow)) ? accountNameOf(flow) : undefined,
       code,
@@ -175,22 +182,19 @@ export function generateSpecBundle(flows: FlowEntries[], options: CodegenOptions
     artifacts: [
       { relativePath: 'consent.ts', content: GENERATED_CONSENT_HELPER },
       ...helpers.map(({ file, content }) => ({ relativePath: `${file}.ts`, content })),
-      ...(namesSuiteFiles || needsCredentialFiles || hasFixtures
+      ...(namesSuiteFiles || needsLogin || keyParameters.size > 0 || hasFixtures
         ? [{ relativePath: 'suite-file.ts', content: GENERATED_SUITE_FILE_HELPER }]
         : []),
-      ...(needsCredentialFiles
-        ? [
-            { relativePath: 'auth.ts', content: GENERATED_AUTH_HELPER },
-            {
-              relativePath: GENERATED_CREDENTIALS_FILE,
-              content: JSON.stringify({ accounts: credentialsByAccount(options, credentialAccounts) }, null, 2) + '\n',
-            },
-          ]
+      ...(needsLogin ? [{ relativePath: 'auth.ts', content: GENERATED_AUTH_HELPER }] : []),
+      ...(keyParameters.size > 0 ? [{ relativePath: 'address-key.ts', content: GENERATED_ADDRESS_KEY_HELPER }] : []),
+      ...(secrets
+        ? [{ relativePath: GENERATED_CREDENTIALS_FILE, content: JSON.stringify(secrets, null, 2) + '\n' }]
         : []),
       ...(hasFixtures
         ? [{ relativePath: 'fixtures.ts', content: GENERATED_FIXTURES_HELPER }, ...fixturePlan.artifacts]
         : []),
     ],
+    missingKeys: [...keyParameters].filter((parameter) => secrets?.address?.[parameter] === undefined),
     fileCopies: uploadCopies,
     fixmeTests,
     tests,

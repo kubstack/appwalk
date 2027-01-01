@@ -13,8 +13,18 @@
 
 import { anyCase, escapeRegExp } from '../regexp.js';
 
-const CREDENTIAL_KINDS = ['username', 'password'] as const;
-export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
+const LOGIN_KINDS = ['username', 'password'] as const;
+export type LoginKind = (typeof LOGIN_KINDS)[number];
+
+/** A key that stands in an address the user gave (`AddressKeys`), by the name of its parameter. */
+const ADDRESS_KEY = 'address.';
+type AddressKeyKind = `${typeof ADDRESS_KEY}${string}`;
+export type CredentialKind = LoginKind | AddressKeyKind;
+
+/** The parameter a reference to a key in an address names, or nothing for one to the login. */
+export function parameterOf(kind: CredentialKind): string | undefined {
+  return kind.startsWith(ADDRESS_KEY) ? kind.slice(ADDRESS_KEY.length) : undefined;
+}
 
 export interface Credentials {
   username?: string;
@@ -25,12 +35,12 @@ export interface Credentials {
 const MIN_CREDENTIAL_LENGTH = 3;
 
 /** The plain form, and the percent-encoded form of a reference that sits in an address. */
-export const REFERENCE_SOURCE = String.raw`(?:\{\{|%7B%7B)credential(?::|%3A)(username|password)(?:\}\}|%7D%7D)`;
+export const REFERENCE_SOURCE = String.raw`(?:\{\{|%7B%7B)credential(?::|%3A)(username|password|address\.[\w.-]+)(?:\}\}|%7D%7D)`;
 
 /** Text that looks like a reference, or like one that was marked as text before. */
 const LOOKALIKE_SOURCE = [
   `(?:${escapeRegExp('{{')}|${anyCase('%7B%7B')})(?:${anyCase('literal:')})*${anyCase('credential')}(?::|${anyCase('%3A')})`,
-  `(?:${CREDENTIAL_KINDS.map(anyCase).join('|')})(?:${escapeRegExp('}}')}|${anyCase('%7D%7D')})`,
+  `(?:${LOGIN_KINDS.map(anyCase).join('|')}|${anyCase(ADDRESS_KEY)}[\\w.-]+)(?:${escapeRegExp('}}')}|${anyCase('%7D%7D')})`,
 ].join('');
 
 /** Marks a text that looks like a reference as only a text. */
@@ -41,7 +51,7 @@ function asLiteralText(lookalike: string): string {
 /** Turns generated code back to the text that was marked. In a regular expression its brackets are escaped. */
 export function restoreLiteralText(code: string): string {
   return code.replace(
-    /((?:\\*\{){2}|%7B%7B)literal:(?=(?:literal:)*credential(?::|%3A)(?:username|password)\b)/gi,
+    /((?:\\*\{){2}|%7B%7B)literal:(?=(?:literal:)*credential(?::|%3A)(?:username|password|address\\?\.)\b)/gi,
     '$1',
   );
 }
@@ -58,17 +68,27 @@ export function credentialReference(kind: CredentialKind): string {
 /** The kinds of credential a piece of text refers to, without duplicates. */
 export function findCredentialReferences(text: string): CredentialKind[] {
   const kinds = new Set<CredentialKind>();
-  for (const match of text.matchAll(credentialReferencePattern())) kinds.add(match[1]!.toLowerCase() as CredentialKind);
+  for (const match of text.matchAll(credentialReferencePattern())) kinds.add(credentialKind(match[1]!));
   return [...kinds];
 }
 
+/** The kind as a reference names it. The name of a parameter keeps its letter case. */
+export function credentialKind(written: string): CredentialKind {
+  return LOGIN_KINDS.find((kind) => kind === written.toLowerCase()) ?? (written as AddressKeyKind);
+}
+
+/** The reference to a key in an address, encoded as it stands there. */
+export function addressKeyReference(parameter: string): string {
+  return `%7B%7Bcredential:${ADDRESS_KEY}${parameter}%7D%7D`;
+}
+
 interface KnownCredential {
-  kind: CredentialKind;
+  kind: LoginKind;
   secret: string;
 }
 
 function knownCredentials(credentials: Credentials): KnownCredential[] {
-  return CREDENTIAL_KINDS.flatMap((kind) => {
+  return LOGIN_KINDS.flatMap((kind) => {
     const secret = credentials[kind];
     return typeof secret === 'string' && secret.length >= MIN_CREDENTIAL_LENGTH ? [{ kind, secret }] : [];
   });
@@ -78,7 +98,7 @@ function knownCredentials(credentials: Credentials): KnownCredential[] {
  * is not split, and a reference just written is never rewritten. What only looks like a reference is marked as text. */
 function replacerOf(
   known: readonly KnownCredential[],
-  referenceTo: (kind: CredentialKind) => string,
+  referenceTo: (kind: LoginKind) => string,
 ): (text: string) => string {
   const kinds = new Map(known.map(({ kind, secret }) => [secret, kind]));
   const secrets = [...kinds.keys()].sort((left, right) => right.length - left.length);

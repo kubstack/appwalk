@@ -14,8 +14,9 @@ appwalk-output/
     discovered.spec.ts       # only when run generated confirmed flows
     consent.ts                # shared helper that dismisses a known consent banner; always generated with the spec
     auth.ts                   # shared credential login helper, when credentials are used
+    address-key.ts            # reads the key in the address of the application, when it has one
     .gitignore                # keeps the files with a login out of git, when there are any
-    .secrets.json             # local credentials sidecar for every account, when credential login is used
+    .secrets.json             # local login of every account and the key in the address, when the tests need them
     .storage-state.<account>.json  # copied pre-authenticated browser state of an account that uses --storage-state
     downloads.ts              # keeps the text of the downloaded files, when a flow checked what is in one
     dialogs.ts                # answers the dialogs of the browser, when a flow prepared answers or checked what they said
@@ -33,23 +34,24 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 
 ## Which file to open
 
-| File                            | Audience                      | Purpose                                                                                                                                                                                             |
-| ------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `report.html`                   | Tester, developer, reviewer   | Human-facing execution result: the problems found, what each persona tried, the generated tests, the response variants and the coverage, with a page for every persona and every flow.              |
-| `report.json`                   | CI, dashboards, integrations  | Stable structured execution contract with summary (including a `needsReview` count), runs, flow results with the generated test of each flow, findings, a `coverage` breakdown, and artifact paths. |
-| `discovery.json`                | `generate`, tooling           | Manifest of discovered flows, run metadata, replay state, and response fixtures. It does not contain captured auth state.                                                                           |
-| `evidence.jsonl`                | Debugging and forensic review | Append-only per-step browser evidence, tool calls, results, how long each took, network entries, console entries, and errors.                                                                       |
-| `discovered.spec.ts`            | Playwright users              | Generated tests for confirmed base and derived flows.                                                                                                                                               |
-| `auth.ts`                       | Playwright users              | Shared credential login helper used by generated tests when email/password login is configured. A test signs in at `loginUrl`, if there is one.                                                     |
-| `.storage-state.<account>.json` | Local generated suite         | Copy of the pre-authenticated state of an account that signs in with a stored session; sensitive; the `.gitignore` beside it keeps it out of git; never commit it.                                  |
-| `.secrets.json`                 | Local generated suite         | `{ "accounts": { "<account>": { "username": …, "password": … } } }`, read by `auth.ts` from the folder of the running test; the `.gitignore` beside it keeps it out of git; never commit it.        |
-| `downloads.ts`                  | Playwright users              | Keeps the text of the files a test downloads, for the checks of their content.                                                                                                                      |
-| `dialogs.ts`                    | Playwright users              | Answers the dialogs of the browser (alert, confirm, prompt) as the run did and keeps what they said for the checks.                                                                                 |
-| `requests.ts`                   | Playwright users              | Waits until a page has got what it asked for, before a check of its look, of a problem, or that something is gone.                                                                                  |
-| `created-number.ts`             | Playwright users              | Reads the number the application gives to a record the test creates, such as an order, for the steps after it.                                                                                      |
-| `number-change.ts`              | Playwright users              | Reads a number before the test changes it, such as how many tasks a button counts, and checks by how much it changed.                                                                               |
-| `suite-file.ts`                 | Playwright users              | Finds the files that belong to the tests in the folder of the running test, in CommonJS and ES module projects alike.                                                                               |
-| `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                      |
+| File                            | Audience                      | Purpose                                                                                                                                                                                                                                            |
+| ------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.html`                   | Tester, developer, reviewer   | Human-facing execution result: the problems found, what each persona tried, the generated tests, the response variants and the coverage, with a page for every persona and every flow.                                                             |
+| `report.json`                   | CI, dashboards, integrations  | Stable structured execution contract with summary (including a `needsReview` count), runs, flow results with the generated test of each flow, findings, a `coverage` breakdown, and artifact paths.                                                |
+| `discovery.json`                | `generate`, tooling           | Manifest of discovered flows, run metadata, replay state, and response fixtures. It does not contain captured auth state.                                                                                                                          |
+| `evidence.jsonl`                | Debugging and forensic review | Append-only per-step browser evidence, tool calls, results, how long each took, network entries, console entries, and errors.                                                                                                                      |
+| `discovered.spec.ts`            | Playwright users              | Generated tests for confirmed base and derived flows.                                                                                                                                                                                              |
+| `auth.ts`                       | Playwright users              | Shared credential login helper used by generated tests when email/password login is configured. A test signs in at `loginUrl`, if there is one.                                                                                                    |
+| `address-key.ts`                | Playwright users              | Reads the [key in the address](configuration.md#a-key-in-the-address) for the tests.                                                                                                                                                               |
+| `.storage-state.<account>.json` | Local generated suite         | Copy of the pre-authenticated state of an account that signs in with a stored session; sensitive; the `.gitignore` beside it keeps it out of git; never commit it.                                                                                 |
+| `.secrets.json`                 | Local generated suite         | `{ "accounts": { "<account>": { "username": …, "password": … } }, "address": { "<parameter>": … } }`, read by `auth.ts` and `address-key.ts` from the folder of the running test; the `.gitignore` beside it keeps it out of git; never commit it. |
+| `downloads.ts`                  | Playwright users              | Keeps the text of the files a test downloads, for the checks of their content.                                                                                                                                                                     |
+| `dialogs.ts`                    | Playwright users              | Answers the dialogs of the browser (alert, confirm, prompt) as the run did and keeps what they said for the checks.                                                                                                                                |
+| `requests.ts`                   | Playwright users              | Waits until a page has got what it asked for, before a check of its look, of a problem, or that something is gone.                                                                                                                                 |
+| `created-number.ts`             | Playwright users              | Reads the number the application gives to a record the test creates, such as an order, for the steps after it.                                                                                                                                     |
+| `number-change.ts`              | Playwright users              | Reads a number before the test changes it, such as how many tasks a button counts, and checks by how much it changed.                                                                                                                              |
+| `suite-file.ts`                 | Playwright users              | Finds the files that belong to the tests in the folder of the running test, in CommonJS and ES module projects alike.                                                                                                                              |
+| `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                                                                     |
 
 ## Where your data goes
 
@@ -85,7 +87,7 @@ Text from a page or a model never reaches the terminal, the evidence or the repo
 
 A page decides how much it writes to its console, throws as an error or sends over a WebSocket, so Appwalk keeps at most 20,000 characters of each message, page error or frame, with the real length noted where it was cut. The text is redacted first and cut after, so a secret on the cut is never kept in part. Redaction itself takes time proportional to the length of the text.
 
-Two things in a flow's recorded steps get special care, because a replay or a generated test has to be
+Three things in a flow's recorded steps get special care, because a replay or a generated test has to be
 able to reproduce them:
 
 - **The login account.** When the agent types the login username or password into a field, or checks
@@ -98,6 +100,9 @@ able to reproduce them:
   that the address you gave Appwalk already shows is not replaced anywhere: that address is written out as it is.
   Only Appwalk makes references. The same characters on a page, or typed as they are, are stored as
   `{{literal:credential:username}}` and are that text again in the generated test.
+- **A key in the address you gave.** It is stored as `{{credential:address.<parameter>}}`, and the generated suite takes the
+  value from `.secrets.json` or from `APPWALK_ADDRESS_<PARAMETER>`. See
+  [A key in the address](configuration.md#a-key-in-the-address).
 - **What actually ran.** Replay is given the steps, and the address they start on, exactly as they were. They are held in
   memory for the length of the run and never written to disk. Stored evidence has had secrets taken out of
   it, so it describes a step without being able to reproduce it.

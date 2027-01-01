@@ -56,18 +56,19 @@ export function resolvedRuns(args: CliArgs): ResolvedRunLog[] {
 export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnabled: boolean): string {
   const runs = resolvedRuns(args);
   const shown = (text: string): string => redactor.text(oneLine(text));
+  const signsIn = (description: string): string => redactor.withoutAddressKeys(description);
   const safety = args.allowDestructive
     ? 'destructive requests allowed'
     : `only ${SAFE_METHODS_TEXT} pass, what could change the application is stopped and not tried`;
 
   const rows: ArtifactRow[] = [
     { label: 'source', value: args.configPath ?? 'CLI arguments' },
-    { label: 'target', value: args.url },
+    { label: 'target', value: redactor.withoutAddressKeys(args.url) },
     { label: 'provider', value: String(args.provider) },
     { label: 'model', value: String(args.model) },
     { label: 'browser', value: args.browserEngine },
     { label: 'output root', value: args.output },
-    { label: 'authentication', value: describeAuthentication(accountsOf(args)[DEFAULT_ACCOUNT] ?? {}) },
+    { label: 'authentication', value: signsIn(describeAuthentication(accountsOf(args)[DEFAULT_ACCOUNT] ?? {})) },
     ...(Object.keys(args.accounts).length > 0
       ? [{ label: 'accounts', value: Object.keys(args.accounts).join(', ') }]
       : []),
@@ -113,7 +114,7 @@ export function renderConfiguration(args: CliArgs, redactor: Redactor, colorEnab
       { label: `run ${index + 1}`, value: run.name },
       { label: 'persona', value: run.persona },
       ...(run.account !== DEFAULT_ACCOUNT
-        ? [{ label: 'account', value: `${run.account}: ${run.authentication}` }]
+        ? [{ label: 'account', value: `${run.account}: ${signsIn(run.authentication)}` }]
         : []),
       { label: 'max steps', value: String(run.maxSteps) },
       ...(run.scopeOverridden ? [{ label: 'scope', value: run.scope ? shown(run.scope) : 'none' }] : []),

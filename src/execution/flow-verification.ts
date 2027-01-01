@@ -457,7 +457,7 @@ export class FlowVerification {
     { flow, index, entries, renamed, createdNumbers }: FlowReplay,
     result: ReplayResult,
   ): ConfirmedFlow {
-    const { args, credentials, guardOptions, persona, redactor, runId } = this.session;
+    const { args, guardOptions, persona, redactor, runId, secrets } = this.session;
     const checks = result.steps.flatMap(({ expectation }) => expectation ?? []);
     const changeChecks = checks.flatMap(({ status, asChange }, at) => (status === 'met' && asChange ? [at + 1] : []));
     return {
@@ -468,7 +468,7 @@ export class FlowVerification {
       createdNumbers: nonEmpty(createdNumbers.sourcesForTest()),
       lastingLocators: Object.keys(renamed.lastingLocators).length > 0 ? renamed.lastingLocators : undefined,
       changeChecks: changeChecks.length > 0 ? changeChecks : undefined,
-      startUrl: codegenStartUrl(index, toPersistedAddress(flow.startAddress, redactor, credentials), args.loginUrl),
+      startUrl: codegenStartUrl(index, toPersistedAddress(flow.startAddress, redactor, secrets), args.loginUrl),
       responseFixtures: extractResponseFixtures(
         entries,
         guardOptions.originPolicy.allowed,

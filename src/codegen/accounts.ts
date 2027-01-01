@@ -1,6 +1,8 @@
 import { DEFAULT_ACCOUNT } from '../accounts.js';
 import { resolveAuthMethod } from '../auth-method.js';
-import { findCredentialReferences, type CredentialKind } from '../security/credential-references.js';
+import { referenceAddressKeys } from '../security/address-keys.js';
+import type { AddressKeys } from '../security/address-parameters.js';
+import { findCredentialReferences, parameterOf, type CredentialKind } from '../security/credential-references.js';
 import { escapeJsString } from './locator.js';
 import type { CodegenAccount, CodegenOptions, FlowEntries } from './suite-types.js';
 
@@ -25,11 +27,33 @@ export function usesCredentialLogin(account: CodegenAccount): boolean {
   );
 }
 
-/** The credential kinds the successful steps of these flows refer to. */
-export function referencedCredentials(flows: FlowEntries[]): CredentialKind[] {
+/** The addresses a test opens before the first step of its flow, in this order. */
+export interface OpeningAddresses {
+  /** The page with the login form, when it is one of its own. */
+  login?: string;
+  /** The one the user gave. */
+  url: string;
+  /** Where the flow starts. */
+  start: string;
+}
+
+/** The addresses a test of a flow opens before its first step, with the keys in them as references. */
+export function openingAddresses(flow: FlowEntries, options: CodegenOptions): OpeningAddresses {
+  const account = accountOf(options, flow);
+  const referenced = (address: string) => referenceAddressKeys(address, options.addressKeys);
+  return {
+    ...(usesCredentialLogin(account) && account.loginUrl ? { login: referenced(account.loginUrl) } : {}),
+    url: referenced(options.url),
+    start: referenced(flow.startUrl ?? options.url),
+  };
+}
+
+/** What the tests of these flows read when they run: parts of a login, and keys in the addresses. */
+export function referencedCredentials(flows: FlowEntries[], options: CodegenOptions): CredentialKind[] {
   const kinds = new Set<CredentialKind>();
   for (const flow of flows) {
-    for (const kind of findCredentialReferences(flow.startUrl ?? '')) kinds.add(kind);
+    const addresses = Object.values(openingAddresses(flow, options)).join(' ');
+    for (const kind of findCredentialReferences(addresses)) kinds.add(kind);
     for (const entry of flow.entries) {
       if (!entry.toolCall || entry.error) continue;
       const text = JSON.stringify([entry.toolCall.input, entry.result?.expectation ?? null]);
@@ -39,17 +63,33 @@ export function referencedCredentials(flows: FlowEntries[]): CredentialKind[] {
   return [...kinds];
 }
 
-/** The credentials file's content: every account the suite needs a login for, by name. */
-export function credentialsByAccount(
+/** The parameters whose keys these references name. */
+export function referencedParameters(kinds: readonly CredentialKind[]): string[] {
+  return kinds.flatMap((kind) => parameterOf(kind) ?? []);
+}
+
+/** What the credentials file holds: the login of every account that needs one, and the keys in the addresses. */
+export interface SuiteSecrets {
+  accounts?: Record<string, { username?: string; password?: string }>;
+  address?: AddressKeys;
+}
+
+/** The credentials file's content, without the parts the suite does not need or was not given. */
+export function suiteSecrets(
   options: CodegenOptions,
-  names: Set<string>,
-): Record<string, { username?: string; password?: string }> {
-  return Object.fromEntries(
-    [...names].map((name) => [
-      name,
-      { username: options.accounts?.[name]?.username, password: options.accounts?.[name]?.password },
-    ]),
-  );
+  names: ReadonlySet<string>,
+  parameters: ReadonlySet<string>,
+): SuiteSecrets | undefined {
+  const keys = Object.entries(options.addressKeys ?? {}).filter(([name]) => parameters.has(name));
+  if (names.size === 0 && keys.length === 0) return undefined;
+  const accounts = [...names].map((name) => {
+    const { username, password } = options.accounts?.[name] ?? {};
+    return [name, { username, password }];
+  });
+  return {
+    ...(accounts.length > 0 ? { accounts: Object.fromEntries(accounts) } : {}),
+    ...(keys.length > 0 ? { address: Object.fromEntries(keys) } : {}),
+  };
 }
 
 /** The generated code that names an account's stored session: beside the spec when it was copied, else its path. */
