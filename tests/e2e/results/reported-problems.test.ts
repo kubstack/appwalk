@@ -43,6 +43,7 @@ test('an exposed record the agent reports and replay reproduces is a confirmed f
   assert.match(html, /Appwalk repeated the steps in a clean browser and got the same result\./);
   assert.equal(code, 1, log);
   assert.equal(json.runs[0].flows[0].test, undefined, 'a check that holds leaves a test nothing to fail on');
+  assert.match(json.runs[0].flows[0].noTest, /None of its checks fails/);
 });
 
 test('a confirmed problem of an attempt that should have been refused gets a test that fails while it is there', async () => {
@@ -94,7 +95,8 @@ test('a problem in a completed journey is a suspicion, and a field with a new id
   assert.equal(json.summary.suspectedFindings, 1);
   assert.equal(json.summary.needsReview, 1, 'a suspicion is there to be looked at, replay-confirmed or not');
   assert.equal(code, 3, log);
-  assert.ok(tests, 'a suspicion does not cost the flow its test');
+  assert.equal(tests, undefined, 'a test of it would pass with the problem there');
+  assert.match(html, /<b>No test<\/b><span>None of its checks fails/);
   assert.match(html, /To check by hand \(1\)/);
   assert.match(html, /The field keeps the old text after &lt;b&gt;adding&lt;\/b&gt;\./);
   assert.match(log, /1 suspected problem/);
@@ -125,7 +127,7 @@ test('a suspicion that replay repeats is described the same everywhere, and its 
   assert.equal(json.summary.replayConfirmed, 1, log);
   assert.match(html, /reproduced · test written, not run yet<\/span>/);
   assert.match(html, /<b>Reproduced<\/b>[^]*It should fail until the problem is fixed\.[^]*<b>Test not run yet<\/b>/);
-  assert.match(html, /None of them has been run yet[^]*should fail until fixed/);
+  assert.match(html, /None of them has been run yet[^]*playwright test broken\.spec\.ts/);
   assert.match(tests!, /listitem.*\.toHaveCount\(1\);/);
 });
 

@@ -3,6 +3,7 @@ import { loadProviderKeysFromDotenv } from './dotenv-keys.js';
 import { assertProviderApiKey } from '../config.js';
 import { createExecutionDirectory } from '../execution/execution-directory.js';
 import { generateFromManifest } from './generate.js';
+import { specRows } from '../execution/generated-suite.js';
 import { finishExecution } from '../execution/finish-execution.js';
 import { exploreRuns, redactorForArgs } from '../execution/orchestrate.js';
 import { appLogger, setAppLogger } from '../logging/logger-state.js';
@@ -73,7 +74,7 @@ export async function runCommandLine(argv: string[]): Promise<void> {
     exploreRuns(executionArgs, execution.id, signal, redactor),
   );
   const batch = { ...exploredBatch, cancelledBy };
-  const { report, suite, generatedFlows } = finishExecution(
+  const { report, suite } = finishExecution(
     batch,
     executionArgs,
     execution,
@@ -82,7 +83,7 @@ export async function runCommandLine(argv: string[]): Promise<void> {
   process.exitCode = report.exitCode;
   if (suite) {
     const generatedRows: ArtifactRow[] = [
-      { label: `test suite (${generatedFlows})`, value: suite.specPath },
+      ...specRows(suite),
       ...(suite.fixtureHelperPath ? [{ label: 'fixtures', value: suite.fixtureHelperPath }] : []),
       ...(suite.credentialsPath ? [{ label: 'local credentials', value: suite.credentialsPath }] : []),
       ...suite.storageStatePaths.map((path) => ({ label: 'local storage state', value: path })),

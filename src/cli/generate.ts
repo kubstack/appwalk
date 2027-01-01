@@ -6,7 +6,13 @@ import { loadAppwalkConfig, validateLogin } from '../config.js';
 import { readEvidenceLog } from '../evidence/log.js';
 import { logCodegenCompleted, logCodegenPlan } from '../execution/codegen-log.js';
 import { createExecutionDirectory } from '../execution/execution-directory.js';
-import { skippedTestsNotice, toCodegenAccounts, writeGeneratedSuite } from '../execution/generated-suite.js';
+import {
+  NO_FAILING_CHECK,
+  skippedTestsNotice,
+  specRows,
+  toCodegenAccounts,
+  writeGeneratedSuite,
+} from '../execution/generated-suite.js';
 import {
   flowsFromManifest,
   loadManifest,
@@ -111,11 +117,14 @@ export function generateFromManifest(args: CliArgs): void {
     allowedOrigins: args.allowOrigins,
     uploadInputs: createUploadInputPolicy(args.uploadsDir),
   });
-  const skippedIndexes = new Set(generatedSuite.skippedFlows.map((flow) => flow.index));
   for (const flow of generatedSuite.skippedFlows) {
     appLogger.warn(`Flow "${flow.name}" was not generated: ${flow.reason}`);
   }
-  const generatedFlows = flows.filter((_, index) => !skippedIndexes.has(index));
+  for (const index of generatedSuite.uncheckedProblems) {
+    appLogger.warn(`Flow "${flows[index]!.name}" gets no test: it reports a problem. ${NO_FAILING_CHECK}`);
+  }
+  if (generatedSuite.tests.length === 0) throw new Error('No test was generated from the selected flows.');
+  const generatedFlows = generatedSuite.tests.map(({ flowIndex }) => flows[flowIndex]!);
   logCodegenCompleted(appLogger, 'generate', generatedFlows);
   const skippedNotice = skippedTestsNotice(generatedSuite.fixmeTests);
   if (skippedNotice) appLogger.warn(skippedNotice);
@@ -126,7 +135,7 @@ export function generateFromManifest(args: CliArgs): void {
   }
   const rows: ArtifactRow[] = [
     { label: 'execution', value: execution.path },
-    { label: `test suite (${generatedFlows.length})`, value: generatedSuite.specPath },
+    ...specRows(generatedSuite),
     ...(generatedSuite.fixtureHelperPath ? [{ label: 'fixtures', value: generatedSuite.fixtureHelperPath }] : []),
     ...(generatedSuite.credentialsPath ? [{ label: 'local credentials', value: generatedSuite.credentialsPath }] : []),
     ...generatedSuite.storageStatePaths.map((path) => ({ label: 'local storage state', value: path })),

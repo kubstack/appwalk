@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium, type Page } from 'playwright';
-import { generateSpec } from '../../../src/codegen/spec.js';
+import { generateSpec } from '../../generated-spec.js';
 
 // A generated test has to scroll what the run scrolled: on a page whose content sits in an inner container, a
 // wheel at the untouched mouse position moves nothing, while the run moved the container.

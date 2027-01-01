@@ -4,6 +4,11 @@ import { GENERATED_UPLOADS_DIRECTORY } from './generated-file-names.js';
 import { validateCodegenStep } from './statements.js';
 import type { FlowEntries, GeneratedSpecArtifact, GeneratedSpecFileCopy } from './suite-types.js';
 
+/** Whether the test of a flow sends files, which it finds next to itself. */
+export function sendsFiles({ entries }: FlowEntries): boolean {
+  return entries.some(({ toolCall, error }) => toolCall?.name === 'uploadFile' && !error);
+}
+
 /** The files the flows' successful `uploadFile` steps send, as copies to place under `uploads/`. Fails when a
  * file can no longer be found: a generated test pointing at a missing file would only fail later, elsewhere. */
 export function planUploadCopies(

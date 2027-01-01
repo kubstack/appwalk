@@ -36,7 +36,7 @@ test('the heading name read from a real snapshot is exactly the text the page re
 });
 
 test('the generated assertion finds the heading it was generated from, quotes and all', async () => {
-  const { generateSpec } = await import('../../../src/codegen/spec.js');
+  const { generateSpec } = await import('../../generated-spec.js');
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();

@@ -199,7 +199,6 @@ export const REPORT_CSS = `
   .test summary{ display:flex; flex-wrap:wrap; gap:0 14px; padding:14px 0; }
   .test summary b{ flex:1; font-weight:500; }
   .test summary .small{ width:100%; }
-  .test .expected{ font-size:14.5px; }
   .test[open] .arrow{ transform:rotate(90deg); }
   .test .code{ margin-top:0; }
   .test p{ margin:10px 0 18px; }

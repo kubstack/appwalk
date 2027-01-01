@@ -16,7 +16,7 @@ Runs exploration, replay verification, optional response-scenario exploration, r
 appwalk explore <url> [options]
 ```
 
-Runs discovery, evidence collection, and replay verification. It writes the same report and discovery artifacts as `run`, but does not generate `discovered.spec.ts`.
+Runs discovery, evidence collection, and replay verification. It writes the same report and discovery artifacts as `run`, but does not generate tests.
 
 The target URL must be an absolute `http` or `https` URL. Agent navigation may use another origin as well, which keeps OAuth and local development setups possible; non-web schemes such as `file:`, `javascript:`, and `ftp:` are rejected.
 
@@ -30,7 +30,7 @@ An option may be written `--name value` or `--name=value`, and the URL may stand
 appwalk generate <discovery-dir> [--flows 1,3] [-o output] [auth options]
 ```
 
-Reads `discovery.json` and `evidence.jsonl` from a previous execution. Without `--flows`, it selects only flows whose replay was confirmed. Explicitly selecting an unconfirmed flow is rejected. The device profile and the time zone of each run's persona are stored in `discovery.json`, so the generated tests run on the same device and in the same time zone the run explored with.
+Reads `discovery.json` and `evidence.jsonl` from a previous execution. Without `--flows`, it selects only flows whose replay was confirmed. Explicitly selecting an unconfirmed flow is rejected. The tests go to `working.spec.ts` and `broken.spec.ts`, as [those of `run`](reports.md#two-files-with-tests). The device profile and the time zone of each run's persona are stored in `discovery.json`, so the generated tests run on the same device and in the same time zone the run explored with.
 
 `discovery.json` keeps no login and no path to a session. It records, for each run, which account it signed in as (`account`) and how (`auth`: `credentials`, `storageState` or `anonymous`). Flows that name the same sign-in (`signIn`) shared a session, and so do their tests. Every account a selected run signed in as must be given to `generate` again: the default account with `--email` and `--password` (and `--login-url`, if the run had one) or `--storage-state`, and a named account under `accounts` in a `--config` file (only its `url`, `auth`, `accounts` and `safety.allowOrigins` are read, the `url` only for a key in it). A missing one stops generation with the name of the run and the account. An account that was anonymous needs nothing. A [key in the address](configuration.md#a-key-in-the-address) isn't stored either: without a config that has the whole address, the tests read it from the environment variable that `generate` names.
 

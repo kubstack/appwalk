@@ -110,11 +110,13 @@ export function checksByPosition(toolCalls: readonly EvidenceEntry[]): Map<numbe
   return positions;
 }
 
-export function expectedResultOf(flow: FlowEntries): ExpectedTestResult {
+/** What the test of a flow should do, or undefined when the flow reports a problem that none of its checks shows: its test
+ * would pass with the problem there, so there is none. */
+export function expectedResultOf(flow: FlowEntries): ExpectedTestResult | undefined {
   const problemChecks = problemChecksIn(flow.entries, flow);
   if (!problemChecks) return 'pass';
   const showsProblem = [...problemChecks].some((entry) => checkStatements(entry, [], problemChecks).length > 0);
-  return showsProblem ? 'fail' : 'unsure';
+  return showsProblem ? 'fail' : undefined;
 }
 
 /** The iframes the last key before a check was pressed in. */

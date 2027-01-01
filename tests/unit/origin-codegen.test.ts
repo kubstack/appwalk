@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { writeGeneratedSuite } from '../../src/execution/generated-suite.js';
 import { generateSpecBundle } from '../../src/codegen/spec.js';
+import { generateSpec, specText } from '../generated-spec.js';
 import type { EvidenceEntry } from '../../src/evidence/log.js';
 import { generateBothWays } from './explored-batch.js';
 
@@ -34,7 +35,7 @@ test('a navigate to another origin is refused, a navigate to the target is gener
       generateSpecBundle([flowWith('navigate', { url: 'http://169.254.169.254/latest/meta-data/' })], { url: TARGET }),
     /navigate: http:\/\/169\.254\.169\.254 is outside the allowed origins \(https:\/\/app\.example\.com\)/,
   );
-  const spec = generateSpecBundle([flowWith('navigate', { url: `${TARGET}/orders` })], { url: TARGET }).spec;
+  const spec = generateSpec([flowWith('navigate', { url: `${TARGET}/orders` })], { url: TARGET });
   assert.match(spec, /await page\.goto\('https:\/\/app\.example\.com\/orders'\);/);
 });
 
@@ -45,7 +46,7 @@ test('an apiRequest to another origin is refused, and an allowed origin makes it
     /apiRequest: https:\/\/api\.example\.com is outside/,
   );
   const allowed = generateSpecBundle([flow], { url: TARGET, allowedOrigins: ['https://api.example.com'] });
-  assert.match(allowed.spec, /page\.request\.fetch\('https:\/\/api\.example\.com\/v1\/items'/);
+  assert.match(specText(allowed), /page\.request\.fetch\('https:\/\/api\.example\.com\/v1\/items'/);
 });
 
 test('a step that is not a web URL at all keeps its own error', () => {

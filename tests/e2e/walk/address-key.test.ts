@@ -44,7 +44,7 @@ function runSuite(directory: string, env: NodeJS.ProcessEnv = {}): Promise<{ pas
   return new Promise((resolve) => {
     const child = spawn(
       join(process.cwd(), 'node_modules/.bin/playwright'),
-      ['test', 'discovered.spec.ts', '--reporter=line', '--workers=1', '--timeout=8000'],
+      ['test', 'working.spec.ts', '--reporter=line', '--workers=1', '--timeout=8000'],
       { cwd: directory, env: { ...process.env, ...env } },
     );
     let output = '';
