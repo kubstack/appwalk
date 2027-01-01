@@ -5,6 +5,7 @@ import { resolveAuthMethod } from '../auth-method.js';
 import { runOutcome } from './run-summaries.js';
 import type { ExplorationBatch, ExplorationRun } from './orchestrate.js';
 import { referenceAddressKeys } from '../security/address-keys.js';
+import { referenceCredentials } from '../security/credential-references.js';
 import { addressKeysIn } from './run-options.js';
 import { runSecrets, toPersistedAddress } from './persisted-entry.js';
 import type { FlowFinding } from './run-types.js';
@@ -22,6 +23,14 @@ function problemOfFlow({ findings, pageFaults }: ExplorationRun, flowIndex: numb
   if (ownFinding) return ownFinding;
   const summary = pageFaults.find((fault) => fault.flowIndex === flowIndex && fault.reported !== undefined)?.reported;
   return summary === undefined ? undefined : { flowIndex, status: 'confirmed', summary };
+}
+
+/** The faulty pages of a flow that its replay came across too. */
+function manifestPageFaults({ pageFaults }: ExplorationRun, flowIndex: number): DiscoveryManifestFlow['pageFaults'] {
+  const faults = pageFaults
+    .filter((fault) => fault.flowIndex === flowIndex)
+    .map(({ sighting, reported }) => ({ ...sighting, ...(reported === undefined ? {} : { reported: true as const }) }));
+  return faults.length > 0 ? faults : undefined;
 }
 
 function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
@@ -47,6 +56,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
         startIndex: flow.startIndex,
         endIndex: flow.endIndex,
         startUrl: toPersistedAddress(flow.startAddress, batch.redactor, runSecrets(run.args)),
+        startSnapshot: referenceCredentials(flow.startSnapshot, {}),
         signIn: confirmed?.signIn,
         ownNames: confirmed?.ownNames,
         createdNumbers: confirmed?.createdNumbers,
@@ -56,6 +66,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
         origin: 'discovered',
         finding: manifestFinding(problemOfFlow(run, runFlowIndex)),
         problemChecks: flow.problemChecks,
+        pageFaults: manifestPageFaults(run, runFlowIndex),
       });
     }
     for (const derived of run.confirmedFlows.filter((flow) => flow.origin === 'derived')) {

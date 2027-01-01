@@ -9,6 +9,7 @@ import type { ReportStopReason } from '../report/contract.js';
 import type { ResponseFixture, ResponseVariant } from '../response/variants.js';
 import type { CreatedNumberSource } from '../verify/created-numbers.js';
 import type { LastingLocators } from '../verify/lasting-names.js';
+import type { PageFaultSighting } from '../verify/page-fault-sightings.js';
 import { codegenStartUrl, fixtureBaseId } from './run-types.js';
 
 export interface DiscoveryManifestFlow {
@@ -22,6 +23,8 @@ export interface DiscoveryManifestFlow {
   startIndex: number;
   endIndex: number;
   startUrl: string;
+  /** The page it started on, which no step of the evidence shows. Not in the files of older versions. */
+  startSnapshot?: string;
   /** The sign-in the flow started from, which the tests of flows with the same one share (see `signInName`). */
   signIn?: string;
   /** Names the flow gave to records it created (see `findOwnNames`); its test makes them new on every run. */
@@ -44,6 +47,13 @@ export interface DiscoveryManifestFlow {
   };
   /** The failed checks that show the problem, by their number in the flow (`checksOf`). */
   problemChecks?: number[];
+  /** The faulty pages that it and its replay came across. */
+  pageFaults?: DiscoveryManifestPageFault[];
+}
+
+export interface DiscoveryManifestPageFault extends PageFaultSighting {
+  /** Set when this fault is the problem the persona reported in the flow, which is then told in `finding` too. */
+  reported?: true;
 }
 
 export interface DiscoveryManifest {

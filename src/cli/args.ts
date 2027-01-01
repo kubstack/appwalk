@@ -12,6 +12,8 @@ export interface CliArgs extends RunOptions {
   command: Command;
   flowSelection?: number[];
   configPath?: string;
+  /** Where the `check` command finds the application, when it is not at the address of the walk. */
+  checkedUrl?: string;
   cliSpecified: Set<string>;
   logLevel: LogLevel;
 }
@@ -57,7 +59,7 @@ export function parseArgs(argv: string[]): CliArgs {
   if (first === 'test') {
     printUsage("The 'test' command is reserved for running generated tests. Use 'run' for the full Appwalk workflow.");
   }
-  if (first !== 'explore' && first !== 'generate' && first !== 'run') return printUsage();
+  if (first !== 'explore' && first !== 'generate' && first !== 'run' && first !== 'check') return printUsage();
   const command: Command = first;
   if (rest.some((token) => HELP_FLAGS.has(token))) printAndExit(usageText(command));
 
@@ -129,8 +131,8 @@ export function parseArgs(argv: string[]): CliArgs {
   if (positionals[0] !== undefined) {
     args.url = positionals[0];
     args.cliSpecified.add('url');
-  } else if (command === 'generate') {
-    return printUsage('generate needs the discovery directory of an earlier execution.', command);
+  } else if (command === 'generate' || command === 'check') {
+    return printUsage(`${command} needs the discovery directory of an earlier execution.`, command);
   }
   return args;
 }
@@ -146,9 +148,31 @@ function fillFromConfig(args: CliArgs, config: AppwalkConfig, only?: ReadonlyArr
   Object.assign(args, Object.fromEntries(taken));
 }
 
-/** What a config gives the `generate` command: the accounts it declares and the origins it allows. */
+/** What the commands that go on from an earlier walk take from a config: the accounts, and the origins it allows. */
+const FOR_STORED_WALK = [
+  'allowOrigins',
+  'email',
+  'password',
+  'loginUrl',
+  'storageStatePath',
+  'accounts',
+] as const satisfies ReadonlyArray<keyof RunOptions>;
+
 export function applyConfigGenerationInputs(args: CliArgs, config: AppwalkConfig): void {
-  fillFromConfig(args, config, ['allowOrigins', 'email', 'password', 'loginUrl', 'storageStatePath', 'accounts']);
+  fillFromConfig(args, config, FOR_STORED_WALK);
+}
+
+/** A check opens the application too, so it also takes the browser, the files and what may be changed there. */
+export function applyConfigCheckInputs(args: CliArgs, config: AppwalkConfig): void {
+  fillFromConfig(args, config, [
+    ...FOR_STORED_WALK,
+    'browserEngine',
+    'allowDestructive',
+    'safetyRules',
+    'safetyConfigPath',
+    'loadOnlyFrom',
+    'uploadsDir',
+  ]);
 }
 
 export function applyConfig(args: CliArgs): CliArgs {

@@ -1,9 +1,5 @@
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { accountsOf, DEFAULT_ACCOUNT, type Accounts } from '../accounts.js';
-import { ignoredCredentialsNotice, resolveAuthMethod } from '../auth-method.js';
+import { accountsOf } from '../accounts.js';
 import { loadAppwalkConfig, validateLogin } from '../config.js';
-import { readEvidenceLog } from '../evidence/log.js';
 import { logCodegenCompleted, logCodegenPlan } from '../execution/codegen-log.js';
 import { createExecutionDirectory } from '../execution/execution-directory.js';
 import {
@@ -13,26 +9,13 @@ import {
   toCodegenAccounts,
   writeGeneratedSuite,
 } from '../execution/generated-suite.js';
-import {
-  flowsFromManifest,
-  loadManifest,
-  type DiscoveryManifest,
-  type DiscoveryManifestFlow,
-  type DiscoveryManifestRun,
-} from '../execution/manifest.js';
+import { flowsFromManifest, type DiscoveryManifest, type DiscoveryManifestFlow } from '../execution/manifest.js';
+import { readStoredWalk, requireAccounts } from '../execution/stored-walk.js';
 import { appLogger } from '../logging/logger-state.js';
 import { renderArtifactPanel, type ArtifactRow } from '../report/terminal-summary.js';
 import { addressKeysOf, addressKeyVariable } from '../security/address-keys.js';
 import { createUploadInputPolicy } from '../security/upload-inputs.js';
 import { applyConfigGenerationInputs, type CliArgs } from './args.js';
-
-function resolveDiscoveryInput(input: string): { manifestPath: string; inputDir: string } {
-  const manifestPath = input.endsWith('.json') ? input : join(input, 'discovery.json');
-  if (!existsSync(manifestPath)) {
-    throw new Error('Discovery manifest not found: ' + manifestPath + ". Run 'explore <url>' first.");
-  }
-  return { manifestPath, inputDir: dirname(manifestPath) };
-}
 
 function selectManifestFlows(manifest: DiscoveryManifest, selection: number[] | undefined): DiscoveryManifestFlow[] {
   const selectedIds = selection ?? manifest.flows.filter((flow) => flow.replayConfirmed).map((flow) => flow.id);
@@ -51,46 +34,9 @@ function selectManifestFlows(manifest: DiscoveryManifest, selection: number[] | 
   return selected;
 }
 
-/**
- * Every account a selected flow signed in as during discovery must be given again: a manifest keeps no login and no
- * path to a session. A default account is given with `-e/-p` or `--storage-state`, a named one under `accounts` in
- * `--config`; the same account supplied by both is the config's concern, not this check's. An account that was
- * anonymous during discovery needs nothing.
- */
-function requireAccounts(runs: DiscoveryManifestRun[], supplied: Accounts): void {
-  const checked = new Set<string>();
-  for (const run of runs) {
-    if (checked.has(run.account)) continue;
-    checked.add(run.account);
-    const account = supplied[run.account] ?? {};
-    const notice = ignoredCredentialsNotice(account, run.account);
-    if (notice) appLogger.warn(notice);
-    if (run.auth !== 'anonymous' && resolveAuthMethod(account) === 'anonymous') {
-      const how =
-        run.account === DEFAULT_ACCOUNT
-          ? 'Pass -e/-p or --storage-state, or define auth in --config'
-          : `Define it under accounts in --config`;
-      throw new Error(
-        `Run "${run.name}" signed in as account "${run.account}" (${run.auth === 'storageState' ? 'a stored session' : 'credentials'}), and generating from it needs that account again. ${how}.`,
-      );
-    }
-  }
-}
-
 /** The `generate` command: tests from the discovery files of an earlier exploration. */
 export function generateFromManifest(args: CliArgs): void {
-  const { manifestPath, inputDir } = resolveDiscoveryInput(args.url);
-  const manifest = loadManifest(manifestPath);
-  const evidence = readEvidenceLog(join(inputDir, 'evidence.jsonl'));
-  if (evidence.issues.length > 0) {
-    throw new Error(
-      `Invalid evidence log ${join(inputDir, 'evidence.jsonl')}: ${evidence.issues
-        .map(({ line, reason }) => (line === undefined ? reason : `line ${line}: ${reason}`))
-        .slice(0, 8)
-        .join('; ')}`,
-    );
-  }
-  const entries = evidence.entries;
+  const { manifest, entries } = readStoredWalk(args.url);
   const selected = selectManifestFlows(manifest, args.flowSelection);
   const config = args.configPath ? loadAppwalkConfig(args.configPath) : undefined;
   if (config) applyConfigGenerationInputs(args, config);
@@ -100,6 +46,7 @@ export function generateFromManifest(args: CliArgs): void {
   requireAccounts(
     selected.map((flow) => runs.get(flow.runId)!),
     accounts,
+    'generating from it',
   );
 
   const flows = flowsFromManifest(manifest, entries, selected, accounts);

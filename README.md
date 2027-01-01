@@ -88,6 +88,12 @@ runs:
 npx @kubstack/appwalk run --config ./appwalk.config.yaml
 ```
 
+After a fix, see which problems are gone and whether anything else broke, also on the preview of a pull request. No AI is asked:
+
+```bash
+npx @kubstack/appwalk check ./appwalk-output/<execution-id> --url https://preview.your-app.example
+```
+
 Logins, safety rules and everything else are in [Configuration](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md).
 
 ## Documentation

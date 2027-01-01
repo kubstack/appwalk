@@ -28,7 +28,7 @@ export interface WalkPlan {
   signIns: Array<Pick<SignInOptions, 'account' | 'file'>>;
 }
 
-const STILL_WORKING: Answer = { text: 'Appwalk is still working. Use `look` to pick up what comes next.' };
+export const STILL_WORKING: Answer = { text: 'Appwalk is still working. Use `look` to pick up what comes next.' };
 
 /** One execution whose steps are decided in a chat: the same exploration, replay, tests and report as on the command
  * line. */

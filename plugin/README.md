@@ -28,6 +28,8 @@ No app at hand? Try it on the website of Appwalk: "Find bugs on https://appwalk.
 
 The address is only where the personas start, so say when you want just one part tested. The assistant recommends what to test in your app, what to verify and which personas to send, shows you the whole setup and starts after you agree. At the end you get the problems with the steps to repeat them, the report as an HTML file, and Playwright tests of what was confirmed, which run without AI.
 
+After you fixed something, say so in the same chat: "I fixed the total, check it again." The assistant repeats what was confirmed and tells you what is gone, what is still there and what stopped working.
+
 Test only apps you own or have permission to test. The assistant asks about it before a walk that may change something, enters unusual data or tries to open what should be closed. By default Appwalk only reads: it stops whatever would change data in your app until you allow it.
 
 ## What it needs

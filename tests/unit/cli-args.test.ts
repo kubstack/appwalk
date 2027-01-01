@@ -116,3 +116,13 @@ test('every option the parser accepts is in the usage text and nothing else is',
   const text = usageText();
   for (const option of OPTIONS) for (const flag of option.flags) assert.ok(text.includes(flag), flag);
 });
+
+test('check takes the folder of a walk and where the application runs now', () => {
+  const args = parse(['check', './out/walk', '--url', URL, '--flows', '1,3', '--allow-destructive']).args!;
+  assert.equal(args.command, 'check');
+  assert.equal(args.url, './out/walk');
+  assert.equal(args.checkedUrl, URL);
+  assert.deepEqual(args.flowSelection, [1, 3]);
+  refused(['check', './out/walk', '--model', 'x'], /--model/);
+  refused(['run', URL, '--url', URL], /--url/);
+});

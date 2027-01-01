@@ -1,6 +1,7 @@
 /** Runtime validation for a persisted discovery manifest. */
 
 import { DEFAULT_ACCOUNT, isValidAccountName } from '../accounts.js';
+import { PAGE_FAULTS } from '../browser/page-faults.js';
 import {
   type ArtifactValidationIssue,
   arrayAt,
@@ -11,6 +12,7 @@ import {
   knownKeys,
   optionalInteger,
   optionalString,
+  optionalText,
   recordAt,
   requiredBoolean,
   requiredInteger,
@@ -80,6 +82,16 @@ function validateCreatedNumber(value: unknown, path: string, issues: ArtifactVal
   requiredString(item, 'number', path, issues);
   requiredInteger(item, 'afterStep', path, issues, 0);
   optionalString(item, 'pattern', path, issues);
+}
+
+function validatePageFault(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
+  const item = recordAt(value, path, issues);
+  if (!item) return;
+  knownKeys(item, new Set(['fault', 'url', 'detail', 'reported']), path, issues);
+  enumValue(item, 'fault', path, new Set<string>(PAGE_FAULTS), issues, true);
+  requiredString(item, 'url', path, issues);
+  optionalString(item, 'detail', path, issues);
+  if (has(item, 'reported')) requiredBoolean(item, 'reported', path, issues);
 }
 
 export function validateDiscoveryManifest(value: unknown): ArtifactValidationIssue[] {
@@ -187,6 +199,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'startIndex',
         'endIndex',
         'startUrl',
+        'startSnapshot',
         'signIn',
         'ownNames',
         'createdNumbers',
@@ -199,6 +212,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'responseVariant',
         'finding',
         'problemChecks',
+        'pageFaults',
       ]),
       flowPath,
       issues,
@@ -223,6 +237,12 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
     optionalInteger(item, 'sourceFlowId', flowPath, issues, 1);
     optionalString(item, 'scenarioId', flowPath, issues);
     optionalString(item, 'signIn', flowPath, issues);
+    optionalText(item, 'startSnapshot', flowPath, issues);
+    if (has(item, 'pageFaults')) {
+      arrayAt(item.pageFaults, `${flowPath}.pageFaults`, issues)?.forEach((fault, position) =>
+        validatePageFault(fault, `${flowPath}.pageFaults[${position}]`, issues),
+      );
+    }
     if (has(item, 'ownNames')) validateStringArray(item.ownNames, `${flowPath}.ownNames`, issues);
     if (has(item, 'createdNumbers')) {
       arrayAt(item.createdNumbers, `${flowPath}.createdNumbers`, issues)?.forEach((source, position) =>

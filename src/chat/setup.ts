@@ -79,6 +79,26 @@ export function planWalk(
   return args;
 }
 
+/** The settings of a check of an earlier walk. Who explored and how is known from that walk. */
+const CHECK_SETTINGS: readonly Setting[] = ['url', 'auth', 'accounts', 'safety', 'uploads'];
+
+/** Checks the settings for checking a walk again. `walkUrl` is where that walk found the application. */
+export function planCheck(settings: Record<string, unknown>, walkUrl: string): RunOptions {
+  const unknown = Object.keys(settings).find((key) => !(CHECK_SETTINGS as readonly string[]).includes(key));
+  if (unknown) {
+    throw new Error(`"${unknown}" cannot be set for a check. It takes only ${CHECK_SETTINGS.join(', ')}.`);
+  }
+  if (assistedAccounts(settings).length > 0) {
+    throw new Error(
+      'A check signs in by itself, so "signIn" cannot be used. It needs the user name and the password, or a file with a stored session as "storageState".',
+    );
+  }
+  const config = validateConfig(expandStrings({ version: 1, url: walkUrl, ...settings }), 'the settings');
+  const args: RunOptions = { url: '', ...defaultRunOptions(), ...optionsFromConfig(config, (path) => path) };
+  assertPossibleInChat(args, config);
+  return args;
+}
+
 /** Some personas need a login from the user first. */
 function assertPersonasReady(args: RunOptions): void {
   for (const { persona = '', account = usualAccountOf(persona) } of args.runs ?? []) {

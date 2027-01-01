@@ -3,10 +3,12 @@ import { appLogger, setAppLogger } from '../logging/logger-state.js';
 import { redactorForArgs } from '../execution/orchestrate.js';
 import { Logger } from '../logging/logger.js';
 import { findBrowser } from './browser.js';
-import { forgetLogin, type WalkFiles } from './files.js';
+import { checkedWalk, forgetLogin, type CheckedWalk, type WalkFiles } from './files.js';
 import { accountsToSignInTo } from './login-settings.js';
 import { answerRequests } from './mailbox.js';
-import { planWalk } from './setup.js';
+import { readStoredWalk } from '../execution/stored-walk.js';
+import { Recheck } from './recheck.js';
+import { planCheck, planWalk } from './setup.js';
 import { Walk, type Answer } from './walk.js';
 
 /** Commands of a chat may be cut off after a minute or two, so an answer that takes longer is picked up later. */
@@ -24,14 +26,8 @@ export interface WalkRequest {
 /** Keeps the browser and the walk between the commands of a chat, each of which is a program of its own. Ends with the
  * walk, and leaves its result on disk. */
 export async function runWalkProcess(settings: Record<string, unknown>, files: WalkFiles): Promise<void> {
-  const args = planWalk(settings, files.session);
-  const redactor = redactorForArgs(args);
-  setAppLogger(new Logger('normal', undefined, {}, { redactor }));
-  // A walk that was ended after signing in still has the session.
-  const signIns = accountsToSignInTo(settings, args)
-    .map((account) => ({ account, file: files.session(account) }))
-    .filter(({ file }) => !existsSync(file));
-  const walk = new Walk({ args, signIns }, () => findBrowser(files.folder), redactor, IDLE_MS);
+  const checked = checkedWalk(settings);
+  const walk = checked ? openRecheck(checked, files) : openWalk(settings, files);
   process.once('SIGTERM', () => walk.stop('The environment ended the walk.'));
 
   const stopAnswering = answerRequests(files.mailbox, (request) => answerTo(walk, request as WalkRequest));
@@ -42,7 +38,27 @@ export async function runWalkProcess(settings: Record<string, unknown>, files: W
   await stopAnswering();
 }
 
-async function answerTo(walk: Walk, { command, action = '', input = {}, full }: WalkRequest): Promise<Answer> {
+function openRecheck({ checks, settings }: CheckedWalk, files: WalkFiles): Recheck {
+  const options = planCheck(settings, readStoredWalk(checks).manifest.url);
+  const url = settings.url === undefined ? undefined : options.url;
+  return new Recheck({ walk: checks, url, options }, () => findBrowser(files.folder));
+}
+
+function openWalk(settings: Record<string, unknown>, files: WalkFiles): Walk {
+  const args = planWalk(settings, files.session);
+  const redactor = redactorForArgs(args);
+  setAppLogger(new Logger('normal', undefined, {}, { redactor }));
+  // A walk that was ended after signing in still has the session.
+  const signIns = accountsToSignInTo(settings, args)
+    .map((account) => ({ account, file: files.session(account) }))
+    .filter(({ file }) => !existsSync(file));
+  return new Walk({ args, signIns }, () => findBrowser(files.folder), redactor, IDLE_MS);
+}
+
+async function answerTo(
+  walk: Walk | Recheck,
+  { command, action = '', input = {}, full }: WalkRequest,
+): Promise<Answer> {
   try {
     if (command === 'act') walk.act(action, input);
     if (command === 'finish') walk.finish();

@@ -1,8 +1,7 @@
 import { checksOf, checksOfProblem } from '../agent/flow-checks.js';
-import { flowOrigins, isSuccessfulStateChange } from '../agent/state-change.js';
-import { onlyChecks } from '../agent/steps.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { checkedNumbers, expectedChange, type CheckedNumbers } from '../verify/checked-numbers.js';
+import { firstSeenAfter, savesSomething } from '../verify/saved-since.js';
 import { escapeJsString, toLocatorExpression } from './locator.js';
 import type { FlowEntries } from './suite-types.js';
 
@@ -53,7 +52,6 @@ function findChanges(flow: FlowEntries, toolCalls: readonly EvidenceEntry[]): Nu
   // Captured responses hold the same numbers every time.
   if (flow.origin === 'derived') return [];
   const checks = checksOf(toolCalls);
-  const actions = toolCalls.flatMap(({ toolCall }, position) => (onlyChecks(toolCall!.name) ? [] : [position]));
   const ofProblem = flow.reportsProblem ? checksOfProblem(toolCalls, flow.problemChecks) : [];
   const repeated = (flow.changeChecks ?? []).flatMap((number) => checks[number - 1] ?? []);
   return [...repeated, ...ofProblem].flatMap((entry) => {
@@ -62,20 +60,12 @@ function findChanges(flow: FlowEntries, toolCalls: readonly EvidenceEntry[]): Nu
     const checked = checkedNumbers(observation);
     const change = expectedChange(observation, numbersAtFirst);
     if (!numbersAtFirst || !checked || !change) return [];
-    const seenAfter = numbersAtFirst.after === 0 ? -1 : actions[numbersAtFirst.after - 1];
+    const seenAfter = firstSeenAfter(toolCalls, numbersAtFirst);
     if (seenAfter === undefined) return [];
     if (ofProblem.includes(entry) && !savesSomething(toolCalls.slice(seenAfter + 1, toolCalls.indexOf(entry))))
       return [];
     const number = checks.indexOf(entry) + 1;
     return [{ entry, checked, change, seenAfter, variable: `numbers${number}` }];
-  });
-}
-
-/** Without that, nothing the flow did can add up in the application. */
-function savesSomething(steps: readonly EvidenceEntry[]): boolean {
-  return steps.some(({ network, result }) => {
-    const origins = flowOrigins(result?.url ?? '', result?.url ?? '');
-    return network.some((request) => isSuccessfulStateChange(request, origins));
   });
 }
 

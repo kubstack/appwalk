@@ -1,11 +1,15 @@
 import type { CliArgs } from './args.js';
 import { normalizeOrigin } from '../safety/origin-policy.js';
 
-export type Command = 'explore' | 'generate' | 'run';
+export type Command = 'explore' | 'generate' | 'run' | 'check';
 
-export const COMMANDS: readonly Command[] = ['explore', 'generate', 'run'];
+export const COMMANDS: readonly Command[] = ['explore', 'generate', 'run', 'check'];
 
 const EXPLORING: readonly Command[] = ['explore', 'run'];
+/** The commands that open the application. */
+const BROWSING: readonly Command[] = [...EXPLORING, 'check'];
+/** The commands with results of their own. What `check` finds goes beside the report of the walk. */
+const WRITING: readonly Command[] = [...EXPLORING, 'generate'];
 
 /**
  * What a command line can say. Parsing, the usage text and the check that a command is given only options that mean
@@ -54,10 +58,18 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'flowSelection',
     kind: 'text',
     placeholder: 'ids',
-    commands: ['generate'],
-    help: 'Flows to generate, e.g. 1,3 (default: every replay-confirmed flow)',
+    commands: ['generate', 'check'],
+    help: 'Flows to generate or check, e.g. 1,3 (default: every confirmed one)',
     read: readFlowSelection,
     remembered: false,
+  },
+  {
+    flags: ['--url'],
+    key: 'checkedUrl',
+    kind: 'text',
+    placeholder: 'url',
+    commands: ['check'],
+    help: 'Where the application runs now, when not at the address of the walk',
   },
   {
     flags: ['-e', '--email'],
@@ -88,7 +100,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'output',
     kind: 'text',
     placeholder: 'dir',
-    commands: COMMANDS,
+    commands: WRITING,
     help: 'Output root; each execution gets a subdirectory (default: ./appwalk-output)',
   },
   {
@@ -128,14 +140,14 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'browserEngine',
     kind: 'text',
     placeholder: 'engine',
-    commands: EXPLORING,
+    commands: BROWSING,
     help: 'chromium, firefox or webkit (default: chromium)',
   },
   {
     flags: ['--allow-destructive'],
     key: 'allowDestructive',
     kind: 'flag',
-    commands: EXPLORING,
+    commands: BROWSING,
     help: 'Let every request method through (URL rules still apply)',
   },
   {
@@ -153,7 +165,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'safetyConfigPath',
     kind: 'text',
     placeholder: 'path',
-    commands: EXPLORING,
+    commands: BROWSING,
     help: 'JSON URL allow/block rules',
   },
   {
@@ -265,7 +277,12 @@ export function findOption(flag: string): OptionSpec | undefined {
   return OPTIONS.find((option) => option.flags.includes(flag));
 }
 
-const TARGET_NAME: Record<Command, string> = { explore: '<url>', generate: '<discovery-dir>', run: '<url>' };
+const TARGET_NAME: Record<Command, string> = {
+  explore: '<url>',
+  generate: '<discovery-dir>',
+  run: '<url>',
+  check: '<discovery-dir>',
+};
 
 function describe(option: OptionSpec): string {
   const names = option.flags.join(', ');
@@ -292,6 +309,6 @@ export function usageText(command?: Command): string {
     '  -h, --help'.padEnd(width + 2) + 'Show this text (also appwalk <command> --help)',
     '  -V, --version'.padEnd(width + 2) + 'Show the version',
     '',
-    'Generate reads discovery.json and evidence.jsonl from the discovery directory.',
+    'Generate and check read discovery.json and evidence.jsonl from the discovery directory.',
   ].join('\n');
 }

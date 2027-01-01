@@ -41,6 +41,18 @@ export function walkFiles(name: string): WalkFiles {
   };
 }
 
+/** What the setup of a check has beside its settings. */
+export interface CheckedWalk {
+  /** The folder of the earlier walk, which is checked again. */
+  checks: string;
+  settings: Record<string, unknown>;
+}
+
+/** The earlier walk that this one only checks again, or nothing for a walk that explores. */
+export function checkedWalk({ checks, ...settings }: Record<string, unknown>): CheckedWalk | undefined {
+  return typeof checks === 'string' ? { checks, settings } : undefined;
+}
+
 /** The files of a new walk. Nothing is on the disk until `saveSetup`. */
 export function newWalk(): WalkFiles {
   return walkFiles(`walk-${randomBytes(3).toString('hex')}`);
@@ -77,11 +89,14 @@ export function findWalk(name: string | undefined): WalkFiles {
   if (walk) return walk;
   const problem = name === undefined ? 'Say which walk you mean' : `There is no walk "${name}"`;
   if (walks.length === 0) throw new Error(`${problem}. Nothing is prepared: use \`prepare\` first, it names the walk.`);
-  const known = walks.map((files) => `- ${files.name}: ${readSetup(files).url as string}`).join('\n');
+  const known = walks.map((files) => `- ${files.name}: ${describeSubject(readSetup(files))}`).join('\n');
   throw new Error(
     `${problem}, with the name that \`prepare\` gave you, right after the command. The walks on this computer, some perhaps of other chats that you must leave alone:\n${known}`,
   );
 }
+
+const describeSubject = ({ url, checks }: Record<string, unknown>): string =>
+  typeof checks === 'string' ? `a check of ${checks}` : (url as string);
 
 export const readSetup = ({ setup }: WalkFiles) => JSON.parse(readFileSync(setup, 'utf8')) as Record<string, unknown>;
 

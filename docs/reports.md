@@ -13,6 +13,7 @@ appwalk-output/
     traces/                       # replay traces, named per run and flow
     working.spec.ts           # tests of what works, when there are any
     broken.spec.ts            # tests of the problems, when there are any
+    check.html                # what the last `appwalk check` of this walk found, once there was one
     consent.ts                # shared helper that dismisses a known consent banner; always generated with the spec
     auth.ts                   # shared credential login helper, when credentials are used
     address-key.ts            # reads the key in the address of the application, when it has one
@@ -40,7 +41,8 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | ------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `report.html`                   | Tester, developer, reviewer   | Human-facing execution result: the problems found, what each persona tried, the generated tests, the response variants and the coverage, with a page for every persona and every flow.                                                             |
 | `report.json`                   | CI, dashboards, integrations  | Stable structured execution contract with summary (including a `needsReview` count), runs, flow results with the generated test of each flow, findings, a `coverage` breakdown, and artifact paths.                                                |
-| `discovery.json`                | `generate`, tooling           | Manifest of discovered flows, run metadata, replay state, and response fixtures. It does not contain captured auth state.                                                                                                                          |
+| `check.html`                    | Tester, developer, reviewer   | What is [different since the walk](#checking-a-walk-again), written by `appwalk check`. Each check replaces it.                                                                                                                                    |
+| `discovery.json`                | `generate`, `check`, tooling  | Manifest of discovered flows, run metadata, replay state, and response fixtures. It does not contain captured auth state.                                                                                                                          |
 | `evidence.jsonl`                | Debugging and forensic review | Append-only per-step browser evidence, tool calls, results, how long each took, network entries, console entries, and errors.                                                                                                                      |
 | `working.spec.ts`               | Playwright users              | Generated tests of what works. All of them should pass.                                                                                                                                                                                            |
 | `broken.spec.ts`                | Playwright users              | Generated tests of the problems. Each fails until its problem is fixed.                                                                                                                                                                            |
@@ -248,6 +250,45 @@ Generating the test suite never costs the report. A flow that cannot be turned i
 A file without tests is not written. Both use the same helpers next to them, so keep them in one folder. Playwright runs files side by side: when you run both at once, add `--workers=1`, or their tests can change the same data at the same time. In `report.json` the files are in `artifacts.tests`, as `pass` and `fail`, the same words as in `runs[].flows[].test.expected`.
 
 Up to 0.10.3 all tests were in one file, `discovered.spec.ts`, and `report.json` named it in `artifacts.testSuite`.
+
+## Checking a walk again
+
+[`appwalk check`](commands.md#check) repeats, without a model, what a walk had confirmed, and compares. It repeats the steps the way the replay does, so it knows more than whether a test passed: whether the same problem is there again, or the step failed for another reason.
+
+| Result          | Meaning                                                                                                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stopped working | It worked in the walk and does not now. The page names what was looked for, what was there then and what is there now.                                                                                                   |
+| Still there     | The same check of the problem failed in the same way, or the page is still [faulty](#faulty-pages).                                                                                                                      |
+| Cannot tell     | The repetition says nothing about the application: the data is different, requests were blocked, the check could not be reached, or it failed for [another reason](#a-check-that-fails-again). The reason is next to it. |
+| Gone            | The check that showed the problem holds now, or the page is not faulty any more.                                                                                                                                         |
+| Still works     | The flow ended as it did in the walk.                                                                                                                                                                                    |
+
+**Other data.** An application has other data after a while, and a copy of it may never have had the same. When a page shows something else in the place the failure is about, before the flow has saved anything itself, the result is **Cannot tell**, with both texts. An intended change of the application looks the same, so judge those by eye. What a flow changes itself, such as a total that goes up by one, is compared by how much it changed.
+
+These are not checked, and the page lists them with the reason: flows on a [changed server response](configuration.md#response-scenarios), problems that no check shows, and steps with a secret value that the walk did not store. Walks made before `check` existed have no record of their start page, or of faulty pages a flow came across, so those are left out. What is new in the application needs a new walk.
+
+| Exit code    | Meaning                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------ |
+| `0`          | Nothing stopped working. Problems that are still there were known, so they do not change it.     |
+| `1`          | Something stopped working.                                                                       |
+| `2`          | The check could not be made: the application did not open, a login failed or an option is wrong. |
+| `3`          | Nothing is known to have stopped working, but something cannot be told.                          |
+| `130`, `143` | It was stopped with Ctrl+C or SIGTERM. The page has what was done before.                        |
+
+### With a pull request
+
+Walk your main version once and keep the directory of the walk. Then check every pull request on its preview address:
+
+```yaml
+- run: npx @kubstack/appwalk check ./appwalk-walk --url "$PREVIEW_URL" --config ./appwalk.config.yaml
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: appwalk-check
+    path: ./appwalk-walk/check.html
+```
+
+The preview should have the same test data as the application had in the walk, or more will end as **Cannot tell**. To accept those, let the job pass on exit code `3`. `evidence.jsonl` has what the pages showed, so think about where you keep the directory. After a larger change of the application, walk again.
 
 ## CI pattern
 
