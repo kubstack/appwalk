@@ -1450,6 +1450,7 @@ test('a text that looks like a reference to the login is typed as the text it is
         timestamp: '2026-01-01T00:00:00.000Z',
         toolCall: { name: 'fill', input: { locator: '#note', value } },
         result: { url: 'https://app.test/', snapshot: '- heading "{{credential:password}}" [level=1]' },
+        network: [],
       } as unknown as EvidenceEntry,
       new Redactor(['marta']),
       { username: 'marta', password: 'secret-1' },

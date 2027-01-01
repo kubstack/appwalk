@@ -250,7 +250,11 @@ export class FlowVerification {
     if (faults.length > 0) logger.warn(`Flow ${index + 1}: the replay came across the same faulty page`);
     // A problem that is the fault of the page is told with that fault, and not a second time.
     if (reported.length === 0 && (problemConfirmed || ruleBroken)) this.addConfirmedFinding(replay);
-    if (problemConfirmed) return;
+    if (problemConfirmed) {
+      // Without a check that failed, a test would have nothing to fail on while the problem is there.
+      if (problemChecks.length > 0) this.keepConfirmed(replay, result);
+      return;
+    }
     if (anotherWay) {
       if (reported.length > 0) return;
       this.unconfirmedReasons[index] = anotherWay;
@@ -288,9 +292,7 @@ export class FlowVerification {
       return;
     }
     logger.success(`Flow ${index + 1} replay confirmed`);
-    this.results.replayConfirmedIds.push(index + 1);
-    const confirmed = this.confirmedFlow(replay, result);
-    this.results.confirmedFlows.push(confirmed);
+    const confirmed = this.keepConfirmed(replay, result);
     await this.tryResponseScenarios(replay, confirmed, result);
     await closeTrackedContexts(this.contexts, logger, `flow ${index + 1} finalization`);
   }
@@ -451,6 +453,14 @@ export class FlowVerification {
   private addConfirmedFinding({ flow, index, logger }: FlowReplay): void {
     this.results.findings.push({ flowIndex: index, status: 'confirmed', summary: flow.problem! });
     logger.warn(`Flow ${index + 1}: finding confirmed`);
+  }
+
+  /** Keeps a flow that the replay repeated, for its test. */
+  private keepConfirmed(replay: FlowReplay, result: ReplayResult): ConfirmedFlow {
+    const confirmed = this.confirmedFlow(replay, result);
+    this.results.replayConfirmedIds.push(replay.index + 1);
+    this.results.confirmedFlows.push(confirmed);
+    return confirmed;
   }
 
   private confirmedFlow(

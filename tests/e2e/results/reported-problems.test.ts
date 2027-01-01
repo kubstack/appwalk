@@ -42,6 +42,35 @@ test('an exposed record the agent reports and replay reproduces is a confirmed f
   assert.equal(json.runs[0].flows[0].replayFailure, undefined, 'the replay that confirms a problem did not fail');
   assert.match(html, /Appwalk repeated the steps in a clean browser and got the same result\./);
   assert.equal(code, 1, log);
+  assert.equal(json.runs[0].flows[0].test, undefined, 'a check that holds leaves a test nothing to fail on');
+});
+
+test('a confirmed problem of an attempt that should have been refused gets a test that fails while it is there', async () => {
+  const { json, html, tests, code, log } = await report(
+    'iris',
+    (base) => [
+      call('navigate', { url: `${base}/orders/2` }),
+      call('verifyExpectation', { expectationIndex: 1, assertion: 'hidden', locator: 'text="Order of Jane Roe"' }),
+      call('flowComplete', {
+        title: 'Open the order of somebody else',
+        summary: 'Opened the order of another customer.',
+        outcome: 'problem',
+        problem: 'Another customer’s order is shown.',
+        failedChecks: [1],
+      }),
+    ],
+    2,
+  );
+  assert.deepEqual(
+    json.findings.map(({ status }: { status: string }) => status),
+    ['confirmed'],
+    log,
+  );
+  assert.equal(json.runs[0].flows[0].test.expected, 'fail');
+  assert.equal(json.summary.confirmedFindings, 1);
+  assert.match(tests!, /Order of Jane Roe.*\.not\.toBeVisible\(\);/);
+  assert.match(html, /reproduced · test written, not run yet<\/span>/);
+  assert.equal(code, 1, log);
 });
 
 test('a problem in a completed journey is a suspicion, and a field with a new id on each load still replays', async () => {

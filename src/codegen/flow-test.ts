@@ -258,6 +258,7 @@ function stepLines(
     !flow.checksUserExpectations &&
     setup.fixtureScenario === undefined &&
     onlyOpenedPages(toolCalls.slice(0, at), flow.startUrl ?? options.url);
+  const serverFailed = flow.entries.some(({ network }) => network.some(({ status = 0 }) => status >= 500));
   const steps = toolCalls.flatMap((entry, index) => [
     cutsOffAnswers(toolCalls, index) ? settledAfter(toolCalls.slice(0, index)) : null,
     stepStatement(entry, setup),
@@ -272,6 +273,7 @@ function stepLines(
         lines: checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, {
           numbersMayChange: numbersMayChange(at),
           change: changes.statementOf(toolCalls[at]!),
+          serverFailed,
         })
           // What a check saw after an earlier step can name a number that the test reads only later.
           .filter((line) => createdNumbersIn(line).every((number) => createdNumbers[number]!.afterStep <= index)),
