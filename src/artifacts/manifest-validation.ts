@@ -187,6 +187,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
         'startIndex',
         'endIndex',
         'startUrl',
+        'signIn',
         'ownNames',
         'createdNumbers',
         'lastingLocators',
@@ -221,6 +222,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
     enumValue(item, 'origin', flowPath, new Set(['discovered', 'derived']), issues);
     optionalInteger(item, 'sourceFlowId', flowPath, issues, 1);
     optionalString(item, 'scenarioId', flowPath, issues);
+    optionalString(item, 'signIn', flowPath, issues);
     if (has(item, 'ownNames')) validateStringArray(item.ownNames, `${flowPath}.ownNames`, issues);
     if (has(item, 'createdNumbers')) {
       arrayAt(item.createdNumbers, `${flowPath}.createdNumbers`, issues)?.forEach((source, position) =>

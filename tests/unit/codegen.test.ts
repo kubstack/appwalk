@@ -552,15 +552,10 @@ test('every flow starts from the same setup: later flows get no state of their o
   );
   const spec = bundle.spec;
 
-  // Both tests log in on the plain ambient page. Only the second one opens its own start page afterwards, so only that
-  // one may go on with an earlier session.
+  // Both tests log in the same way on the plain ambient page; nothing is preloaded for the second.
   assert.match(spec, /test\('Browse catalog', async \(\{ page \}\) => \{/);
   assert.match(spec, /test\('Update profile', async \(\{ page \}\) => \{/);
-  assert.equal(spec.match(/await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\]\);/g)?.length, 1);
-  assert.match(
-    spec,
-    /await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\], async \(\) => \{[^\n]*goto\('https:\/\/example\.test'\);[^\n]*\}\);\n[^\n]*goto\('https:\/\/example\.test\/account'\)/,
-  );
+  assert.equal(spec.match(/await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\]\);/g)?.length, 2);
   assert.doesNotMatch(spec, /browser\.newContext|storageState|flowContext/);
   assert.match(spec, /await page\.goto\('https:\/\/example\.test\/account'\);/);
   assert.deepEqual(bundle.artifacts.map((artifact) => artifact.relativePath).sort(), [
@@ -570,6 +565,25 @@ test('every flow starts from the same setup: later flows get no state of their o
     'requests.ts',
     'suite-file.ts',
   ]);
+});
+
+test('a test names the sign-in its flow started from, and how to open the page again only when its flow opens one', () => {
+  const spec = generateSpec(
+    [
+      { name: 'Browse catalog', signIn: 'run-1-sign-in-1', entries: [] },
+      { name: 'Update profile', signIn: 'run-1-sign-in-1', startUrl: 'https://example.test/account', entries: [] },
+      { name: 'From an older walk', startUrl: 'https://example.test/account', entries: [] },
+    ],
+    { url: 'https://example.test', accounts: { default: { username: 'tester', password: 'secret' } } },
+  );
+  assert.deepEqual(
+    [...spec.matchAll(/loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\](.*)\);/g)].map(([, given]) => given),
+    [
+      ", { name: 'run-1-sign-in-1' }",
+      ", { name: 'run-1-sign-in-1', openAgain: async () => { await page.goto('https://example.test'); await requests.settled(page); } }",
+      '',
+    ],
+  );
 });
 
 test('a flow without a device preset still uses the plain ambient page fixture', () => {
@@ -1475,9 +1489,7 @@ test('a test that signs in on a page of its own opens the given address before t
     addressKeys: { access: 'kolo-7f3a' },
     accounts: { default: { username: 'jana', password: 'made-up-word', loginUrl: 'https://example.test/login' } },
   });
-  // What the login gets to go on with an earlier session is not a step of its own.
-  const steps = spec.replace(/, async \(\) => \{.*\}(?=\);)/, '');
-  assert.deepEqual(steps.match(/goto\(.*?\);|loginWith\w+(?=\(page)/g), [
+  assert.deepEqual(spec.match(/goto\(.*?\);|loginWith\w+(?=\(page)/g), [
     "goto('https://example.test/login');",
     'loginWithConfiguredCredentials',
     "goto('https://example.test/?access=' + addressKey('access'));",

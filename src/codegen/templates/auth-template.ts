@@ -59,19 +59,23 @@ export function credentials(account: string): Credentials {
   return readCredentials(account);
 }
 
-/** \`places\` are where the login may be entered: hosts, "*." standing for all their subdomains, and whole origins. */
+/**
+ * \`places\` are where the login may be entered: hosts, "*." standing for all their subdomains, and whole origins.
+ * Returns how long the page took to ask for the login, in milliseconds, or nothing when it did not seem to ask.
+ */
 export async function loginWithCredentials(
   page: Page,
   username: string,
   password: string,
   places: readonly string[],
-): Promise<void> {
-  await openLoginForm(page);
+): Promise<number | undefined> {
+  const askedAfter = await openLoginForm(page);
   assertEntryAllowed(page, places);
   const usernameFirst = await usernameComesFirst(page);
   if (usernameFirst) await submitUsername(page, username);
   assertEntryAllowed(page, places);
   await submitPassword(page, usernameFirst ? undefined : username, password);
+  return askedAfter;
 }
 
 function assertEntryAllowed(page: Page, places: readonly string[]): void {
@@ -159,12 +163,14 @@ function loginControls(page: Page): { anyField: Locator; trigger: Locator } {
   return { anyField, trigger };
 }
 
-async function openLoginForm(page: Page): Promise<void> {
+async function openLoginForm(page: Page): Promise<number | undefined> {
   const { anyField, trigger } = loginControls(page);
-  await firstVisible(anyField.or(trigger));
-  if ((await passwordFieldOf(page).count()) > 0 || (await trigger.count()) === 0) return;
+  const openedAt = Date.now();
+  const askedAfter = (await firstVisible(anyField.or(trigger))) ? Date.now() - openedAt : undefined;
+  if ((await passwordFieldOf(page).count()) > 0 || (await trigger.count()) === 0) return askedAfter;
   await trigger.first().click();
   await firstVisible(anyField);
+  return askedAfter;
 }
 
 /** Whether one of them shows up within \`timeout\`. */
@@ -316,6 +322,14 @@ interface Session {
   askedAfter: number;
 }
 
+/** The sign-in of the walk that a flow started from. The tests of flows with the same one share a session. */
+interface SignIn {
+  name: string;
+  /** Opens the page that asked for the login once more. Only for a test that then opens the page it starts on, because a
+   * login can lead somewhere else. */
+  openAgain?: () => Promise<void>;
+}
+
 const sessions = new Map<string, Session>();
 
 function asksForLogin(page: Page, timeout: number): Promise<boolean> {
@@ -350,26 +364,24 @@ async function continueSession(
 }
 
 /**
- * Signs in to an account. With \`openAgain\`, which opens the page that asked for the login once more, the session of an
- * earlier test goes on instead, as it does between the flows of a run: an application may allow only a few logins in a
- * short time. Only for a test that then opens the page it starts on, because a login can lead somewhere else.
+ * Signs in to an account, or goes on with the session of an earlier test whose flow started from the same sign-in: an
+ * application may allow only a few logins in a short time. Another sign-in starts anew, as it did in the walk, without
+ * what the flows before it left in the session.
  */
 export async function loginWithConfiguredCredentials(
   page: Page,
   account: string,
   places: readonly string[],
-  openAgain?: () => Promise<void>,
+  signIn?: SignIn,
 ): Promise<void> {
-  const session = sessions.get(account);
-  if (openAgain && session && (await continueSession(page, session, openAgain))) return;
-  sessions.delete(account);
+  const session = signIn && sessions.get(signIn.name);
+  if (session && signIn.openAgain && (await continueSession(page, session, signIn.openAgain))) return;
   const { username, password } = readCredentials(account);
-  const settledAt = Date.now();
-  const asks = await asksForLogin(page, ${LOGIN_CONTRACT.formTimeoutMs});
-  const askedAfter = Date.now() - settledAt;
-  await loginWithCredentials(page, username, password, places);
+  const askedAfter = await loginWithCredentials(page, username, password, places);
+  if (!signIn) return;
+  sessions.delete(signIn.name);
   // Where a page still offers a login to somebody signed in, it cannot show later whether a session went on.
   const { anyField, trigger } = loginControls(page);
-  if (!asks || (await anyField.or(trigger).filter({ visible: true }).count()) > 0) return;
-  sessions.set(account, { state: await page.context().storageState({ indexedDB: true }), askedAfter });
+  if (askedAfter === undefined || (await anyField.or(trigger).filter({ visible: true }).count()) > 0) return;
+  sessions.set(signIn.name, { state: await page.context().storageState({ indexedDB: true }), askedAfter });
 }`;

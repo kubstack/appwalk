@@ -30,6 +30,11 @@ export function fixtureBaseId(runId: string, runFlowIndex: number): string {
   return `${runId}-flow-${runFlowIndex + 1}`;
 }
 
+/** Names one sign-in of a run, by its number: a run signs in again when its session does not last for the next flow. */
+export function signInName(runId: string, number: number): string {
+  return `${runId}-sign-in-${number}`;
+}
+
 /**
  * The start URL a generated test navigates to before its flow, or none when the flow starts where the test's own
  * setup already lands. The first flow of a run starts on the run's entry page (the setup's navigation or login);
