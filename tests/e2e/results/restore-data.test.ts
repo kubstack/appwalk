@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { listen, runCli, scriptedModel, type ScriptedStep } from '../scripted-model.js';
 
-/** A shop that sells each thing once and numbers its orders. `/restore` empties it, its numbers and its sessions too. */
+/** A shop that sells each thing once, numbers its orders and counts in the session what a visit bought. `/restore` puts
+ * back the orders and their numbers, and ends the sessions unless it is told to keep them. */
 function shopApplication(): { server: Server; restores: () => number } {
   let orders: string[] = [];
-  let sessions = new Set<string>();
+  const boughtIn = new Map<string, number>();
   let restores = 0;
   const server = createServer((req, res) => {
     let body = '';
@@ -17,28 +18,34 @@ function shopApplication(): { server: Server; restores: () => number } {
     req.on('end', () => {
       const page = (main: string) => res.setHeader('content-type', 'text/html').end(`<main>${main}</main>`);
       const goTo = (location: string, headers = {}) => res.writeHead(303, { location, ...headers }).end();
-      if (req.url === '/restore') {
+      if (req.url?.startsWith('/restore')) {
         restores += 1;
         orders = [];
-        sessions = new Set();
+        if (req.url !== '/restore?keep=sessions') boughtIn.clear();
         return res.end();
       }
       if (req.url === '/login' && req.method === 'POST') {
         const id = `session-${Math.random()}`;
-        sessions.add(id);
+        boughtIn.set(id, 0);
         return goTo('/', { 'set-cookie': `sid=${id}; Path=/` });
       }
-      if (!sessions.has(/sid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')) {
+      const session = /sid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '';
+      const bought = boughtIn.get(session);
+      if (bought === undefined) {
         return page(
           '<h1>Welcome</h1><form method="post" action="/login"><label>Email <input name="email" type="email"></label><label>Password <input name="password" type="password"></label><button>Log in</button></form>',
         );
       }
       if (req.url === '/buy') {
         orders.push(new URLSearchParams(body).get('item')!);
+        boughtIn.set(session, bought + 1);
         return goTo(`/orders/${100 + orders.length}`);
       }
       const ordered = /^\/orders\/(\d+)/.exec(req.url ?? '');
-      if (ordered) return page(`<h1>You bought the ${orders[Number(ordered[1]) - 101]}</h1><a href="/">Shop</a>`);
+      if (ordered)
+        return page(
+          `<h1>You bought the ${orders[Number(ordered[1]) - 101]}</h1><p>Bought in this visit: ${bought}</p>`,
+        );
       page(
         '<h1>Shop</h1>' +
           ['lamp', 'vase']
@@ -62,6 +69,7 @@ const buy = (item: string): ScriptedStep[] => [
     assertion: 'visible',
     locator: `role=heading[name="You bought the ${item}"]`,
   }),
+  call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'text="Bought in this visit: 1"' }),
   call('flowComplete', { title: `Buy the ${item}`, summary: `Bought the ${item}`, outcome: 'as_expected' }),
 ];
 
@@ -133,26 +141,30 @@ function specFolder(execution: string): string {
   return join(execution, String(spec), '..');
 }
 
-test('every flow, replay and generated test starts from the restored data, signed in again', async () => {
-  await walk(
-    (base) => `await fetch('${base}/restore');`,
-    async ({ log, flows, execution }, shop) => {
-      assert.deepEqual(
-        flows.map(({ replayConfirmed }) => replayConfirmed),
-        [true, true],
-        log,
-      );
-      // The third time for the flow that the agent then did not begin.
-      assert.equal(shop.restores(), 3 + 2, 'the flows and their replays');
-      assert.match(log, /Restoring the data: node restore\.mjs/);
-      assert.doesNotMatch(readFileSync(join(execution, 'discovery.json'), 'utf8'), /restore\.mjs/);
-      for (const expected of [7, 9]) {
-        assert.match(await runTests(execution), /2 passed/);
-        assert.equal(shop.restores(), expected);
-      }
-    },
-  );
-});
+for (const [sessions, address] of [
+  ['ended', '/restore'],
+  ['kept', '/restore?keep=sessions'],
+])
+  test(`every flow, replay and generated test starts from the restored data in a session of its own, with the old ones ${sessions}`, async () => {
+    await walk(
+      (base) => `await fetch('${base}${address}');`,
+      async ({ log, flows, execution }, shop) => {
+        assert.deepEqual(
+          flows.map(({ replayConfirmed }) => replayConfirmed),
+          [true, true],
+          log,
+        );
+        // The third time for the flow that the agent then did not begin.
+        assert.equal(shop.restores(), 3 + 2, 'the flows and their replays');
+        assert.match(log, /Restoring the data: node restore\.mjs/);
+        assert.doesNotMatch(readFileSync(join(execution, 'discovery.json'), 'utf8'), /restore\.mjs/);
+        for (const expected of [7, 9]) {
+          assert.match(await runTests(execution), /2 passed/);
+          assert.equal(shop.restores(), expected);
+        }
+      },
+    );
+  });
 
 test('data that cannot be restored before a replay leaves the flow unconfirmed and says so', async () => {
   // Works for the two flows and fails from the first replay on.

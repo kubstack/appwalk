@@ -38,6 +38,14 @@ export function distinctRequests(requests: ReadonlyArray<Pick<BlockedRequest, 'm
   return [...new Set(requests.map(({ method, url }) => `${method} ${url}`))];
 }
 
+/** What browsers call requests that a page sends off without ever getting the answer, as `navigator.sendBeacon` does. */
+const NEVER_ANSWERED: ReadonlySet<string | undefined> = new Set(['ping', 'beacon', 'cspreport']);
+
+/** Whether the page could have gone on with the answer to this request. */
+export function awaitsAnswer({ loads }: Pick<BlockedRequest, 'loads'>): boolean {
+  return !NEVER_ANSWERED.has(loads);
+}
+
 export interface SafetyRequestOptions {
   /** Where `navigate` and `apiRequest` may go; absent means anywhere (a caller that supplies no policy). */
   originPolicy?: OriginPolicy;

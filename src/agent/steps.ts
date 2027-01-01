@@ -20,6 +20,8 @@ interface Step {
   opensPage?: 'instead' | 'beside';
   /** Whether a page may react to it later than usual: a search often waits for the end of the typing. */
   reactsLate?: boolean;
+  /** Whether the step puts something into a field, which the page then shows whatever the application does with it. */
+  entersValue?: boolean;
 }
 
 /**
@@ -30,11 +32,11 @@ const STEPS = {
   navigate: { label: 'Navigate', effect: 'shows', opensPage: 'instead' },
   click: { label: 'Click', effect: 'acts' },
   doubleClick: { label: 'Double click', effect: 'acts' },
-  fill: { label: 'Fill', effect: 'acts', reactsLate: true },
-  select: { label: 'Select', effect: 'acts' },
+  fill: { label: 'Fill', effect: 'acts', reactsLate: true, entersValue: true },
+  select: { label: 'Select', effect: 'acts', entersValue: true },
   pressKey: { label: 'Press key', effect: 'acts' },
-  check: { label: 'Check', effect: 'acts' },
-  uncheck: { label: 'Uncheck', effect: 'acts' },
+  check: { label: 'Check', effect: 'acts', entersValue: true },
+  uncheck: { label: 'Uncheck', effect: 'acts', entersValue: true },
   hover: { label: 'Hover', effect: 'shows' },
   dragAndDrop: { label: 'Drag and drop', effect: 'acts' },
   goBack: { label: 'Go back', effect: 'shows', opensPage: 'instead' },
@@ -49,7 +51,7 @@ const STEPS = {
   reopenBrowser: { label: 'Reopen browser', effect: 'acts', opensPage: 'instead' },
   scroll: { label: 'Scroll', effect: 'shows' },
   setViewportSize: { label: 'Set viewport', effect: 'shows' },
-  uploadFile: { label: 'Upload file', effect: 'acts' },
+  uploadFile: { label: 'Upload file', effect: 'acts', entersValue: true },
   download: { label: 'Download', effect: 'acts' },
   handleDialog: { label: 'Answer the next browser dialog', effect: 'prepares' },
   waitFor: { label: 'Wait for element', effect: 'checks' },
@@ -109,6 +111,11 @@ export function leavesDocument(name: string): boolean {
 /** Whether a page that has not asked for anything after this step gets longer to do so. */
 export function reactsLate(name: string): boolean {
   return stepOf(name)?.reactsLate ?? false;
+}
+
+/** Whether the page shows by itself what this step has put into it. */
+export function entersValue(name: string): boolean {
+  return stepOf(name)?.entersValue ?? false;
 }
 
 /** For the end of a `switch` over every step: a new one without a case does not compile. */

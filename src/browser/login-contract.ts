@@ -34,7 +34,7 @@ export const LOGIN_CONTRACT = {
     noPassword: `The site did not ask for a password after the username. ${LOGIN_PAGE} if the form that was filled in is another one, such as for a newsletter. Otherwise check the username, or ${STORED_SESSION_REST} if the site signs in with a code, a link or another account.`,
     noSubmit: `Login submit control not found. ${STORED_SESSION} if the site uses a custom login flow.`,
     codeNeeded: `The site asks for a code after the password. ${STORED_SESSION} for 2FA.`,
-    notCompleted: `Login did not complete. Check credentials, or ${STORED_SESSION_REST} for 2FA, SSO, or CAPTCHA.`,
+    notCompleted: `Login did not complete. Check credentials, wait if the site allows only a few logins in a short time, or ${STORED_SESSION_REST} for 2FA, SSO, or CAPTCHA.`,
     refused: `The site did not sign in: it answered the login with a refusal, for example after too many logins in a short time. Wait before the next run, or ${STORED_SESSION_REST}, which needs no login.`,
     notVerified: `Login outcome could not be verified. ${STORED_SESSION} if the app keeps the login route after authentication.`,
   },

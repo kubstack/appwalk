@@ -22,6 +22,8 @@ export interface DiscoveryManifestFlow {
   startIndex: number;
   endIndex: number;
   startUrl: string;
+  /** The sign-in the flow started from, which the tests of flows with the same one share (see `signInName`). */
+  signIn?: string;
   /** Names the flow gave to records it created (see `findOwnNames`); its test makes them new on every run. */
   ownNames?: string[];
   /** The numbers of the records it created and used, with where its test reads the new ones. */
@@ -136,6 +138,7 @@ export function flowsFromManifest(
       devicePreset: run.devicePreset,
       timezone: run.timezone,
       account: run.account,
+      signIn: flow.signIn,
     };
   });
 }

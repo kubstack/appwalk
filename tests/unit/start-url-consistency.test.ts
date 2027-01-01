@@ -36,3 +36,15 @@ test('a later flow opens the entry page first, which the first flow of every run
   assert.deepEqual(byTest['run-2 flow 1'], ['https://example.test']);
   assert.deepEqual(byTest['run-2 flow 2'], ['https://example.test', 'https://example.test/dash']);
 });
+
+test('run and generate name the same sign-in for every test, one for each run', () => {
+  const { runSpec, generateSpec } = generateBothWays({
+    runs: 2,
+    flowsPerRun: 2,
+    extraArgs: ['-e', 'user@example.test', '-p', 'secret'],
+  });
+  const signIns = (spec: string) => [...spec.matchAll(/\{ name: '(run-\d+-sign-in-\d+)'/g)].map(([, name]) => name);
+  const [first, second] = [1, 2].map((run) => `run-${run}-sign-in-1`);
+  assert.deepEqual(signIns(runSpec), [first, first, second, second]);
+  assert.deepEqual(signIns(generateSpec), signIns(runSpec));
+});

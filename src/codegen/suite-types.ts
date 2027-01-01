@@ -74,6 +74,9 @@ export interface FlowEntries {
   timezone?: string;
   /** The account the flow signs in as (`default` when omitted): its login or session is what the generated test uses. */
   account?: string;
+  /** Names the sign-in the flow started from. Flows with the same one shared a session in the walk, so their tests may
+   * share one too. Undefined when the walk did not sign in with a password, or is from before this was noted. */
+  signIn?: string;
 }
 
 export interface GeneratedSpecArtifact {

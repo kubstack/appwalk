@@ -30,7 +30,7 @@ import {
 } from './browser-observability.js';
 import { appLogger } from '../logging/logger-state.js';
 import { blockedRequestsThatCount, leftOutSites } from './run-summaries.js';
-import type { SafetyEvent } from './run-types.js';
+import { signInName, type SafetyEvent } from './run-types.js';
 
 async function openAsVisitor(page: Page, url: string): Promise<void> {
   await openStartPage(page, url);
@@ -124,6 +124,10 @@ export class RunSession {
   /** Set once a flow found that the stored browser state does not keep the login. Every flow and replay after that
    * signs in by itself. */
   signsInEveryFlow = false;
+  /** The sign-in each flow started from (see `signInName`), by the position of the flow. */
+  private readonly signInOfFlow = new Map<number, number>();
+  /** How often this run has signed in with the password so far. */
+  private signIns = 0;
   /** The page the first flow starts on, as long as nothing has told yet whether the login outlives it. */
   private firstStart: PageView | undefined;
   /** Off during the run's setup, which is not recorded, and guarded only when it does not sign in. */
@@ -179,7 +183,10 @@ export class RunSession {
     if (!this.signsInWithPassword) await installDestructiveActionGuard(context, this.guardOptions);
     await logger.task('Navigating to application URL', () => navigateOrLogin(page, args, false, args.url, logger));
     const baselineStorageState = await context.storageState({ indexedDB: true });
-    if (this.signsInWithPassword) this.firstStart = await viewOf(page);
+    if (this.signsInWithPassword) {
+      this.signIns += 1;
+      this.firstStart = await viewOf(page);
+    }
     // The session is a secret from here on, whether a login created it or a storage state supplied it.
     redactor.learn(storageStateSecrets(baselineStorageState));
     // Start recording after setup so login and token-refresh traffic never become application
@@ -229,6 +236,7 @@ export class RunSession {
       logger.warn(`Could not sign in for the next flow: ${(error as Error).message}`);
       return undefined;
     }
+    this.signIns += 1;
     redactor.learn(storageStateSecrets(await context.storageState({ indexedDB: true })));
     await lifecycle.prepareContext(context);
     await lifecycle.preparePage(page);
@@ -271,6 +279,7 @@ export class RunSession {
     try {
       await navigateOrLogin(await lifecycle.createPage(context), args, false, args.url, logger);
       const state = await context.storageState({ indexedDB: true });
+      this.signIns += 1;
       redactor.learn(storageStateSecrets(state));
       return state;
     } catch (error) {
@@ -279,6 +288,17 @@ export class RunSession {
     } finally {
       await context.close();
     }
+  }
+
+  /** Notes that a flow goes on from the latest sign-in. */
+  noteSignIn(flowIndex: number): void {
+    this.signInOfFlow.set(flowIndex, this.signIns);
+  }
+
+  /** The sign-in a flow started from, if it started from one. */
+  signInOf(flowIndex: number): string | undefined {
+    const number = this.signInOfFlow.get(flowIndex);
+    return number ? signInName(this.runId, number) : undefined;
   }
 
   /** What lets this run in, its login and the keys in the addresses, for what is written down (`toPersistedEntry`). */

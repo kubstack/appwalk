@@ -489,6 +489,7 @@ export class FlowVerification {
       devicePreset: persona?.devicePreset,
       timezone: persona?.timezone,
       account: args.accountName,
+      signIn: this.session.signInOf(index),
     };
   }
 

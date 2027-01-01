@@ -287,5 +287,6 @@ function confirmedScenario(
     devicePreset: baseFlow.devicePreset,
     timezone: baseFlow.timezone,
     account: baseFlow.account,
+    signIn: baseFlow.signIn,
   };
 }
