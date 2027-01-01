@@ -7,8 +7,8 @@ import { GENERATED_CREDENTIALS_FILE } from '../generated-file-names.js';
 // The steps are those of browser/login.ts, which says why: keep both in step.
 const text = (value: string): string => JSON.stringify(value);
 
-/** How long a page gets at least to ask for the login, when a test goes on with the session of an earlier one. */
-const REUSED_SESSION_MIN_WAIT_MS = 1_000;
+/** How long a settled page gets at least to ask for the login, when a test goes on with the session of an earlier one. */
+const REUSED_SESSION_MIN_WAIT_MS = 500;
 
 export const GENERATED_AUTH_HELPER = `import type { BrowserContext, Locator, Page, Request, Response } from 'playwright/test';
 import { readFileSync } from 'node:fs';
@@ -312,7 +312,7 @@ async function assertNotRefused(page: Page, passwordPageUrl: string, answeredWit
 /** What a login left in the browser, for the tests after it. Every worker of the test runner has its own. */
 interface Session {
   state: Awaited<ReturnType<BrowserContext['storageState']>>;
-  /** How long the page took to ask for the login, in milliseconds after it was opened. */
+  /** How long the page took to ask for the login once it had settled, in milliseconds. */
   askedAfter: number;
 }
 
@@ -328,17 +328,20 @@ function asksForLogin(page: Page, timeout: number): Promise<boolean> {
  * or never was in the session, when the application keeps it only in the open page. The page then asks for it again and
  * is left as it was. It gets twice the time it took at first, because what it asks for can be drawn late.
  */
-async function continueSession(page: Page, { state, askedAfter }: Session): Promise<boolean> {
+async function continueSession(
+  page: Page,
+  { state, askedAfter }: Session,
+  openAgain: () => Promise<void>,
+): Promise<boolean> {
   const context = page.context();
   // An older Playwright in the project cannot do this. There every test signs in.
   if (typeof context.setStorageState !== 'function') return false;
-  const address = page.url();
   const visitor = await context.storageState({ indexedDB: true });
   const openWith = async (storage: Session['state']): Promise<void> => {
     // An open page could write what it still holds over the new state.
     await page.goto('about:blank');
     await context.setStorageState(storage);
-    await page.goto(address);
+    await openAgain();
   };
   await openWith(state);
   if (!(await asksForLogin(page, Math.max(${REUSED_SESSION_MIN_WAIT_MS}, askedAfter * 2)))) return true;
@@ -347,22 +350,23 @@ async function continueSession(page: Page, { state, askedAfter }: Session): Prom
 }
 
 /**
- * Signs in to an account. With \`reuseSession\` the session of an earlier test goes on instead, as it does between the
- * flows of a run: an application may allow only a few logins in a short time. Only for a test that then opens the page
- * it starts on, because a login can lead somewhere else than the page it was on.
+ * Signs in to an account. With \`openAgain\`, which opens the page that asked for the login once more, the session of an
+ * earlier test goes on instead, as it does between the flows of a run: an application may allow only a few logins in a
+ * short time. Only for a test that then opens the page it starts on, because a login can lead somewhere else.
  */
 export async function loginWithConfiguredCredentials(
   page: Page,
   account: string,
   places: readonly string[],
-  { reuseSession = false }: { reuseSession?: boolean } = {},
+  openAgain?: () => Promise<void>,
 ): Promise<void> {
   const session = sessions.get(account);
-  if (reuseSession && session && (await continueSession(page, session))) return;
+  if (openAgain && session && (await continueSession(page, session, openAgain))) return;
   sessions.delete(account);
   const { username, password } = readCredentials(account);
+  const settledAt = Date.now();
   const asks = await asksForLogin(page, ${LOGIN_CONTRACT.formTimeoutMs});
-  const askedAfter = await page.evaluate(() => performance.now());
+  const askedAfter = Date.now() - settledAt;
   await loginWithCredentials(page, username, password, places);
   // Where a page still offers a login to somebody signed in, it cannot show later whether a session went on.
   const { anyField, trigger } = loginControls(page);

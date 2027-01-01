@@ -559,7 +559,7 @@ test('every flow starts from the same setup: later flows get no state of their o
   assert.equal(spec.match(/await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\]\);/g)?.length, 1);
   assert.match(
     spec,
-    /await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\], \{ reuseSession: true \}\);\n[^\n]*goto\('https:\/\/example\.test\/account'\)/,
+    /await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\], async \(\) => \{[^\n]*goto\('https:\/\/example\.test'\);[^\n]*\}\);\n[^\n]*goto\('https:\/\/example\.test\/account'\)/,
   );
   assert.doesNotMatch(spec, /browser\.newContext|storageState|flowContext/);
   assert.match(spec, /await page\.goto\('https:\/\/example\.test\/account'\);/);
@@ -1475,7 +1475,9 @@ test('a test that signs in on a page of its own opens the given address before t
     addressKeys: { access: 'kolo-7f3a' },
     accounts: { default: { username: 'jana', password: 'made-up-word', loginUrl: 'https://example.test/login' } },
   });
-  assert.deepEqual(spec.match(/goto\(.*?\);|loginWith\w+(?=\(page)/g), [
+  // What the login gets to go on with an earlier session is not a step of its own.
+  const steps = spec.replace(/, async \(\) => \{.*\}(?=\);)/, '');
+  assert.deepEqual(steps.match(/goto\(.*?\);|loginWith\w+(?=\(page)/g), [
     "goto('https://example.test/login');",
     'loginWithConfiguredCredentials',
     "goto('https://example.test/?access=' + addressKey('access'));",

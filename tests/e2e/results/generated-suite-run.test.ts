@@ -541,9 +541,13 @@ test('flows of two accounts each run signed in as their own, by login and by sto
 
 /**
  * An application that lets a user sign in only so often and keeps who is signed in on the server, where signing out
- * ends it. Its form is a page of its own, to which it also sends everybody who is not signed in.
+ * ends it. Its form is a page of its own, to which it also sends everybody who is not signed in, and which shows the
+ * form to somebody signed in as well.
  */
-function limitedLoginApp(allowed: number): { handler: RequestListener; logins: () => number } {
+function limitedLoginApp(
+  allowed: number,
+  home = '<h1>Welcome alice</h1><a href="/logout">Leave</a>',
+): { handler: RequestListener; logins: () => number } {
   const sessions = new Set<string>();
   let logins = 0;
   const handler: RequestListener = (request, response) => {
@@ -568,13 +572,13 @@ function limitedLoginApp(allowed: number): { handler: RequestListener; logins: (
       return go('/login');
     }
     if (request.url!.startsWith('/login')) {
-      if (signedIn) return go('/home');
       return page(`<p>${request.url!.includes('limited') ? 'Too many logins' : 'Welcome'}</p><form method="post">
         <label for="u">Username</label><input id="u" name="username">
         <label for="p">Password</label><input id="p" name="password" type="password"><button>Log in</button></form>`);
     }
     if (!signedIn) return go('/login');
-    return page('<h1>Welcome alice</h1><a href="/logout">Leave</a>');
+    if (request.url === '/data') return void setTimeout(() => response.end('[]'), 1500);
+    return page(home);
   };
   return { handler, logins: () => logins };
 }
@@ -596,6 +600,29 @@ test('the tests of an account sign in once, so an application that limits logins
   );
   assert.equal(run.status, 0, run.output);
   assert.match(run.output, /3 passed/);
+  assert.equal(app.logins(), 1);
+});
+
+test('a test that goes on with a session waits for a page that reacts late, as after every page it opens', async () => {
+  const app = limitedLoginApp(
+    1,
+    `<h1>Hello</h1><button id="go">Greet</button><script>
+      fetch('/data').then(() => { go.onclick = () => { document.querySelector('h1').textContent = 'Welcome alice'; }; });
+    </script>`,
+  );
+  const run = await runGeneratedSuite(
+    (url) =>
+      [1, 2].map((n) => {
+        // It starts on the page that was opened with the session, so nothing else waits for that page.
+        const flow = { ...welcomes('alice', 'alice', url), name: `Flow ${n}`, startUrl: url };
+        return { ...flow, entries: [entry('click', { locator: '#go' }), ...flow.entries] };
+      }),
+    '',
+    app.handler,
+    ALICE,
+  );
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /2 passed/);
   assert.equal(app.logins(), 1);
 });
 
