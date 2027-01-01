@@ -200,7 +200,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     kind: 'integer',
     placeholder: 'number',
     commands: EXPLORING,
-    help: 'Skips captured JSON response bodies larger than this byte limit',
+    help: 'Maximum captured fixture size',
   },
   {
     flags: ['--persona'],
