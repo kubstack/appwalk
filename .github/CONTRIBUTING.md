@@ -33,7 +33,7 @@ This repo only allows squash merging (enforced in repo settings, not a manual ch
 
 ## What changes need tests
 
-Changes should preserve the CLI/config contract, keep sensitive values out of logs and committed files, and add focused tests for behavioral changes. See [Architecture](../docs/architecture.md) for module boundaries and [Reports and artifacts](../docs/reports.md) for the output contract.
+Changes should preserve the CLI/config contract, keep sensitive values out of logs and committed files, and add focused tests for behavioral changes. See [Architecture](/docs/architecture.md) for module boundaries and [Reports and artifacts](/docs/reports.md) for the output contract.
 
 ## Adding a persona
 
@@ -44,7 +44,7 @@ More personas are not better by themselves: each one costs a run and makes the c
 3. Changing an existing persona, or a check that Appwalk does by itself for every persona, would not do.
 4. On a real application it finds a problem that the others miss. Say in the pull request which one.
 
-Define it in the file of its group in `src/agent/personas/`, and add it to the same group in [Personas and exploration](../docs/personas.md); a test compares the two.
+Define it in the file of its group in `src/agent/personas/`, and add it to the same group in [Personas and exploration](/docs/personas.md); a test compares the two.
 
 ## Code style
 
@@ -52,4 +52,4 @@ Formatting is enforced by Prettier (`npm run format` to fix, `npm run format:che
 
 ## Reporting a security issue
 
-Do not open a public issue for a security vulnerability. See [SECURITY.md](SECURITY.md).
+Do not open a public issue for a security vulnerability. See [SECURITY.md](/.github/SECURITY.md).

@@ -17,6 +17,8 @@ interface Step {
   effect: StepEffect;
   /** Whether it leaves the document that is open, and with it what the document has not sent yet. */
   leavesDocument: boolean;
+  /** Whether a page may react to it later than usual: a search often waits for the end of the typing. */
+  reactsLate?: boolean;
 }
 
 /**
@@ -27,7 +29,7 @@ const STEPS = {
   navigate: { label: 'Navigate', effect: 'shows', leavesDocument: true },
   click: { label: 'Click', effect: 'acts', leavesDocument: false },
   doubleClick: { label: 'Double click', effect: 'acts', leavesDocument: false },
-  fill: { label: 'Fill', effect: 'acts', leavesDocument: false },
+  fill: { label: 'Fill', effect: 'acts', leavesDocument: false, reactsLate: true },
   select: { label: 'Select', effect: 'acts', leavesDocument: false },
   pressKey: { label: 'Press key', effect: 'acts', leavesDocument: false },
   check: { label: 'Check', effect: 'acts', leavesDocument: false },
@@ -94,6 +96,11 @@ export function preparesNextStep(name: string): boolean {
 
 export function leavesDocument(name: string): boolean {
   return stepOf(name)?.leavesDocument ?? false;
+}
+
+/** Whether a page that has not asked for anything after this step gets longer to do so. */
+export function reactsLate(name: string): boolean {
+  return stepOf(name)?.reactsLate ?? false;
 }
 
 /** For the end of a `switch` over every step: a new one without a case does not compile. */
