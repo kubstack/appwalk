@@ -209,6 +209,47 @@ const PAGES: Array<{ what: string; html: string; faults: PageFault[] }> = [
     faults: [],
   },
   {
+    what: 'content in an element without a box of its own',
+    html: `<nav>Menu</nav><main><div style="display: contents; overflow: auto; opacity: 0"><h1>Orders</h1></div></main>`,
+    faults: [],
+  },
+  {
+    what: 'a whole page in an element without a box of its own',
+    html: '<div style="display: contents; overflow: hidden"><nav>Menu</nav><main><h1>Orders</h1></main></div>',
+    faults: [],
+  },
+  {
+    what: 'a text right in an element without a box of its own',
+    html: '<nav>Menu</nav><main><div style="display: contents">Orders</div></main>',
+    faults: [],
+  },
+  {
+    what: 'a text that runs out of a box of no height',
+    html: '<nav>Menu</nav><main><div style="height: 0">Orders</div></main>',
+    faults: [],
+  },
+  {
+    what: 'texts hidden in an element without a box of its own',
+    html: `<nav>Menu</nav><main><div style="display: contents"><p hidden>Orders</p>
+      <div style="height: 0; overflow: hidden">Orders</div><p style="visibility: hidden">Orders</p></div></main>`,
+    faults: ['no-content'],
+  },
+  {
+    what: 'an empty main area without a box of its own',
+    html: '<nav>Menu</nav><main style="display: contents"></main>',
+    faults: ['no-content'],
+  },
+  {
+    what: 'an empty main area without a box of its own on a page the router keeps hidden',
+    html: '<nav>Menu</nav><h1>Labels</h1><div style="display: none"><main style="display: contents"></main></div>',
+    faults: [],
+  },
+  {
+    what: 'a broken value in an element without a box of its own',
+    html: '<h1>Order</h1><div style="display: contents">$NaN</div>',
+    faults: ['broken-value'],
+  },
+  {
     what: 'text only a screen reader gets',
     html: `<nav>Menu</nav><main><p style="position: absolute; width: 1px; height: 1px; overflow: hidden">Page loaded</p></main>`,
     faults: ['no-content'],
