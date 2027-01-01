@@ -14,7 +14,7 @@ In Claude Code:
 /plugin install appwalk --marketplace kubstack/appwalk
 ```
 
-In Claude on the web or in the desktop app, open **Plugins**, choose **Add > Add marketplace**, and enter `kubstack/appwalk`. Then open Appwalk in the list and click **Add** once more, and it's ready.
+In Claude on the web or in the desktop app, open **Plugins**, choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready.
 
 ## Use it
 
@@ -26,7 +26,7 @@ Ask in your own words, with the address of your app:
 
 No app at hand? Try it on the website of Appwalk: "Find bugs on https://appwalk.dev." It needs no account.
 
-The assistant offers personas, shows you the whole setup and starts after you agree. At the end you get the problems with the steps to repeat them, the report as an HTML file, and Playwright tests of what was confirmed, which run without AI.
+The address is only where the personas start, so say when you want just one part tested. The assistant recommends what to test in your app, what to verify and which personas to send, shows you the whole setup and starts after you agree. At the end you get the problems with the steps to repeat them, the report as an HTML file, and Playwright tests of what was confirmed, which run without AI.
 
 Test only apps you own or have permission to test. The assistant asks about it before a walk that may change something, enters unusual data or tries to open what should be closed. By default Appwalk only reads: it stops whatever would change data in your app until you allow it.
 

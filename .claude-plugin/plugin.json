@@ -1,7 +1,7 @@
 {
   "name": "appwalk",
   "displayName": "Appwalk",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "AI personas use your web app like real users, report the problems they find and write Playwright tests.",
   "author": {
     "name": "Jakub Mareš",
