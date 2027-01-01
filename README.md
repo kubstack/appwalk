@@ -1,6 +1,6 @@
 # Appwalk
 
-AI personas use your web app like real users, report the problems they find and write Playwright tests.
+Built your app with AI? AI personas use it like real people and show you what's broken, with steps your AI can follow to fix it.
 
 Noah has never seen your app. Mia is on a phone. Freddie breaks forms, and Iris tries to open what belongs to somebody else. You pick who goes, and the assistant walks your app as each of them in a real browser. Appwalk then repeats what they found in a clean browser, so you know which problems are confirmed and which are only suspected.
 
