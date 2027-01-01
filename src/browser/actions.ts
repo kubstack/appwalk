@@ -14,7 +14,7 @@ import { clearUnusedRouteHandlers } from './network-simulation.js';
 import { waitForContent } from './page-faults.js';
 import { trackInFlight } from './in-flight.js';
 import { arrive } from './open-page.js';
-import { QUIET_MS, SETTLE_MS, settle } from './settle.js';
+import { FILL_SETTLE_MS, QUIET_MS, SETTLE_MS, settle } from './settle.js';
 import { SCROLL_ONE_SCREEN_SOURCE } from './page-scroll.js';
 import { describeFocus, focusedElement, hasKeyboardFocus, rememberKey } from './keyboard-focus.js';
 
@@ -190,8 +190,8 @@ export function isPointerInterceptionError(error: unknown): boolean {
 }
 
 /** Carries out an action and reads the page once it has what it asked for. */
-async function actAndRead(page: Page, act: () => Promise<unknown>): Promise<StepResult> {
-  const unanswered = await settle(page, act);
+async function actAndRead(page: Page, act: () => Promise<unknown>, reactionMs?: number): Promise<StepResult> {
+  const unanswered = await settle(page, act, reactionMs);
   const result = await toStepResult(page);
   if (unanswered.length === 0) return result;
   const note = `Still loading: no answer yet from ${unanswered.join(', ')}, so the page may still change. Use waitFor on what should come before you judge it.`;
@@ -229,7 +229,7 @@ export async function doubleClick(
 }
 
 export async function fill(page: Page, locator: string, value: string): Promise<StepResult> {
-  return actAndRead(page, () => resolveLocator(page, locator).fill(value));
+  return actAndRead(page, () => resolveLocator(page, locator).fill(value), FILL_SETTLE_MS);
 }
 
 export async function select(page: Page, locator: string, value: string | string[]): Promise<StepResult> {

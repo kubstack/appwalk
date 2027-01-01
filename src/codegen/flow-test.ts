@@ -1,4 +1,4 @@
-import { preparesNextStep } from '../agent/steps.js';
+import { onlyChecks, preparesNextStep } from '../agent/steps.js';
 import type { EvidenceEntry } from '../evidence/log.js';
 import { assertOriginAllowed, createOriginPolicy } from '../safety/origin-policy.js';
 import { ENCODED_REDACTED_VALUE, REDACTED_VALUE, containsRedactedValue } from '../security/redaction.js';
@@ -32,12 +32,16 @@ import {
   useTestVariables,
 } from './test-variables.js';
 
-const SETTLED = 'await requests.settled(page);';
+/** Waits for the page to settle after the steps so far, for as long as the run waited after the last one that acted. */
+function settledAfter(steps: readonly EvidenceEntry[]): string {
+  const last = steps.findLast(({ toolCall }) => !onlyChecks(toolCall!.name) && !preparesNextStep(toolCall!.name));
+  return `await requests.settled(page${last?.toolCall!.name === 'fill' ? ', { afterFill: true }' : ''});`;
+}
 
 /** The lines of the checks after one step, which wait once for the page to settle before the first that needs it. */
-function settledFirst(checks: ReadonlyArray<{ needsSettling: boolean; lines: string[] }>): string[] {
+function settledFirst(checks: ReadonlyArray<{ needsSettling: boolean; lines: string[] }>, settled: string): string[] {
   const first = checks.findIndex(({ needsSettling, lines }) => needsSettling && lines.length > 0);
-  return checks.flatMap(({ lines }, index) => (index === first ? [SETTLED, ...lines] : lines));
+  return checks.flatMap(({ lines }, index) => (index === first ? [settled, ...lines] : lines));
 }
 
 const PROBLEM_UNCHECKED_COMMENT =
@@ -244,7 +248,7 @@ function stepLines(
   const changes = numberChangesOf(flow, toolCalls);
   const readNumbers = (position: number): string[] => {
     const lines = changes.readAfter(position);
-    return lines.length > 0 ? [SETTLED, ...lines] : [];
+    return lines.length > 0 ? [settledAfter(toolCalls.slice(0, position + 1)), ...lines] : [];
   };
   // The numbers of the user's own expectations are the right ones, and captured responses always hold the same.
   const numbersMayChange = (at: number): boolean =>
@@ -252,7 +256,9 @@ function stepLines(
     setup.fixtureScenario === undefined &&
     onlyOpenedPages(toolCalls.slice(0, at), flow.startUrl ?? options.url);
   const steps = toolCalls.flatMap((entry, index) => [
-    setup.helpers.includes(REQUESTS) && cutsOffAnswers(toolCalls, index) ? SETTLED : null,
+    setup.helpers.includes(REQUESTS) && cutsOffAnswers(toolCalls, index)
+      ? settledAfter(toolCalls.slice(0, index))
+      : null,
     stepStatement(entry, setup),
     dialogsAnswered(toolCalls, index),
     ...createdNumbers.flatMap(({ afterStep, pattern }, number) =>
@@ -268,6 +274,7 @@ function stepLines(
           // What a check saw after an earlier step can name a number that the test reads only later.
           .filter((line) => createdNumbersIn(line).every((number) => createdNumbers[number]!.afterStep <= index)),
       })),
+      settledAfter(toolCalls.slice(0, index + 1)),
     ),
     ...readNumbers(index),
   ]);

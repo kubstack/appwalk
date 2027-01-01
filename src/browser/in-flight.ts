@@ -8,6 +8,8 @@ const POLL_MS = 25;
  * action must first wait until the requests it caused have answered.
  */
 export interface InFlightTracker {
+  /** Resolves as soon as a request has been sent since the tracking began, or when `timeoutMs` has passed. */
+  waitForFirst(timeoutMs: number): Promise<void>;
   /**
    * Resolves once nothing is pending and nothing new has been sent for `quietMs` (a response may trigger a
    * follow-up request), or when `timeoutMs` has passed. Returns those still pending at that point.
@@ -23,8 +25,10 @@ export function trackInFlight(
 ): InFlightTracker {
   const pending = new Set<Request>();
   let lastActivityAt = Date.now();
+  let hasSent = false;
   const onRequest = (request: Request): void => {
     if (!counts(request)) return;
+    hasSent = true;
     pending.add(request);
     lastActivityAt = Date.now();
   };
@@ -37,6 +41,10 @@ export function trackInFlight(
   context.on('requestfailed', onDone);
 
   return {
+    async waitForFirst(timeoutMs) {
+      const deadline = Date.now() + timeoutMs;
+      while (!hasSent && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    },
     async waitForIdle(timeoutMs, quietMs) {
       const deadline = Date.now() + timeoutMs;
       const unanswered = () => [...pending].filter(counts);

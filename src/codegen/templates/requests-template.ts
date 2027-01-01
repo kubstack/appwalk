@@ -1,4 +1,4 @@
-import { ANSWER_TIMEOUT_MS, CONTENT_TYPES, QUIET_MS, SETTLE_MS } from '../../browser/settle.js';
+import { ANSWER_TIMEOUT_MS, CONTENT_TYPES, FILL_SETTLE_MS, QUIET_MS, SETTLE_MS } from '../../browser/settle.js';
 
 // Follows the rules of `settle`, so a check of the test looks at the page at the moment the run looked at it.
 export const GENERATED_REQUESTS_HELPER = `import type { BrowserContext, Page, Request } from 'playwright/test';
@@ -10,6 +10,7 @@ const CONTENT_TYPES = ${JSON.stringify([...CONTENT_TYPES])};
 export class Requests {
   private readonly pending = new Set<Request>();
   private lastActivityAt = Date.now();
+  private sent = 0;
 
   constructor(context: BrowserContext) {
     this.watch(context);
@@ -19,6 +20,7 @@ export class Requests {
     context.on('request', (request) => {
       if (!CONTENT_TYPES.includes(request.resourceType())) return;
       this.pending.add(request);
+      this.sent++;
       this.lastActivityAt = Date.now();
     });
     context.on('requestfinished', (request) => this.done(request));
@@ -26,9 +28,13 @@ export class Requests {
   }
 
   /** Waits until the page has reacted to the last action and got what it asked for. A check that would hold on a page
-   * that is still changing says nothing before that. */
-  async settled(page: Page): Promise<void> {
+   * that is still changing says nothing before that. After a text was filled in, a page that has not asked for anything
+   * gets longer, as a search often waits for the end of the typing. */
+  async settled(page: Page, { afterFill = false } = {}): Promise<void> {
+    const sentBefore = this.sent;
+    const reactionEnd = Date.now() + (afterFill ? ${FILL_SETTLE_MS} : ${SETTLE_MS});
     await page.waitForTimeout(${SETTLE_MS});
+    while (Date.now() < reactionEnd && this.sent === sentBefore) await page.waitForTimeout(25);
     const deadline = Date.now() + ${ANSWER_TIMEOUT_MS};
     while (Date.now() < deadline && (this.pending.size > 0 || Date.now() - this.lastActivityAt < ${QUIET_MS})) {
       await page.waitForTimeout(25);
