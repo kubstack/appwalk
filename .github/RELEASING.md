@@ -5,7 +5,7 @@ Appwalk uses [release-please](https://github.com/googleapis/release-please) for 
 ## How a release happens
 
 1. Every PR merged into `main` must have a title in [Conventional Commits](https://www.conventionalcommits.org/) form (`feat: ...`, `fix: ...`, `feat!: ...` for a breaking change). Only the squash-merge commit message (= the PR title) matters — commits inside the branch can be messy.
-2. On every push to `main`, the `release-please` workflow opens or updates a single standing **Release PR** (`chore(main): release X.Y.Z`) that bumps `package.json`, `.release-please-manifest.json`, and `CHANGELOG.md` based on the commits since the last release.
+2. On every push to `main`, the `release-please` workflow opens or updates a single standing **Release PR** (`chore(main): release X.Y.Z`) that bumps `package.json`, `.release-please-manifest.json`, and `CHANGELOG.md` based on the commits since the last release. The workflow also assigns that PR to the maintainer.
 3. When you're ready to ship what's in the Release PR:
    - Optionally curate `CHANGELOG.md` on that PR's branch for a cleaner entry (release-please's raw commit list is functional but verbose). Any manual edit is only safe if nothing else gets merged to `main` before you merge the Release PR — another push re-runs release-please and force-pushes the branch, wiping manual edits.
    - Merge the Release PR (squash). Repo rulesets require a review that, as sole maintainer, you can't give yourself — use the admin bypass option in the merge UI.
