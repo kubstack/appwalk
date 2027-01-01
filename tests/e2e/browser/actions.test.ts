@@ -985,6 +985,35 @@ for (const [name, run, expected] of [
   });
 }
 
+// Many search fields ask only half a second or more after the last key, so the old list is still there until then.
+test('fill waits for a search that starts later than other answers', async () => {
+  const server = createServer((req, res) => {
+    if (req.url !== '/') return void setTimeout(() => res.end('Pears'), 200);
+    res.setHeader('content-type', 'text/html');
+    res.end(`<input aria-label="Search"><output>Apples, Pears</output><script>
+      let timer;
+      document.querySelector('input').addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          document.querySelector('output').textContent = await (await fetch('/search')).text();
+        }, 700);
+      });</script>`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as import('node:net').AddressInfo;
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    const result = await fill(page, 'role=textbox[name="Search"]', 'Pears');
+    assert.match(result.snapshot, /Pears/);
+    assert.doesNotMatch(result.snapshot, /Apples/);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
 test('scroll without a locator moves the scroller that holds the content, not only the document', async () => {
   const browser = await chromium.launch({ headless: true });
   try {

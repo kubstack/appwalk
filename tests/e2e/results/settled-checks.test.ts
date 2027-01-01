@@ -179,3 +179,50 @@ test('a test that something is gone lets the page save it first, and fails when 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+/** A search that starts 700 ms after the last key and lists what it found twice until `fixed` is set. */
+function searchApplication() {
+  const state = { fixed: false };
+  const server = createServer((req, res) => {
+    if (req.url === '/search') return res.end('<li>Oat milk</li>'.repeat(state.fixed ? 1 : 2));
+    return res.setHeader('content-type', 'text/html').end(`<main><h1>Shop</h1><input aria-label="Search">
+      <ul><li>Oat milk</li></ul></main><script>
+      let timer;
+      document.querySelector('input').addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          document.querySelector('ul').innerHTML = await (await fetch('/search')).text();
+        }, 700);
+      });</script>`);
+  });
+  return { server, state };
+}
+
+test('a test of a problem after a text was filled in waits for a search that starts late', async () => {
+  const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-run-'));
+  const { server, state } = searchApplication();
+  const base = `http://127.0.0.1:${await listen(server)}`;
+  const model = scriptedModel([
+    call('fill', { locator: 'role=textbox[name="Search"]', value: 'milk' }),
+    check({ assertion: 'count', locator: 'role=listitem', expectedCount: 1 }),
+    problem('Found twice'),
+  ]);
+  try {
+    await runCli(
+      [
+        ...['run', `${base}/`, '--provider', 'anthropic', '--model', 'test-model', '--persona', 'noah'],
+        ...['--output', join(directory, 'out'), '--max-steps', '2'],
+        ...['--scope', 'The search', '--expect', 'The search works'],
+      ],
+      { cwd: directory, modelPort: await listen(model) },
+    );
+    const execution = join(directory, 'out', readdirSync(join(directory, 'out'))[0]!);
+    assert.deepEqual(await failedTests(execution), ['Found twice']);
+    state.fixed = true;
+    assert.deepEqual(await failedTests(execution), []);
+  } finally {
+    server.close();
+    model.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
