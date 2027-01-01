@@ -7,7 +7,10 @@ import { GENERATED_CREDENTIALS_FILE } from '../generated-file-names.js';
 // The steps are those of browser/login.ts, which says why: keep both in step.
 const text = (value: string): string => JSON.stringify(value);
 
-export const GENERATED_AUTH_HELPER = `import type { Locator, Page, Request, Response } from 'playwright/test';
+/** How long a page gets at least to ask for the login, when a test goes on with the session of an earlier one. */
+const REUSED_SESSION_MIN_WAIT_MS = 1_000;
+
+export const GENERATED_AUTH_HELPER = `import type { BrowserContext, Locator, Page, Request, Response } from 'playwright/test';
 import { readFileSync } from 'node:fs';
 import { suiteFile } from './suite-file.js';
 
@@ -142,7 +145,8 @@ function scopeOf(field: Locator): Locator {
   return field.locator(${text(LOGIN_CONTRACT.scopeSelector)}).first();
 }
 
-async function openLoginForm(page: Page): Promise<void> {
+/** What a page shows that asks for the login: a field of the form, and a button or a link that leads to it. */
+function loginControls(page: Page): { anyField: Locator; trigger: Locator } {
   const anyField = page
     .locator(${text(LOGIN_CONTRACT.passwordSelector)})
     .or(page.locator(${text(LOGIN_CONTRACT.usernameSelector)}))
@@ -152,18 +156,27 @@ async function openLoginForm(page: Page): Promise<void> {
     .getByRole('button', { name })
     .or(page.getByRole('link', { name }))
     .and(page.locator(${text(`:not(form:has(${LOGIN_CONTRACT.usernameSelector}) *)`)}));
+  return { anyField, trigger };
+}
+
+async function openLoginForm(page: Page): Promise<void> {
+  const { anyField, trigger } = loginControls(page);
   await firstVisible(anyField.or(trigger));
   if ((await passwordFieldOf(page).count()) > 0 || (await trigger.count()) === 0) return;
   await trigger.first().click();
   await firstVisible(anyField);
 }
 
-async function firstVisible(candidates: Locator): Promise<void> {
-  await candidates
+/** Whether one of them shows up within \`timeout\`. */
+async function firstVisible(candidates: Locator, timeout = ${LOGIN_CONTRACT.formTimeoutMs}): Promise<boolean> {
+  return candidates
     .filter({ visible: true })
     .first()
-    .waitFor({ timeout: ${LOGIN_CONTRACT.formTimeoutMs} })
-    .catch(() => undefined);
+    .waitFor({ timeout })
+    .then(
+      () => true,
+      () => false,
+    );
 }
 
 async function usernameComesFirst(page: Page): Promise<boolean> {
@@ -296,11 +309,63 @@ async function assertNotRefused(page: Page, passwordPageUrl: string, answeredWit
   if (await passwordFieldOf(page).isVisible()) throw new Error(${text(LOGIN_CONTRACT.errors.refused)});
 }
 
+/** What a login left in the browser, for the tests after it. Every worker of the test runner has its own. */
+interface Session {
+  state: Awaited<ReturnType<BrowserContext['storageState']>>;
+  /** How long the page took to ask for the login, in milliseconds after it was opened. */
+  askedAfter: number;
+}
+
+const sessions = new Map<string, Session>();
+
+function asksForLogin(page: Page, timeout: number): Promise<boolean> {
+  const { anyField, trigger } = loginControls(page);
+  return firstVisible(anyField.or(trigger), timeout);
+}
+
+/**
+ * Opens the page again with the session of an earlier test. The login may have ended since, when that test signed out,
+ * or never was in the session, when the application keeps it only in the open page. The page then asks for it again and
+ * is left as it was. It gets twice the time it took at first, because what it asks for can be drawn late.
+ */
+async function continueSession(page: Page, { state, askedAfter }: Session): Promise<boolean> {
+  const context = page.context();
+  // An older Playwright in the project cannot do this. There every test signs in.
+  if (typeof context.setStorageState !== 'function') return false;
+  const address = page.url();
+  const visitor = await context.storageState({ indexedDB: true });
+  const openWith = async (storage: Session['state']): Promise<void> => {
+    // An open page could write what it still holds over the new state.
+    await page.goto('about:blank');
+    await context.setStorageState(storage);
+    await page.goto(address);
+  };
+  await openWith(state);
+  if (!(await asksForLogin(page, Math.max(${REUSED_SESSION_MIN_WAIT_MS}, askedAfter * 2)))) return true;
+  await openWith(visitor);
+  return false;
+}
+
+/**
+ * Signs in to an account. With \`reuseSession\` the session of an earlier test goes on instead, as it does between the
+ * flows of a run: an application may allow only a few logins in a short time. Only for a test that then opens the page
+ * it starts on, because a login can lead somewhere else than the page it was on.
+ */
 export async function loginWithConfiguredCredentials(
   page: Page,
   account: string,
   places: readonly string[],
+  { reuseSession = false }: { reuseSession?: boolean } = {},
 ): Promise<void> {
+  const session = sessions.get(account);
+  if (reuseSession && session && (await continueSession(page, session))) return;
+  sessions.delete(account);
   const { username, password } = readCredentials(account);
+  const asks = await asksForLogin(page, ${LOGIN_CONTRACT.formTimeoutMs});
+  const askedAfter = await page.evaluate(() => performance.now());
   await loginWithCredentials(page, username, password, places);
+  // Where a page still offers a login to somebody signed in, it cannot show later whether a session went on.
+  const { anyField, trigger } = loginControls(page);
+  if (!asks || (await anyField.or(trigger).filter({ visible: true }).count()) > 0) return;
+  sessions.set(account, { state: await page.context().storageState({ indexedDB: true }), askedAfter });
 }`;

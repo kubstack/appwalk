@@ -315,13 +315,14 @@ function navigationLines(flow: FlowEntries, options: CodegenOptions): string[] {
   // A consent banner can cover the login form itself, so it must clear before login looks for one.
   const lines = [goTo(login ?? url), dismissBanner];
   const logsIn = usesCredentialLogin(account);
-  if (logsIn) {
-    lines.push(
-      `await loginWithConfiguredCredentials(page, '${escapeJsString(accountName)}', [${entryPlaces.join(', ')}]);`,
-    );
-  }
   // The form on the page the user gave leads to where the first flow starts.
   const leadsToStart = logsIn && !login && flow.startUrl === undefined;
+  if (logsIn) {
+    const reuse = leadsToStart ? '' : ', { reuseSession: true }';
+    lines.push(
+      `await loginWithConfiguredCredentials(page, '${escapeJsString(accountName)}', [${entryPlaces.join(', ')}]${reuse});`,
+    );
+  }
   const isOpen = (address: string) => !logsIn && new URL(address).href === new URL(url).href;
   const next = leadsToStart ? [] : [...(login && new URL(url).href !== new URL(start).href ? [url] : []), start];
   for (const address of next.filter((address) => !isOpen(address))) {

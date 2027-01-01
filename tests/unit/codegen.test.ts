@@ -551,10 +551,15 @@ test('every flow starts from the same setup: later flows get no state of their o
   );
   const spec = bundle.spec;
 
-  // Both tests log in the same way on the plain ambient page; nothing is preloaded for the second.
+  // Both tests log in on the plain ambient page. Only the second one opens its own start page afterwards, so only that
+  // one may go on with an earlier session.
   assert.match(spec, /test\('Browse catalog', async \(\{ page \}\) => \{/);
   assert.match(spec, /test\('Update profile', async \(\{ page \}\) => \{/);
-  assert.equal(spec.match(/await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\]\);/g)?.length, 2);
+  assert.equal(spec.match(/await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\]\);/g)?.length, 1);
+  assert.match(
+    spec,
+    /await loginWithConfiguredCredentials\(page, 'default', \[[^\]]+\], \{ reuseSession: true \}\);\n[^\n]*goto\('https:\/\/example\.test\/account'\)/,
+  );
   assert.doesNotMatch(spec, /browser\.newContext|storageState|flowContext/);
   assert.match(spec, /await page\.goto\('https:\/\/example\.test\/account'\);/);
   assert.deepEqual(bundle.artifacts.map((artifact) => artifact.relativePath).sort(), [
