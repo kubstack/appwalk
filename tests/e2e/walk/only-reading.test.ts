@@ -91,6 +91,35 @@ test('an application that also sends to its one address as a page opens is recog
   assert.match(report.runs[0]!.safety.sharedAddress!, /^POST \S+\/update$/);
 });
 
+/** A shop that counts every visit and every click at an address of its own, and shows its pages without that. */
+const countingShop = (count: string): string => `<main><h1>Shop</h1>
+  ${['Lamps', 'Chairs', 'Tables', 'Help'].map((name) => `<a href="/${name}">${name}</a>`).join(' ')}
+  ${['Prices', 'Opening hours', 'Contact'].map((name) => `<button onclick="news.textContent += '${name}'">${name}</button>`).join(' ')}
+  ${['link', 'code', 'address'].map((name) => `<button>Copy ${name}</button>`).join(' ')}<p id="news"></p></main>
+  <script>const count = () => { ${count} }; count(); addEventListener('click', count);</script>`;
+const openPages = ['Lamps', 'Chairs', 'Tables', 'Help'].map((name): ScriptedStep => ({
+  type: 'tool_use',
+  name: 'click',
+  input: { locator: `role=link[name="${name}"]` },
+}));
+const copies = ['Copy link', 'Copy code', 'Copy address'].map(click);
+
+for (const [name, count, steps] of [
+  [
+    'that the page goes on without',
+    "fetch('/collect', { method: 'POST' }).catch(() => {});",
+    [...openPages, ...['Prices', 'Opening hours', 'Contact'].map(click), ...copies],
+  ],
+  ['that never get an answer', "navigator.sendBeacon('/collect', 'visit');", [...openPages, ...copies]],
+] as const) {
+  test(`statistics ${name} are not taken for the one address of an application`, async () => {
+    const { log, report } = await walk(countingShop(count), [...steps, complete('not_tested'), stop], steps.length + 2);
+    assert.match(log, /blocked/i, 'the statistics were stopped');
+    assert.doesNotMatch(log, /almost everything to one address/);
+    assert.equal(report.runs[0]!.safety.sharedAddress, undefined);
+  });
+}
+
 test('nothing is sent as the start page opens, and a page left empty by that is no problem of the application', async () => {
   const { writes, report, html } = await walk(
     `<body><script>

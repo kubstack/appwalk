@@ -116,3 +116,62 @@ test('statistics of another site do not hide the address', () => {
   observe(shared, 'Search', { notSent });
   assert.equal(observe(shared, 'Delete', { notSent }), UPDATE);
 });
+
+const OWN_STATISTICS = `POST ${APP}/collect`;
+const changed = (name: string, notSent: string[]): Partial<ObservedAction> => ({
+  notSent,
+  after: { ...page, snapshot: `- heading "${name}"` },
+});
+
+test('an address that the page goes on without is not the one it needs, even if some clicks show nothing', () => {
+  const shared = create();
+  for (const path of ['/a', '/b', '/c', '/d']) observe(shared, path, opened(path, [OWN_STATISTICS]));
+  for (const name of ['Menu', 'Prices', 'More']) observe(shared, name, changed(name, [OWN_STATISTICS]));
+  for (const name of ['Copy link', 'Copy code', 'Copy address']) {
+    assert.equal(observe(shared, name, { notSent: [OWN_STATISTICS] }), undefined);
+  }
+});
+
+test('what a step puts into the page itself does not show that the page goes on', () => {
+  const shared = create();
+  for (const [name, input] of Object.entries({
+    fill: { locator: '#search', value: 'lamp' },
+    select: { locator: '#sort', value: 'price' },
+    check: { locator: '#new' },
+  })) {
+    const toolCall = { id: '1', name, input };
+    observe(shared, name, { ...changed(name, [UPDATE]), toolCall });
+  }
+  observe(shared, 'Done');
+  observe(shared, 'Search');
+  assert.equal(observe(shared, 'Delete'), UPDATE);
+});
+
+test('statistics that go along with every action do not hide the address', () => {
+  const shared = create();
+  const both = [OWN_STATISTICS, UPDATE];
+  for (const path of ['/a', '/b', '/c', '/d']) observe(shared, path, opened(path, both));
+  observe(shared, 'Menu', changed('Menu', [OWN_STATISTICS]));
+  observe(shared, 'Done', { notSent: both });
+  observe(shared, 'Search', { notSent: both });
+  assert.equal(observe(shared, 'Delete', { notSent: both }), UPDATE);
+});
+
+test('of two addresses that always go together, nobody can tell which one the actions need', () => {
+  const shared = create();
+  for (const name of ['Done', 'Search', 'Delete', 'Archive']) {
+    assert.equal(observe(shared, name, { notSent: [OWN_STATISTICS, UPDATE] }), undefined);
+  }
+});
+
+test('a step that only looks at the page needs nothing, so what is stopped meanwhile does not count', () => {
+  const shared = create();
+  for (const [name, input] of Object.entries({
+    verifyExpectation: { locator: 'h1' },
+    waitFor: { locator: 'h1' },
+    hover: { locator: '#menu' },
+    scroll: { y: 400 },
+  })) {
+    assert.equal(observe(shared, name, { toolCall: { id: '1', name, input } }), undefined);
+  }
+});

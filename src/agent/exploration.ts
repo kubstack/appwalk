@@ -56,7 +56,7 @@ import { executeToolCall, TOOL_DEFINITIONS, type TabRegistryHandle, type ToolRun
 import { validateToolInput } from './validation.js';
 import { SharedAddress, sharedAddressNote } from './shared-address.js';
 import type { UncheckedCount } from './unchecked-counts.js';
-import { distinctRequests, type BlockedRequest } from '../safety/guard.js';
+import { awaitsAnswer, distinctRequests, type BlockedRequest } from '../safety/guard.js';
 import { tellPageFault } from '../verify/page-fault-sightings.js';
 import type { VerificationMode } from './verification.js';
 
@@ -737,7 +737,7 @@ export class Exploration {
     if (error !== undefined && isBrowserGone(this.page)) throw new FlowInterruption();
     const steps = this.history.slice(flow.startIndex);
     if (result) await flow.pictures.stepDone(steps, flow.pageFaults(steps));
-    if (result) this.observeAddress(flow, step, steps, before);
+    if (result) this.observeAddress(flow, step, steps, before, blocked);
     const notes = [...notesOn(flow, steps, blocked, before), ...this.leftOutNotes(), ...this.sharedAddressNotes()];
     // The budget is not a note: a context checkpoint carries the notes over and states the budget itself.
     const observed = result ? pageObservation(result) : `Error:\n${pageContent(error!)}`;
@@ -750,11 +750,17 @@ export class Exploration {
     };
   }
 
-  private observeAddress(flow: ActiveFlow, step: LoopStep, steps: readonly LoopStep[], before: RecordMarks): void {
+  private observeAddress(
+    flow: ActiveFlow,
+    step: LoopStep,
+    steps: readonly LoopStep[],
+    before: RecordMarks,
+    blocked: readonly BlockedRequest[],
+  ): void {
     const known = this.shared.found;
     this.shared.observe({
       toolCall: { id: '', ...step.toolCall! },
-      notSent: step.notSent ?? [],
+      notSent: distinctRequests(blocked.filter(awaitsAnswer)),
       network: flow.networkSince(before),
       before: lastStepResult(steps.slice(0, -1)) ?? { url: flow.startUrl, snapshot: flow.startSnapshot },
       after: step.result!,
