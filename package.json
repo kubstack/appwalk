@@ -3,7 +3,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "AI personas walk your web app like real users, find its bugs and write Playwright tests. Run it in a Claude or ChatGPT chat with your subscription, no API key needed, or in your terminal with your own key.",
   "keywords": [
     "ai-testing",

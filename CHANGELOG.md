@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.10.2](https://github.com/kubstack/appwalk/compare/v0.10.1...v0.10.2) (2027-01-01)
+
+
+### Changed behaviour
+
+* A run that left a part of the scope unfinished, or an expectation that nobody verified, now ends as inconclusive with exit code `3`. It used to end with `0`, so a CI job that passed until now may fail. See [Exit codes](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#exit-codes).
+* Appwalk signs in, types and uploads only on the site of the application. When your login or another part of it is on a different site, name that site in `safety.allowOrigins` or `--allow-origin`. See [Safety](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md#safety).
+* In a chat, the login is deleted once the walk has finished with a result. Another walk needs it again.
+
+
+### Bug Fixes
+
+* check that a count changed, not its exact number ([#157](https://github.com/kubstack/appwalk/issues/157)) ([e8f630d](https://github.com/kubstack/appwalk/commit/e8f630d076efd657c6cbd96d1a4559746c6f654e))
+* confirm only problems that repeat, and test what a flow really showed ([#151](https://github.com/kubstack/appwalk/issues/151)) ([15c9893](https://github.com/kubstack/appwalk/commit/15c9893f881f8b9f0c71ca254900f7245372e298))
+* confirm response variants of flows that go on in another tab, and give each part of the engine one place ([#152](https://github.com/kubstack/appwalk/issues/152)) ([77d4a07](https://github.com/kubstack/appwalk/commit/77d4a07dcb730d20ec62d8f90f62f67f17486864))
+* find a button whose name holds a count after the count has changed ([#155](https://github.com/kubstack/appwalk/issues/155)) ([7025b7e](https://github.com/kubstack/appwalk/commit/7025b7e45e18903c153e35c393ffb8d16cb1c79c))
+* find a text that goes over several elements ([#154](https://github.com/kubstack/appwalk/issues/154)) ([c683854](https://github.com/kubstack/appwalk/commit/c683854e60f7be5b448aa4f10119a8a7602cb13f))
+* hold the safety rules, logins and page content to stricter limits ([#150](https://github.com/kubstack/appwalk/issues/150)) ([18ae306](https://github.com/kubstack/appwalk/commit/18ae306238a49d9deb0bbebd98a8e92d4b99d458))
+* let generated tests run in CommonJS projects too ([#146](https://github.com/kubstack/appwalk/issues/146)) ([add9ae1](https://github.com/kubstack/appwalk/commit/add9ae150fa396590dd5e0a4f23f3e4c76112ad2))
+* report pages that crash or freeze, and keep a run's results when something breaks ([#153](https://github.com/kubstack/appwalk/issues/153)) ([bfe85c5](https://github.com/kubstack/appwalk/commit/bfe85c55667a25c9368d1f3c27d15ae629534771))
+* say how to allow a site in the chat before a walk is prepared ([#145](https://github.com/kubstack/appwalk/issues/145)) ([dcacfaa](https://github.com/kubstack/appwalk/commit/dcacfaa7d3ebaab184784c56ff5791d1c0d04e76))
+* say what a walk that only reads did not try ([#149](https://github.com/kubstack/appwalk/issues/149)) ([75b4527](https://github.com/kubstack/appwalk/commit/75b4527d625958595c3d43496423f369fcb48384))
+* say what of the request a walk did not finish or verify ([#156](https://github.com/kubstack/appwalk/issues/156)) ([f15e1f5](https://github.com/kubstack/appwalk/commit/f15e1f5c6ef02b2574e2bde7141e238ac09e1241))
+* tell the user at once what they can decide about a walk ([#148](https://github.com/kubstack/appwalk/issues/148)) ([81980c8](https://github.com/kubstack/appwalk/commit/81980c82b61ecfc02d83297a162a165aecf9e153))
+* wait for a search that starts late after a text was filled in ([#160](https://github.com/kubstack/appwalk/issues/160)) ([e3b5b7a](https://github.com/kubstack/appwalk/commit/e3b5b7af8f4c5f468f736593f40dfd7145e62c9f))
+
 ## [0.10.1](https://github.com/kubstack/appwalk/compare/v0.10.0...v0.10.1) (2026-12-31)
 
 
