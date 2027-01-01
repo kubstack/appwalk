@@ -1,4 +1,4 @@
-import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
+import type { BrowserContext, ConsoleMessage, Page, Request } from 'playwright';
 import { isSimulatedRequest } from '../browser/network-simulation.js';
 import { type Logger } from '../logging/logger.js';
 import { defaultRedactor, type Redactor } from '../security/redaction.js';
@@ -41,6 +41,8 @@ export interface NetworkEntry {
   /** True when the page's own scripts made the request (fetch, XHR, EventSource), as opposed to a navigation or an
    * asset the document loads. */
   fromScript?: boolean;
+  /** True when a page of another site made the request, and not to the application. */
+  foreignPage?: boolean;
 }
 
 export interface ConsoleEntry {
@@ -70,6 +72,8 @@ export interface RuntimeErrorEntry {
   /** True when the failure was staged by Appwalk's own `simulateFailure` or `setOffline`, or is the browser's report
    * of one. An uncaught error the application raises in response is its own and is not marked. */
   simulated?: boolean;
+  /** True when the error arose on a page of another site, such as one that a link of the application opened. */
+  foreignPage?: boolean;
 }
 
 export interface EvidenceRecorderOptions {
@@ -77,6 +81,8 @@ export interface EvidenceRecorderOptions {
   bodyReadTimeoutMs?: number;
   /** Shared redaction policy applied while browser evidence is collected. */
   redactor?: Redactor;
+  /** Whether an address belongs to another site than the application. Without it every page counts as its own. */
+  isForeignSite?: (url: string) => boolean;
 }
 
 const DEFAULT_BODY_READ_TIMEOUT_MS = 5_000;
@@ -104,6 +110,10 @@ export class EvidenceRecorder {
   private lastSafetyBlockAt = 0;
   private readonly bodyReadTimeoutMs: number;
   private readonly redactor: Redactor;
+  private readonly isForeignSite: (url: string) => boolean;
+  /** The requests that a page of another site sent, and not to the application. Decided when a request is sent: by the
+   * time it ends, the page can be at another address. */
+  private readonly foreignRequests = new WeakSet<Request>();
   // A same-context page switch (openTab, switchTab) is already covered by the constructor's
   // attachment; only a genuinely different context (openInNewTab, reopenBrowser both create one)
   // needs a fresh attachment. Tracking which contexts are already attached keeps `reattach` safe
@@ -117,6 +127,7 @@ export class EvidenceRecorder {
   ) {
     this.bodyReadTimeoutMs = Math.max(0, options.bodyReadTimeoutMs ?? DEFAULT_BODY_READ_TIMEOUT_MS);
     this.redactor = options.redactor ?? defaultRedactor;
+    this.isForeignSite = options.isForeignSite ?? (() => false);
     this.attach(context);
   }
 
@@ -144,6 +155,7 @@ export class EvidenceRecorder {
       kind: 'page_crash',
       message: "The page's renderer process crashed.",
       url: url ? this.redactor.diagnosticUrl(url) : undefined,
+      ...this.foreignMark(url),
     });
     this.logger?.debug('browser.page_crash', "The page's renderer process crashed", { url });
   }
@@ -168,19 +180,32 @@ export class EvidenceRecorder {
     return true;
   }
 
+  private foreignMark(pageUrl: string | undefined): { foreignPage?: true } {
+    return pageUrl !== undefined && this.isForeignSite(pageUrl) ? { foreignPage: true } : {};
+  }
+
   private attach(context: BrowserContext): void {
     if (this.attachedContexts.has(context)) return;
     this.attachedContexts.add(context);
 
+    context.on('request', (request) => {
+      // A request to the application says something about it whoever sends it, such as the way back from a payment page.
+      if (!this.isForeignSite(request.url())) return;
+      const sender = senderUrl(request);
+      if (sender !== undefined && this.isForeignSite(sender)) this.foreignRequests.add(request);
+    });
+
     context.on('response', (response) => {
       const simulated = isSimulatedRequest(context, response.request());
       const fromScript = SCRIPT_RESOURCE_TYPES.has(response.request().resourceType());
+      const foreign = this.foreignRequests.has(response.request()) ? { foreignPage: true } : {};
       const entry: NetworkEntry = {
         method: response.request().method(),
         url: this.redactor.url(response.url()),
         status: response.status(),
         ...(simulated ? { simulated } : {}),
         ...(fromScript ? { fromScript } : {}),
+        ...foreign,
       };
       this.network.push(entry); // pushed synchronously — preserves arrival order
 
@@ -192,6 +217,7 @@ export class EvidenceRecorder {
           url: this.redactor.diagnosticUrl(response.url()),
           status: response.status(),
           ...(simulated ? { simulated } : {}),
+          ...foreign,
         };
         this.runtimeErrors.push(error);
       }
@@ -212,6 +238,7 @@ export class EvidenceRecorder {
           kind: 'console_error',
           message: text,
           safetyRelated: this.isSafetyRelatedBrowserError(msg.text()),
+          ...this.foreignMark(msg.page()?.url() ?? msg.worker()?.url()),
         });
       }
       this.logger?.debug('browser.console', 'Page console message', { type: msg.type(), text });
@@ -225,6 +252,7 @@ export class EvidenceRecorder {
         message: clipCapturedText(this.redactor.text(error.message)),
         // An app that does not catch the rejected fetch of a blocked request reports it as an uncaught error.
         safetyRelated: this.isSafetyRelatedBrowserError(error.message),
+        ...this.foreignMark(webError.page()?.url()),
       });
       this.logger?.debug('browser.page_error', 'Page JavaScript error', { error: error.message });
     });
@@ -241,6 +269,7 @@ export class EvidenceRecorder {
         safetyRelated,
         lifecycle,
         ...(simulated ? { simulated } : {}),
+        ...(this.foreignRequests.has(request) ? { foreignPage: true } : {}),
       });
       this.logger?.debug(
         lifecycle ? 'browser.lifecycle_noise' : 'browser.request_failed',
@@ -343,6 +372,18 @@ export class EvidenceRecorder {
 
   private requestKey(method: string, url: string): string {
     return `${method.toUpperCase()} ${this.redactor.diagnosticUrl(url)}`;
+  }
+}
+
+/** The address of the page that sent a request, or of its service worker. Undefined while a new tab opens: the page that
+ * opened the tab sent that request. A page embedded in another one is a part of it. */
+function senderUrl(request: Request): string | undefined {
+  const worker = request.serviceWorker();
+  if (worker) return worker.url();
+  try {
+    return request.frame().page().url();
+  } catch {
+    return undefined;
   }
 }
 
