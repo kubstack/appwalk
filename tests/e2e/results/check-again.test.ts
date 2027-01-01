@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,9 +116,10 @@ after(() => {
 });
 
 /** Checks a copy of the walk, so that the checks can run side by side. */
-async function checkAgain(options: string[]) {
+async function checkAgain(options: string[] = [], changeCopy: (copy: string) => void = () => {}) {
   const copy = mkdtempSync(join(directory, 'copy-'));
   cpSync(walk, copy, { recursive: true });
+  changeCopy(copy);
   // A model that cannot be reached and no key: a check needs neither.
   const env = { ANTHROPIC_API_KEY: undefined };
   const { code, log } = await runCli(['check', copy, ...options], { cwd: directory, modelPort: 1, env });
@@ -126,15 +127,15 @@ async function checkAgain(options: string[]) {
 }
 
 /** Checks the walk on another shop, which differs from the explored one by this. */
-async function checkShop(change: Partial<Shop>, options: string[] = ['--allow-destructive']) {
+async function checkShop(change: Partial<Shop>, changeCopy?: (copy: string) => void) {
   const other = shop({ ...fresh(), ...change });
   servers.push(other);
-  return checkAgain(['--url', `http://127.0.0.1:${await listen(other)}/`, ...options]);
+  return checkAgain(['--url', `http://127.0.0.1:${await listen(other)}/`], changeCopy);
 }
 
 describe('appwalk check', { concurrency: 3 }, () => {
   test('an application that did not change has the same problems, and the rest works', async () => {
-    const { code, log, page } = await checkAgain(['--allow-destructive']);
+    const { code, log, page } = await checkAgain();
     assert.equal(code, 0, log);
     assert.match(log, /✗ still there +Use the discount/);
     assert.match(log, /✗ still there +The page \/wide is wider than the screen/);
@@ -172,12 +173,14 @@ describe('appwalk check', { concurrency: 3 }, () => {
     assert.doesNotMatch(log, /✓/);
   });
 
-  test('only the chosen flows are repeated, and writes stay stopped unless they are let through', async () => {
-    const { code, log } = await checkShop({}, ['--flows', '1,4']);
+  test('a walk that does not say what it was allowed to change is repeated without changing anything', async () => {
+    const { code, log } = await checkShop({}, (copy) => {
+      const path = join(copy, 'discovery.json');
+      const { conditions: _, ...older } = JSON.parse(readFileSync(path, 'utf8'));
+      writeFileSync(path, JSON.stringify(older));
+    });
     assert.equal(code, 3, log);
     assert.match(log, /✗ still there +Use the discount/);
     assert.match(log, /\? cannot tell +Save a note/);
-    assert.match(log, /--allow-destructive/);
-    assert.doesNotMatch(log, /still works/);
   });
 });

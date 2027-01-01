@@ -1,12 +1,18 @@
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import type { DiscoveryManifest, DiscoveryManifestFlow, DiscoveryManifestRun } from './manifest.js';
+import { join, relative } from 'node:path';
+import { loadSafetyConfig } from './run-session.js';
+import type {
+  DiscoveryManifest,
+  DiscoveryManifestFlow,
+  DiscoveryManifestRun,
+  DiscoveryManifestConditions,
+} from './manifest.js';
 import { resolveAuthMethod } from '../auth-method.js';
 import { runOutcome } from './run-summaries.js';
 import type { ExplorationBatch, ExplorationRun } from './orchestrate.js';
 import { referenceAddressKeys } from '../security/address-keys.js';
 import { referenceCredentials } from '../security/credential-references.js';
-import { addressKeysIn } from './run-options.js';
+import { addressKeysIn, type RunOptions } from './run-options.js';
 import { runSecrets, toPersistedAddress } from './persisted-entry.js';
 import type { FlowFinding } from './run-types.js';
 
@@ -31,6 +37,20 @@ function manifestPageFaults({ pageFaults }: ExplorationRun, flowIndex: number): 
     .filter((fault) => fault.flowIndex === flowIndex)
     .map(({ sighting, reported }) => ({ ...sighting, ...(reported === undefined ? {} : { reported: true as const }) }));
   return faults.length > 0 ? faults : undefined;
+}
+
+/** The rules of a file are kept themselves, because the file may say something else later. */
+function conditionsOf(args: RunOptions): DiscoveryManifestConditions {
+  const { browserEngine, allowDestructive, allowOrigins, loadOnlyFrom, uploadsDir } = args;
+  return {
+    browserEngine,
+    allowDestructive,
+    allowOrigins,
+    loadOnlyFrom,
+    safetyRules: loadSafetyConfig(args),
+    // The files of a walk may be used on another computer, from the same folder of the project.
+    uploadsDir: uploadsDir && relative(process.cwd(), uploadsDir),
+  };
 }
 
 function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
@@ -125,6 +145,7 @@ function manifestFor(batch: ExplorationBatch): DiscoveryManifest {
     url: referenceAddressKeys(batch.args.url, addressKeysIn(batch.args)),
     createdAt: new Date().toISOString(),
     exhausted: batch.runs.some((run) => Boolean(run.discovery?.exhausted)),
+    conditions: conditionsOf(batch.args),
     intent: {
       scope: batch.args.scope,
       expectations: batch.args.expectations,

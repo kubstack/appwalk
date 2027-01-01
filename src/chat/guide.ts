@@ -52,8 +52,8 @@ What start, act and look print is the page, the task of the current persona and 
 # After the user fixed something
 When they want to know whether a problem is gone, or whether what worked still does, use \`check\` with the folder of the earlier walk, the one with report.html in it. It is much quicker than a new walk. It needs that whole folder: if it is not where you run any more, offer a new walk. What is new in the application needs a new walk too.
 - It starts at once. When it takes longer, use \`look\` with the name it gives you until the result is there.
-- The settings are url, auth, accounts, safety and uploads, as for a walk, all of them optional. With \`url\` it checks the same application at another address, such as a preview of a change. Ask the user again for a login that the walk had.
-- It repeats the same steps, so what saved or sent something then does it again, and only with the same \`safety\` as the walk had. Without it those steps stay unclear. Before you let anything through, say what would be real and wait for their yes.
+- It repeats the walk as it was, with the same settings, so there is nothing to set up and nothing to ask, except for a login that the walk had: Appwalk keeps none, so ask the user for it again and give it as \`auth\` or \`accounts\`. What the walk saved or sent is saved or sent again.
+- Only when they want to check the application at another address, such as a preview of a change, give that address as \`url\`.
 
 # If something does not work
 - Use only this browser for the walk, not another browser tool.

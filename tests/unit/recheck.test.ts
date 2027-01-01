@@ -69,8 +69,5 @@ test('a check in a chat takes only what a repetition needs', () => {
   assert.equal(planCheck({ url: 'https://pr-7.shop.test/' }, walkUrl).url, 'https://pr-7.shop.test/');
   assert.throws(() => planCheck({ runs: [] }, walkUrl), /"runs" cannot be set for a check/);
   assert.throws(() => planCheck({ auth: { signIn: true } }, walkUrl), /A check signs in by itself/);
-  assert.throws(
-    () => planCheck({ safety: { allow: ['https://other.test/api'] } }, walkUrl),
-    /must be a full address that starts with https:\/\/shop\.test/,
-  );
+  assert.throws(() => planCheck({ safety: { allowDestructive: true } }, walkUrl), /"safety" cannot be set for a check/);
 });

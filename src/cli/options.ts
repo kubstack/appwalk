@@ -6,8 +6,6 @@ export type Command = 'explore' | 'generate' | 'run' | 'check';
 export const COMMANDS: readonly Command[] = ['explore', 'generate', 'run', 'check'];
 
 const EXPLORING: readonly Command[] = ['explore', 'run'];
-/** The commands that open the application. */
-const BROWSING: readonly Command[] = [...EXPLORING, 'check'];
 /** The commands with results of their own. What `check` finds goes beside the report of the walk. */
 const WRITING: readonly Command[] = [...EXPLORING, 'generate'];
 
@@ -58,8 +56,8 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'flowSelection',
     kind: 'text',
     placeholder: 'ids',
-    commands: ['generate', 'check'],
-    help: 'Flows to generate or check, e.g. 1,3 (default: every confirmed one)',
+    commands: ['generate'],
+    help: 'Flows to generate, e.g. 1,3 (default: every confirmed one)',
     read: readFlowSelection,
     remembered: false,
   },
@@ -140,14 +138,14 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'browserEngine',
     kind: 'text',
     placeholder: 'engine',
-    commands: BROWSING,
+    commands: EXPLORING,
     help: 'chromium, firefox or webkit (default: chromium)',
   },
   {
     flags: ['--allow-destructive'],
     key: 'allowDestructive',
     kind: 'flag',
-    commands: BROWSING,
+    commands: EXPLORING,
     help: 'Let every request method through (URL rules still apply)',
   },
   {
@@ -155,7 +153,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'allowOrigins',
     kind: 'text',
     placeholder: 'origin',
-    commands: COMMANDS,
+    commands: WRITING,
     help: 'Let the agent reach another origin, type there and sign in there (repeatable)',
     repeatable: true,
     read: readOrigin,
@@ -165,7 +163,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'safetyConfigPath',
     kind: 'text',
     placeholder: 'path',
-    commands: BROWSING,
+    commands: EXPLORING,
     help: 'JSON URL allow/block rules',
   },
   {
@@ -181,7 +179,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     key: 'uploadsDir',
     kind: 'text',
     placeholder: 'dir',
-    commands: COMMANDS,
+    commands: WRITING,
     help: 'Files the agent may upload and generated tests reuse (default: ./agent-inputs/uploads)',
   },
   {

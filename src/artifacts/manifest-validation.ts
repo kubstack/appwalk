@@ -23,6 +23,7 @@ import {
 } from './validation-primitives.js';
 
 const RESPONSE_ASSERTIONS = new Set(['visible', 'hidden', 'containsText', 'urlContains', 'urlEquals']);
+const BROWSER_ENGINES = new Set(['chromium', 'firefox', 'webkit']);
 const STOP_REASONS = new Set(['completed', 'agent_stopped', 'budget_exhausted', 'no_progress', 'error', 'cancelled']);
 
 function validateResponseFixture(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
@@ -94,6 +95,29 @@ function validatePageFault(value: unknown, path: string, issues: ArtifactValidat
   if (has(item, 'reported')) requiredBoolean(item, 'reported', path, issues);
 }
 
+function validateConditions(value: unknown, path: string, issues: ArtifactValidationIssue[]): void {
+  const conditions = recordAt(value, path, issues);
+  if (!conditions) return;
+  knownKeys(
+    conditions,
+    new Set(['browserEngine', 'allowDestructive', 'allowOrigins', 'loadOnlyFrom', 'safetyRules', 'uploadsDir']),
+    path,
+    issues,
+  );
+  enumValue(conditions, 'browserEngine', path, BROWSER_ENGINES, issues, true);
+  optionalString(conditions, 'uploadsDir', path, issues);
+  requiredBoolean(conditions, 'allowDestructive', path, issues);
+  validateStringArray(conditions.allowOrigins, `${path}.allowOrigins`, issues);
+  if (has(conditions, 'loadOnlyFrom')) validateStringArray(conditions.loadOnlyFrom, `${path}.loadOnlyFrom`, issues);
+  if (!has(conditions, 'safetyRules')) return;
+  const rules = recordAt(conditions.safetyRules, `${path}.safetyRules`, issues);
+  if (!rules) return;
+  const lists = ['allow', 'block', 'ignoreBlocked'];
+  knownKeys(rules, new Set(lists), `${path}.safetyRules`, issues);
+  for (const list of lists.filter((name) => has(rules, name)))
+    validateStringArray(rules[list], `${path}.safetyRules.${list}`, issues);
+}
+
 export function validateDiscoveryManifest(value: unknown): ArtifactValidationIssue[] {
   const issues: ArtifactValidationIssue[] = [];
   const path = 'manifest';
@@ -101,7 +125,7 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
   if (!manifest) return issues;
   knownKeys(
     manifest,
-    new Set(['version', 'executionId', 'url', 'createdAt', 'exhausted', 'intent', 'runs', 'flows']),
+    new Set(['version', 'executionId', 'url', 'createdAt', 'exhausted', 'conditions', 'intent', 'runs', 'flows']),
     path,
     issues,
   );
@@ -116,6 +140,8 @@ export function validateDiscoveryManifest(value: unknown): ArtifactValidationIss
   requiredWebUrl(manifest, 'url', path, issues);
   requiredString(manifest, 'createdAt', path, issues);
   requiredBoolean(manifest, 'exhausted', path, issues);
+
+  if (has(manifest, 'conditions')) validateConditions(manifest.conditions, `${path}.conditions`, issues);
 
   const intent = recordAt(manifest.intent, `${path}.intent`, issues);
   if (intent) {

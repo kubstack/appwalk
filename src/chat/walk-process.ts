@@ -41,7 +41,7 @@ export async function runWalkProcess(settings: Record<string, unknown>, files: W
 function openRecheck({ checks, settings }: CheckedWalk, files: WalkFiles): Recheck {
   const options = planCheck(settings, readStoredWalk(checks).manifest.url);
   const url = settings.url === undefined ? undefined : options.url;
-  return new Recheck({ walk: checks, url, options }, () => findBrowser(files.folder));
+  return new Recheck({ walk: checks, url, login: options }, () => findBrowser(files.folder));
 }
 
 function openWalk(settings: Record<string, unknown>, files: WalkFiles): Walk {

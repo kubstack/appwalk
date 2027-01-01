@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import type { LaunchOptions } from 'playwright';
 import { accountsOf } from '../accounts.js';
-import type { RunOptions } from '../execution/run-options.js';
+import { defaultRunOptions, type RunOptions } from '../execution/run-options.js';
 import { readStoredWalk, requireAccounts } from '../execution/stored-walk.js';
 import { EXIT_CODES } from '../exit-codes.js';
 import { renderRecheckPage } from '../report/recheck-page.js';
@@ -14,12 +14,16 @@ import {
 } from '../security/credential-references.js';
 import type { Redactor } from '../security/redaction.js';
 import { assertValidWebUrl } from '../url.js';
-import { moveAddress } from './address.js';
+import { mapStrings } from '../verify/own-names.js';
+import type { DiscoveryManifestConditions } from '../execution/manifest.js';
+import { moveAddress, type MoveAddress } from './address.js';
 import { recheck } from './recheck.js';
 import { itemsWith, type RecheckResult } from './result.js';
 
 /** The page with the result, beside the report of the walk. */
 const RECHECK_FILE = 'check.html';
+
+export type RecheckLogin = Pick<RunOptions, 'email' | 'password' | 'loginUrl' | 'storageStatePath' | 'accounts'>;
 
 export interface RecheckRequest {
   /** The directory of the walk. */
@@ -28,9 +32,8 @@ export interface RecheckRequest {
   url?: string;
   /** The address in the config, which has the keys that the files of a walk leave out. */
   configuredUrl?: string;
-  /** The login, the safety rules and the browser. The address in it does not count. */
-  options: RunOptions;
-  selection?: readonly number[];
+  /** A walk stores no login. Everything else is repeated the way the walk did it. */
+  login: RecheckLogin;
   launchOptions?: LaunchOptions;
   signal?: AbortSignal;
 }
@@ -47,13 +50,19 @@ export async function checkWalkAgain(
   request: RecheckRequest,
   redactorFor: (options: RunOptions) => Redactor,
 ): Promise<FinishedRecheck> {
-  const { options, selection, launchOptions, signal } = request;
+  const { login, launchOptions, signal } = request;
   const walk = readStoredWalk(request.walk);
   const url = addressToCheck(walk.manifest.url, request);
-  requireAccounts(walk.manifest.runs, accountsOf(options), 'checking it again');
-  const args = { ...options, ...loginsAt(options, moveAddress(walk.manifest.url, url)), url };
+  requireAccounts(walk.manifest.runs, accountsOf(login), 'checking it again');
+  const move = moveAddress(walk.manifest.url, url);
+  const args = {
+    ...defaultRunOptions(),
+    ...conditionsAt(walk.manifest.conditions, move),
+    ...loginAt(login, move),
+    url,
+  };
   const redactor = redactorFor(args);
-  const result = await recheck(walk, { args, selection, redactor, launchOptions, signal });
+  const result = await recheck(walk, { args, redactor, launchOptions, signal });
   const path = join(walk.directory, RECHECK_FILE);
   writeFileSync(path, renderRecheckPage(result));
   return { result, path };
@@ -77,17 +86,21 @@ function addressToCheck(stored: string, { url, configuredUrl }: RecheckRequest):
 }
 
 /** A login page on the address of the walk has moved together with the application. */
-function loginsAt(
-  { loginUrl, accounts }: RunOptions,
-  move: (address: string) => string,
-): Pick<RunOptions, 'loginUrl' | 'accounts'> {
+function loginAt({ loginUrl, accounts, email, password, storageStatePath }: RecheckLogin, move: MoveAddress) {
   const moved = (address: string | undefined) => address && move(address);
   return {
+    ...{ email, password, storageStatePath },
     loginUrl: moved(loginUrl),
     accounts: Object.fromEntries(
       Object.entries(accounts).map(([name, account]) => [name, { ...account, loginUrl: moved(account.loginUrl) }]),
     ),
-  };
+  } satisfies RecheckLogin;
+}
+
+/** What the walk was allowed to do holds at the address that is checked. Walks of older versions do not say it, and are
+ * repeated without changing anything. */
+function conditionsAt(conditions: DiscoveryManifestConditions | undefined, move: MoveAddress): Partial<RunOptions> {
+  return conditions ? mapStrings(conditions, move) : {};
 }
 
 /** What a CI run has to know: whether something stopped working, or may have. A problem that is still there was known. */

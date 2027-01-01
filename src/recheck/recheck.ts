@@ -28,8 +28,6 @@ import { entriesOf, flowIdOf, needsSecret, storedFlow, titleOf, type StoredFlow 
 export interface RecheckOptions {
   /** How to reach the application and what may be changed on it. Its `url` is the one to check. */
   args: RunOptions;
-  /** Which flows, by their number in the manifest; every one that a repetition can judge when not given. */
-  selection?: readonly number[];
   redactor: Redactor;
   launchOptions?: LaunchOptions;
   signal?: AbortSignal;
@@ -50,9 +48,9 @@ interface Plan {
 /** Repeats what a walk had confirmed, without a model, and says what of it is still so. */
 export async function recheck(walk: StoredWalk, options: RecheckOptions): Promise<RecheckResult> {
   const { manifest } = walk;
-  const { args, selection, signal } = options;
+  const { args, signal } = options;
   const startedAt = new Date().toISOString();
-  const { repeated, left } = planRecheck(walk, selection);
+  const { repeated, left } = planRecheck(walk);
   if (repeated.length === 0) throw new Error('This walk has confirmed nothing that could be checked again.');
   const move = moveAddress(manifest.url, args.url);
   const items: FoundItem[] = [];
@@ -88,14 +86,12 @@ const NO_CHECK = 'No check of the walk shows this problem, so only a person can 
 const SECRET_VALUE = 'It needs a value that the walk did not store, because it was secret.';
 
 /** What the walk had confirmed: the flows that work, the problems and the faulty pages. */
-function planRecheck(walk: StoredWalk, selection: readonly number[] | undefined): Plan {
+function planRecheck(walk: StoredWalk): Plan {
   const { flows } = walk.manifest;
-  const unknown = selection?.filter((id) => !flows.some((flow) => flow.id === id)) ?? [];
-  if (unknown.length > 0) throw new Error(`Unknown flow id(s): ${unknown.join(', ')}. Available: 1-${flows.length}.`);
   const plan: Plan = { repeated: [], left: [] };
   for (const flow of flows) {
     const confirmed = flow.replayConfirmed || flow.finding?.status === 'confirmed';
-    if ((selection && !selection.includes(flow.id)) || (!confirmed && !flow.pageFaults)) continue;
+    if (!confirmed && !flow.pageFaults) continue;
     const entries = entriesOf(walk, flow);
     if (flow.origin === 'derived') plan.left.push({ flow, reason: CHANGED_RESPONSE });
     else if (needsSecret(entries)) plan.left.push({ flow, reason: SECRET_VALUE });

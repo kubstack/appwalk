@@ -265,7 +265,7 @@ Up to 0.10.3 all tests were in one file, `discovered.spec.ts`, and `report.json`
 
 **Other data.** An application has other data after a while, and a copy of it may never have had the same. When a page shows something else in the place the failure is about, before the flow has saved anything itself, the result is **Cannot tell**, with both texts. An intended change of the application looks the same, so judge those by eye. What a flow changes itself, such as a total that goes up by one, is compared by how much it changed.
 
-These are not checked, and the page lists them with the reason: flows on a [changed server response](configuration.md#response-scenarios), problems that no check shows, and steps with a secret value that the walk did not store. Walks made before `check` existed have no record of their start page, or of faulty pages a flow came across, so those are left out. What is new in the application needs a new walk.
+These are not checked, and the page lists them with the reason: flows on a [changed server response](configuration.md#response-scenarios), problems that no check shows, and steps with a secret value that the walk did not store. Walks made before `check` existed have no record of their start page, of faulty pages a flow came across or of their safety settings, so the first two are left out and nothing is changed in the application. What is new in the application needs a new walk.
 
 | Exit code    | Meaning                                                                                          |
 | ------------ | ------------------------------------------------------------------------------------------------ |

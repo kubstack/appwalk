@@ -79,7 +79,7 @@ function judgeWorking(stored: StoredFlow, result: Repeated): Outcome {
 }
 
 function notSent(result: Repeated): string {
-  return `${limitedBySafety(result as ReplayResult)} Let it through the way the walk did, with --allow-destructive or a rule in the config.`;
+  return limitedBySafety(result as ReplayResult)!;
 }
 
 function compared({ checks }: StoredFlow, { steps }: Repeated, position: number): ComparedCheck {

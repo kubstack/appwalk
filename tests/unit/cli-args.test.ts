@@ -117,12 +117,12 @@ test('every option the parser accepts is in the usage text and nothing else is',
   for (const option of OPTIONS) for (const flag of option.flags) assert.ok(text.includes(flag), flag);
 });
 
-test('check takes the folder of a walk and where the application runs now', () => {
-  const args = parse(['check', './out/walk', '--url', URL, '--flows', '1,3', '--allow-destructive']).args!;
+test('check takes the folder of a walk, a login and where the application runs now, and nothing that would change the walk', () => {
+  const args = parse(['check', './out/walk', '--url', URL, '-e', 'a@b.test', '-p', 'x']).args!;
   assert.equal(args.command, 'check');
   assert.equal(args.url, './out/walk');
   assert.equal(args.checkedUrl, URL);
-  assert.deepEqual(args.flowSelection, [1, 3]);
-  refused(['check', './out/walk', '--model', 'x'], /--model/);
+  for (const option of ['--allow-destructive', '--browser', '--flows', '--model'])
+    refused(['check', './out/walk', option, '1'], new RegExp(`"${option}" does not apply to 'check'`));
   refused(['run', URL, '--url', URL], /--url/);
 });

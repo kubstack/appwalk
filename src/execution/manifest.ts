@@ -10,6 +10,7 @@ import type { ResponseFixture, ResponseVariant } from '../response/variants.js';
 import type { CreatedNumberSource } from '../verify/created-numbers.js';
 import type { LastingLocators } from '../verify/lasting-names.js';
 import type { PageFaultSighting } from '../verify/page-fault-sightings.js';
+import type { RunOptions } from './run-options.js';
 import { codegenStartUrl, fixtureBaseId } from './run-types.js';
 
 export interface DiscoveryManifestFlow {
@@ -56,12 +57,20 @@ export interface DiscoveryManifestPageFault extends PageFaultSighting {
   reported?: true;
 }
 
+/** How the walk used the application, and what it was allowed to do there, so that its steps are repeated the same way. */
+export type DiscoveryManifestConditions = Pick<
+  RunOptions,
+  'browserEngine' | 'allowDestructive' | 'allowOrigins' | 'loadOnlyFrom' | 'safetyRules' | 'uploadsDir'
+>;
+
 export interface DiscoveryManifest {
   version: 3;
   executionId?: string;
   url: string;
   createdAt: string;
   exhausted: boolean;
+  /** Not in the files of older versions. */
+  conditions?: DiscoveryManifestConditions;
   intent: {
     scope?: string;
     expectations: string[];

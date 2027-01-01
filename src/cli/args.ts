@@ -148,31 +148,18 @@ function fillFromConfig(args: CliArgs, config: AppwalkConfig, only?: ReadonlyArr
   Object.assign(args, Object.fromEntries(taken));
 }
 
-/** What the commands that go on from an earlier walk take from a config: the accounts, and the origins it allows. */
-const FOR_STORED_WALK = [
-  'allowOrigins',
-  'email',
-  'password',
-  'loginUrl',
-  'storageStatePath',
-  'accounts',
-] as const satisfies ReadonlyArray<keyof RunOptions>;
+/** Every login, none of which a walk stores. */
+const LOGIN = ['email', 'password', 'loginUrl', 'storageStatePath', 'accounts'] as const satisfies ReadonlyArray<
+  keyof RunOptions
+>;
 
 export function applyConfigGenerationInputs(args: CliArgs, config: AppwalkConfig): void {
-  fillFromConfig(args, config, FOR_STORED_WALK);
+  fillFromConfig(args, config, [...LOGIN, 'allowOrigins']);
 }
 
-/** A check opens the application too, so it also takes the browser, the files and what may be changed there. */
-export function applyConfigCheckInputs(args: CliArgs, config: AppwalkConfig): void {
-  fillFromConfig(args, config, [
-    ...FOR_STORED_WALK,
-    'browserEngine',
-    'allowDestructive',
-    'safetyRules',
-    'safetyConfigPath',
-    'loadOnlyFrom',
-    'uploadsDir',
-  ]);
+/** A check repeats what the walk did the way it did it, so a config can only give it the login. */
+export function applyConfigLogin(args: CliArgs, config: AppwalkConfig): void {
+  fillFromConfig(args, config, LOGIN);
 }
 
 export function applyConfig(args: CliArgs): CliArgs {

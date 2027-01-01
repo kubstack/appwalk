@@ -79,7 +79,7 @@ export async function navigateOrLogin(
 }
 
 /** The URL rules of the options and those of the file they name, taken together. */
-function loadSafetyConfig({ safetyRules, safetyConfigPath }: RunOptions): SafetyConfig | undefined {
+export function loadSafetyConfig({ safetyRules, safetyConfigPath }: RunOptions): SafetyConfig | undefined {
   if (!safetyConfigPath) return safetyRules;
   const file = JSON.parse(readFileSync(safetyConfigPath, 'utf-8')) as SafetyConfig;
   if (!safetyRules) return file;
