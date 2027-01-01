@@ -25,5 +25,8 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ fromJSON(steps.release.outputs.pr).number }}
-        run: gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/assignees" -f "assignees[]=kubzej" --silent
+          # Parsed in the script: fromJSON here runs even when the step is skipped, and fails on an empty output.
+          RELEASE_PR: ${{ steps.release.outputs.pr }}
+        run: |
+          number=$(jq -er .number <<< "$RELEASE_PR")
+          gh api "repos/$GITHUB_REPOSITORY/issues/$number/assignees" -f "assignees[]=kubzej" --silent
