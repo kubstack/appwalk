@@ -4,7 +4,6 @@ import { createInterface } from 'node:readline';
 import { text as readText } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { resolve } from 'node:path';
-import { readStoredWalk } from '../execution/stored-walk.js';
 import { EXIT_CODES } from '../exit-codes.js';
 import {
   checkedWalk,
@@ -140,6 +139,8 @@ async function prepare(settings: Record<string, unknown>, prepared?: WalkFiles):
 async function check(folder: string | undefined, settings: Record<string, unknown>): Promise<Answer> {
   if (!folder) throw new Error('Name the folder of the earlier walk, the one with its report.html.');
   const checks = resolve(folder);
+  // Reading a walk loads the browser library, which the other commands do without.
+  const { readStoredWalk } = await import('../execution/stored-walk.js');
   const { url } = planCheck(settings, readStoredWalk(checks).manifest.url);
   await assertSiteAllowed(url);
   removeOldWalks(({ mailbox }) => isWalkRunning(mailbox));
