@@ -80,7 +80,7 @@ export function stepStatement({ toolCall, result }: EvidenceEntry, setup: TestSe
           : `'${escapeJsString(input.value as string)}'`
       });`;
     case 'pressKey':
-      return `await ${locatorExpr()}.press('${escapeJsString(input.key as string)}');`;
+      return `await pressKey(${locatorExpr()}, '${escapeJsString(input.key as string)}');`;
     case 'check':
       return `await ${locatorExpr()}.check();`;
     case 'uncheck':
@@ -194,7 +194,7 @@ export function stepStatement({ toolCall, result }: EvidenceEntry, setup: TestSe
       return (
         `await page.route('` +
         pattern +
-        `', async (route) => { await new Promise((resolve) => setTimeout(resolve, ${delayMs})); await route.continue(); await page.unroute('` +
+        `', async (route) => { requests.held(route.request()); await new Promise((resolve) => setTimeout(resolve, ${delayMs})); requests.released(route.request()); await route.continue(); await page.unroute('` +
         pattern +
         `'); });`
       );
