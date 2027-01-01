@@ -24,35 +24,56 @@ export interface ObservedAction {
  *
  * It goes only by what the actions came to, not by the name of a framework or by what a request says. An action counts
  * when it was stopped and the page then did not move at all. Where the page went on, the stopped request may have been
- * mere statistics, so that action is left out, and one that did get an answer speaks against it.
+ * mere statistics, so that action is left out, and one that did get an answer speaks against it. Opening a page without
+ * such a request speaks against it too: the application has other ways to show something.
  */
 export class SharedAddress {
   private readonly stuck = new Map<string, Set<string>>();
+  /** What was stopped at each action that opened another address. */
+  private readonly moves: string[][] = [];
   private answered = 0;
 
   constructor(private readonly origins: ReadonlySet<string>) {}
 
   observe({ toolCall, notSent, network, before, after }: ObservedAction): void {
-    const moved = before.url !== after.url;
-    const gotAnswer = network.some(
-      ({ fromScript, status, url }) => fromScript && status !== undefined && isFlowRequest(url, this.origins),
-    );
-    if (moved || gotAnswer) {
+    const stopped = notSent.filter((request) => isFlowRequest(addressOf(request), this.origins));
+    if (this.gotAnswer(network)) {
       this.answered += 1;
       return;
     }
-    if (before.snapshot !== after.snapshot) return;
+    if (before.url !== after.url) {
+      this.moves.push(stopped);
+      return;
+    }
+    // Of several addresses nobody can tell which one the action needed, and which one only counts the visits.
+    if (before.snapshot !== after.snapshot || stopped.length !== 1) return;
+    const [request] = stopped as [string];
     const action = `${toolCall.name} ${JSON.stringify(toolCall.input)}`;
-    for (const request of notSent) this.stuck.set(request, (this.stuck.get(request) ?? new Set()).add(action));
+    this.stuck.set(request, (this.stuck.get(request) ?? new Set()).add(action));
   }
 
   /** The request that most of the actions needed ("POST" and the address), once enough of them show it. */
   get found(): string | undefined {
     for (const [request, actions] of this.stuck) {
-      if (actions.size >= ENOUGH_ACTIONS && actions.size > this.answered) return request;
+      const against = this.answered + this.moves.filter((stopped) => !stopped.includes(request)).length;
+      if (actions.size >= ENOUGH_ACTIONS && actions.size > against) return request;
     }
     return undefined;
   }
+
+  /** Whether a script got something from the application. A service worker that passes on the page itself is none. */
+  private gotAnswer(network: readonly NetworkEntry[]): boolean {
+    const documents = new Set(network.filter(({ fromScript }) => !fromScript).map(({ url }) => url));
+    return network.some(
+      ({ fromScript, status, url }) =>
+        fromScript && status !== undefined && !documents.has(url) && isFlowRequest(url, this.origins),
+    );
+  }
+}
+
+/** The address in a request written as "POST" and the address. */
+function addressOf(request: string): string {
+  return request.slice(request.indexOf(' ') + 1);
 }
 
 /** What the agent is told, so that it spends its actions on what can still be judged. */
