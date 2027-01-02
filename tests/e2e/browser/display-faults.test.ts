@@ -99,9 +99,9 @@ const ELEMENTS: Array<{ what: string; html: string; faults: Fault[] }> = [
     faults: [],
   },
   {
-    what: 'a text under a header that stays in view',
+    what: 'a text under a header that stays in view, at the very top of the page',
     html: '<header style="position: fixed; inset: 0 0 auto; height: 60px; background: #fff"></header><p id="it">Bulk</p>',
-    faults: [],
+    faults: ['covered'],
   },
   ...Object.entries({
     'a button with an icon': `<button id="it" aria-label="Next" style="width: 60px; height: 40px">${ICON}</button>`,
@@ -239,6 +239,72 @@ const PLACES: Array<{ what: string; html: string; faults: Fault[] }> = [
 
 test('what has to be scrolled to is told from what cannot be seen at all', async () => {
   for (const { what, html, faults } of PLACES) assert.deepEqual(await faultsOf(html), faults, what);
+});
+
+const SAVE = '<button id="it" style="display: block; width: 120px; height: 40px">Save</button>';
+const TALL = '<div style="height: 1500px"></div>';
+const fixedTo = (edge: string, content = 'Bar', attributes = '') =>
+  `<div ${attributes} style="position: fixed; left: 0; right: 0; ${edge}: 0; height: 70px; background: #ddd">${content}</div>`;
+const BARS: Array<{ what: string; html: string; covered: boolean }> = [
+  { what: 'the last button under a bar at the bottom', html: TALL + SAVE + fixedTo('bottom'), covered: true },
+  { what: 'the first button under a bar at the top', html: SAVE + TALL + fixedTo('top'), covered: true },
+  {
+    what: 'the last button of a list that scrolls by itself',
+    html: `<div style="height: 100vh; overflow: auto">${TALL}${SAVE}</div>${fixedTo('bottom')}`,
+    covered: true,
+  },
+  {
+    what: 'a button of one bar under another bar',
+    html: `<div style="position: fixed; bottom: 0; left: 0">${SAVE}</div>${fixedTo('bottom')}`,
+    covered: true,
+  },
+  { what: 'a button that scrolls out from under a bar', html: SAVE + TALL + fixedTo('bottom'), covered: false },
+  {
+    what: 'a button with room left for the bar',
+    html: `<div style="padding-bottom: 80px">${TALL}${SAVE}</div>${fixedTo('bottom')}`,
+    covered: false,
+  },
+  {
+    what: 'a button under the column of a table that stays in view',
+    html: `<div id="table" style="width: 300px; overflow: auto"><div style="display: flex; width: 900px">
+      <div style="position: sticky; left: 0; min-width: 140px; height: 40px; background: #fff">Name</div>
+      ${SAVE}</div></div><script>table.scrollLeft = 130</script>`,
+    covered: false,
+  },
+  {
+    what: 'a bar that lets the pointer through',
+    html: TALL + SAVE + fixedTo('bottom').replace('style="', 'style="pointer-events: none; '),
+    covered: false,
+  },
+  { what: 'an open menu', html: TALL + SAVE + fixedTo('bottom', 'Menu', 'role="menu"'), covered: false },
+  {
+    what: 'a bar that a script hides on the way down',
+    html: `${TALL}${SAVE}${fixedTo('bottom', 'Bar', 'id="bar"')}<script>
+      addEventListener('scroll', () => { bar.style.display = scrollY > 300 ? 'none' : 'block' })</script>`,
+    covered: false,
+  },
+  {
+    what: 'an article longer than the screen under a header',
+    html: `${fixedTo('top')}<article id="it">${LINES.repeat(5)}</article>`,
+    covered: false,
+  },
+];
+
+test('a bar covers what no scrolling brings out from under it', async () => {
+  for (const { what, html, covered } of BARS) {
+    const faults = await faultsOf(`<style>body { margin: 0 }</style>${html}`);
+    assert.equal(faults.includes('covered'), covered, what);
+    assert.equal(await page.evaluate(() => scrollY), 0, `${what}: the page is back where it was`);
+  }
+});
+
+test('the cover names the bar, and a look at the whole screen leaves it out', async () => {
+  await page.setContent(SAVE + TALL + fixedTo('top', 'Free delivery'));
+  assert.equal(
+    await displayFaultsOf(page.locator('#it')),
+    'covered (by <div> "Free delivery", wherever the page is scrolled)',
+  );
+  assert.deepEqual(await shownDisplayFaults(page), []);
 });
 
 test('a button that only shows under the mouse is not seen, but nothing cuts it either', async () => {
