@@ -6,7 +6,7 @@
 
 **With the plugin**, ask in your own words, such as "Find bugs on https://your-app.example". Add it once. In Claude it is then there in chats, in Cowork and in Claude Code:
 
-- In Claude on the web or in the desktop app: open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready. Turn on **Sync automatically** to get new versions.
+- In Claude on the web or in the desktop app: open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL, turn on **Sync automatically** to get new versions, and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready.
 - In Claude Code: `/plugin install appwalk --marketplace kubstack/appwalk`
 - In ChatGPT, on a computer: download `appwalk-plugin.zip` under Assets of the [latest release](https://github.com/kubstack/appwalk/releases/latest). Open [Plugins](https://chatgpt.com/plugins), choose **Add > Upload plugin archive**, select the zip, click **Add plugin** and connect it.
 
