@@ -486,6 +486,30 @@ describe('appwalk chat', { concurrency: true }, () => {
     });
   });
 
+  test(
+    'a computer without a browser gets the command for the right one instead of a setup',
+    { skip: process.platform !== 'linux' && 'pretends to be a Mac, which a real one with Chrome would not notice' },
+    async () => {
+      const asMac = "data:text/javascript,Object.defineProperty(process,'platform',{value:'darwin'})";
+      const variables = {
+        NODE_OPTIONS: `--import=${asMac}`,
+        // What runs the TypeScript sources is a program for the real system.
+        ESBUILD_BINARY_PATH: resolve(`node_modules/@esbuild/linux-${process.arch}/bin/esbuild`),
+        PATH: '/nowhere',
+        PLAYWRIGHT_BROWSERS_PATH: '/nowhere',
+      };
+      await withChat(async ({ site, call }) => {
+        const settings = { url: `${site}/`, runs: [{ persona: 'noah' }] };
+        const { text, failed } = await call('prepare', JSON.stringify(settings));
+        assert.equal(failed, true);
+        const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+        const command = `npx -p @kubstack/appwalk@${version} -- playwright install chromium`;
+        assert.ok(text.startsWith('No browser was found') && text.includes(`\`${command}\``), text);
+        assert.match((await call('start')).text, /Nothing is prepared/);
+      }, variables);
+    },
+  );
+
   test('a site the network forbids gets the steps to allow it instead of a setup', async () => {
     const proxy = createServer();
     let status = 403;

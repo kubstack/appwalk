@@ -1,8 +1,8 @@
 # Troubleshooting
 
-## `browserType.launch: Executable doesn't exist at .../chrome-headless-shell...`
+## `The chromium browser that Appwalk needs is not installed`
 
-The installed browser build doesn't match the Playwright version Appwalk depends on. This usually happens when the browser was installed with a bare `npx playwright install`, which can resolve a different (often newer) Playwright version than the one bundled with Appwalk. Reinstall using Appwalk's own resolved Playwright version instead:
+Up to version 0.11.0 the message is `browserType.launch: Executable doesn't exist at ...`. Either no browser was installed yet, or the installed browser build doesn't match the Playwright version Appwalk depends on. The second usually happens when the browser was installed with a bare `npx playwright install`, which can resolve a different (often newer) Playwright version than the one bundled with Appwalk. Install it using Appwalk's own resolved Playwright version instead:
 
 ```bash
 npx -p @kubstack/appwalk -- playwright install chromium

@@ -16,6 +16,7 @@ import { platform, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { chromium, type LaunchOptions } from 'playwright';
+import { installCommand } from '../browser/missing-browser.js';
 import { appLogger } from '../logging/logger-state.js';
 import { environmentProxy } from './proxy.js';
 
@@ -26,11 +27,36 @@ const NPM_BROWSER = '@sparticuz/chromium';
 const NPM_BROWSER_VERSION = '158.0.1';
 const LAUNCH_TIMEOUT_MS = 20_000;
 
+/** What to do where Appwalk cannot install a browser by itself. */
+const NO_BROWSER = `No browser was found, so Appwalk cannot open the site. Install one with \`${installCommand('chromium')}\`, then use the same command of Appwalk again.`;
+
 /** How to start a browser that works here, with the network and the certificates of this environment. It is tried first,
  * because an installed browser does not have to run. `folder` is the walk's own, for what its browser needs. */
 export async function findBrowser(folder: string): Promise<LaunchOptions> {
   const network = networkOptions(folder);
-  const installed: LaunchOptions[] = [
+  const installed = await installedBrowser(network, (problem) => appLogger.info(problem));
+  if (installed) return installed;
+  if (!canInstallBrowser()) throw new Error(NO_BROWSER);
+  const options = { ...network, executablePath: await browserFromNpm() };
+  if (await starts(options, (problem) => appLogger.info(problem))) return options;
+  throw new Error('No browser starts in this environment, so Appwalk cannot run here. Tell the user.');
+}
+
+/** Throws when a walk could not get a browser here, before anybody spends time on a setup for it. Where the walk can
+ * install one by itself, nothing is tried. */
+export async function assertBrowserAvailable(): Promise<void> {
+  if (!canInstallBrowser() && !(await installedBrowser())) throw new Error(NO_BROWSER);
+}
+
+/** The npm package has a browser for Linux only. */
+const canInstallBrowser = (): boolean => platform() === 'linux';
+
+/** The first browser on this computer that starts. `report` is told why the others do not. */
+async function installedBrowser(
+  network: LaunchOptions = {},
+  report?: (problem: string) => void,
+): Promise<LaunchOptions | undefined> {
+  const browsers: LaunchOptions[] = [
     {},
     { channel: 'chrome' },
     ...INSTALLED_BROWSERS.flatMap((name) => {
@@ -38,19 +64,14 @@ export async function findBrowser(folder: string): Promise<LaunchOptions> {
       return executablePath ? [{ executablePath }] : [];
     }),
   ];
-  for (const browser of installed) {
+  for (const browser of browsers) {
     const options = { ...network, ...browser };
-    if (await starts(options)) return options;
+    if (await starts(options, report)) return options;
   }
-  if (platform() !== 'linux') {
-    throw new Error('No browser was found. Install one with `npx playwright install chromium`, then start again.');
-  }
-  const options = { ...network, executablePath: await browserFromNpm() };
-  if (await starts(options)) return options;
-  throw new Error('No browser starts in this environment, so Appwalk cannot run here. Tell the user.');
+  return undefined;
 }
 
-async function starts(options: LaunchOptions): Promise<boolean> {
+async function starts(options: LaunchOptions, report?: (problem: string) => void): Promise<boolean> {
   try {
     const browser = await chromium.launch({ ...options, timeout: LAUNCH_TIMEOUT_MS });
     try {
@@ -62,7 +83,7 @@ async function starts(options: LaunchOptions): Promise<boolean> {
     return true;
   } catch (error) {
     const [reason] = (error as Error).message.split('\n');
-    appLogger.info(`Browser ${options.executablePath ?? options.channel ?? 'of Playwright'} does not start: ${reason}`);
+    report?.(`Browser ${options.executablePath ?? options.channel ?? 'of Playwright'} does not start: ${reason}`);
     return false;
   }
 }

@@ -501,13 +501,10 @@ export class Exploration {
     const finalText = text.trim() ? this.redactor.text(text) : undefined;
     await this.record({ finalText, result: await toStepResult(this.page, this.redactor) }, flow);
     const retained = `before the next flow was completed; retained ${this.flows.length} completed flow(s)`;
-    logger?.warn(
-      exhausted
-        ? `    Exploration reached the action budget ${retained}`
-        : this.flows.length > 0
-          ? `    Exploration ended ${retained}`
-          : '    Exploration stopped before completing a flow',
-    );
+    if (exhausted) logger?.warn(`    Exploration reached the action budget ${retained}`);
+    else if (this.flows.length === 0) logger?.warn('    Exploration stopped before completing a flow');
+    // An agent that did nothing since its last flow is done, not stopped in the middle of something.
+    else if (this.actionCount > flow.actionsBefore) logger?.warn(`    Exploration ended ${retained}`);
     logger?.debug('exploration.agent_stopped', 'Agent returned text without calling flowComplete', {
       flowIndex: flow.index,
       actionCount: this.actionCount,

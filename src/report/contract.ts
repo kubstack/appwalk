@@ -1,10 +1,10 @@
 import type { FlowOutcome } from '../agent/loop-types.js';
 import type { ExpectationAssertion, ExpectationStatus } from '../types.js';
 import { EXIT_CODES } from '../exit-codes.js';
-import { isApplicationError } from '../evidence/application-error.js';
 import type { ReportCoverage } from './coverage.js';
+import { applicationErrorCount, coverageGaps } from './coverage-gaps.js';
 import { expectationResults } from './expectation-results.js';
-import { unverified } from './unverified.js';
+import { plural } from './html-report-format.js';
 
 type ExecutionOutcome = 'passed' | 'findings' | 'inconclusive' | 'failed' | 'cancelled';
 
@@ -16,8 +16,6 @@ export interface OutcomeDescription {
   label: string;
 }
 
-const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
-
 /** The causes buildExecutionReport found for an inconclusive outcome, named one by one. */
 function inconclusiveCauses(report: ExecutionReport): string {
   const { summary } = report;
@@ -26,20 +24,8 @@ function inconclusiveCauses(report: ExecutionReport): string {
   const repeated = report.runs.flatMap((run) => run.flows).filter((flow) => flow.repeatedWithout).length;
   if (summary.replayConfirmed === 0) causes.push('nothing replay-confirmed');
   if (repeated > 0) causes.push(`${plural(repeated, 'flow')} repeated with requests that were not sent`);
-  const { notFinished, expectations } = unverified(report.runs);
-  if (notFinished.length > 0) causes.push(`a part of the scope not finished in ${plural(notFinished.length, 'run')}`);
-  if (expectations.length > 0) causes.push(`${plural(expectations.length, 'expectation')} not verified`);
-  const exhaustedRuns = report.runs.filter((run) => run.exhausted).length;
-  const coverage = [
-    exhaustedRuns > 0 ? `the action budget ran out in ${plural(exhaustedRuns, 'run')}` : undefined,
-    summary.safetyBlockedRequests > 0
-      ? `${plural(summary.safetyBlockedRequests, 'request')} blocked by the safety policy`
-      : undefined,
-    summary.runtimeErrors > 0 ? plural(summary.runtimeErrors, 'runtime error') : undefined,
-  ].filter((cause) => cause !== undefined);
-  if (coverage.length > 0) causes.push(`coverage incomplete: ${coverage.join(', ')}`);
-  else if (summary.coverageIncomplete && notFinished.length + expectations.length === 0)
-    causes.push('coverage incomplete');
+  const gaps = coverageGaps(report.runs);
+  if (gaps.length > 0) causes.push(`coverage incomplete: ${gaps.join(', ')}`);
   return causes.length > 0 ? causes.join('; ') : 'see the issues in the report';
 }
 
@@ -509,23 +495,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
   const errors = runs.filter((run) => Boolean(run.error)).length;
   const safetyBlockedRequests = runs.reduce((total, run) => total + run.safety.blockedRequests, 0);
   const redirectedPastRules = runs.reduce((total, run) => total + run.safety.redirectedPastRules, 0);
-  const runtimeErrors = runs.reduce(
-    (total, run) =>
-      total + run.runtimeErrors.filter(isApplicationError).reduce((count, error) => count + error.occurrences, 0),
-    0,
-  );
-  const { notFinished, expectations: openExpectations } = unverified(runs);
-  const coverageIncomplete =
-    notFinished.length + openExpectations.length > 0 ||
-    runs.some(
-      (run) =>
-        run.exhausted ||
-        run.stopReason === 'cancelled' ||
-        Boolean(run.error) ||
-        run.browserLosses?.some(({ phase }) => phase === 'exploration') ||
-        run.safety.blockedRequests > 0 ||
-        run.runtimeErrors.some(isApplicationError),
-    );
+  const coverageIncomplete = coverageGaps(runs).length > 0;
   const flowsFound = runs.reduce((total, run) => total + run.flowsFound, 0);
   const replayConfirmed = runs.reduce((total, run) => total + run.replayConfirmed, 0);
   const cancelled = runs.some((run) => run.stopReason === 'cancelled');
@@ -565,7 +535,7 @@ export function buildExecutionReport(input: ExecutionReportInput): ExecutionRepo
       cancelled,
       safetyBlockedRequests,
       redirectedPastRules,
-      runtimeErrors,
+      runtimeErrors: applicationErrorCount(runs),
     },
     issues: input.issues ?? [],
     runs,

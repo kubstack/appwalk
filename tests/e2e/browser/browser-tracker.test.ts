@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -53,6 +54,31 @@ test('a browser started by reopenBrowser is closed even when nobody kept hold of
     assert.equal(replacement.isConnected(), false);
   } finally {
     await replacement.close().catch(() => undefined);
+  }
+});
+
+test('a browser that is not installed is told with the command for the right build', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+  const folder = mkdtempSync(join(tmpdir(), 'appwalk-no-browser-'));
+  try {
+    // Playwright reads where its browsers are when it is loaded, so this runs as a program of its own.
+    const { stdout, stderr } = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'src/cli/index.ts', 'explore', 'http://127.0.0.1:9/', '--browser', 'firefox'].concat([
+        '--provider',
+        'anthropic',
+        '--model',
+        'none',
+        '--output',
+        folder,
+      ]),
+      { encoding: 'utf8', env: { ...process.env, ANTHROPIC_API_KEY: 'none', PLAYWRIGHT_BROWSERS_PATH: folder } },
+    );
+    const printed = stdout + stderr;
+    assert.ok(printed.includes(`\`npx -p @kubstack/appwalk@${version} -- playwright install firefox\``), printed);
+    assert.doesNotMatch(printed, /npx playwright install/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });
 

@@ -26,7 +26,7 @@ import type { LlmProvider } from '../providers/provider.js';
 import { RedactingProvider } from '../providers/redacting.js';
 import { RunSession } from './run-session.js';
 import type { ConfirmedFlow, ConfirmedPageFault, FlowFinding, RuntimeErrorPhaseEntry } from './run-types.js';
-import { emptySafety, runOutcome, summarizeSafety, summarizeRuntimeErrors } from './run-summaries.js';
+import { emptySafety, summarizeSafety, summarizeRuntimeErrors } from './run-summaries.js';
 
 export { personaContextOptions } from './browser-lifecycle.js';
 export {
@@ -345,19 +345,6 @@ export async function exploreRuns(
             pageFaults: run.pageFaults.length,
           },
         );
-        if (runOutcome(run).stopReason !== 'completed') {
-          const reason =
-            runOutcome(run).stopReason === 'budget_exhausted'
-              ? 'the action budget was exhausted'
-              : runOutcome(run).stopReason === 'no_progress'
-                ? 'exploration stopped after repeated no-progress attempts'
-                : runOutcome(run).stopReason === 'error'
-                  ? 'exploration stopped because of an error'
-                  : runOutcome(run).stopReason === 'cancelled'
-                    ? 'the execution was cancelled'
-                    : 'exploration ended before the next flow was completed';
-          batchRunLogger.warn(`Coverage incomplete: ${reason}`);
-        }
         if (run.discovery?.error) driver?.runFailed?.(personaLabel, redactor.text(run.discovery.error));
         return run;
       } catch (error) {
