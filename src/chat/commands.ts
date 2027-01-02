@@ -35,7 +35,7 @@ const WALK_IS_GONE =
 export async function runChatCommand([command, ...rest]: string[]): Promise<number> {
   if (command === WALK_COMMAND) {
     const files = findWalk(rest[0]);
-    // Only this command needs the browser. The others stay quick to start without it.
+    // Only this command keeps a browser. Those during the walk stay quick to start without its library.
     const { runWalkProcess } = await import('./walk-process.js');
     await runWalkProcess(readSetup(files), files);
     return EXIT_CODES.success;
@@ -123,8 +123,11 @@ async function jsonFrom(argument = '{}'): Promise<Record<string, unknown>> {
 
 /** Prepares a new walk, or changes the setup of one that was prepared before. */
 async function prepare(settings: Record<string, unknown>, prepared?: WalkFiles): Promise<Answer> {
-  // Comes first: with a site that is not allowed, whatever else is missing does not matter yet.
+  // These come first: without the site or a browser, whatever else is missing does not matter yet.
   if (typeof settings.url === 'string' && URL.canParse(settings.url)) await assertSiteAllowed(settings.url);
+  // Loads the browser library, which the commands during a walk do without.
+  const { assertBrowserAvailable } = await import('./browser.js');
+  await assertBrowserAvailable();
   const files = prepared ?? newWalk();
   const setup = describeSetup(planWalk(settings, files.session), settings);
   removeOldWalks(({ mailbox }) => isWalkRunning(mailbox));
