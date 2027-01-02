@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.11.0](https://github.com/kubstack/appwalk/compare/v0.10.3...v0.11.0) (2027-01-02)
+
+
+### Changed behaviour
+
+* The generated tests are in two files instead of `discovered.spec.ts`: `working.spec.ts` has the tests of what worked, `broken.spec.ts` those of the problems, which fail until the problem is fixed. To run both at once, add `--workers=1`. In `report.json` they are in `artifacts.tests`, which replaces `artifacts.testSuite`. See [Two files with tests](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#two-files-with-tests).
+* A persona that finished everything the scope asked for no longer counts as unfinished because it could not start one more flow. A run that ended with exit code `3` only because of that now ends with `0`.
+
+
+### Features
+
+* check a walk again without a model, and keep tests of problems apart ([#192](https://github.com/kubstack/appwalk/issues/192), [#197](https://github.com/kubstack/appwalk/issues/197)) ([3ef34db](https://github.com/kubstack/appwalk/commit/3ef34db6344512eaaab2c1a45d02d97f9ff491d5))
+* show the plugin in ChatGPT with its icon, and attach it to each release as a zip ([#194](https://github.com/kubstack/appwalk/issues/194)) ([1434dab](https://github.com/kubstack/appwalk/commit/1434dabdd9c528851177689e28a894751c711d2c))
+
+
+### Bug Fixes
+
+* count a persona that finished the whole scope as finished ([#196](https://github.com/kubstack/appwalk/issues/196)) ([98ec126](https://github.com/kubstack/appwalk/commit/98ec1262768698435777e63f3a52c9f6a35a1f63))
+
 ## [0.10.3](https://github.com/kubstack/appwalk/compare/v0.10.2...v0.10.3) (2027-01-01)
 
 
