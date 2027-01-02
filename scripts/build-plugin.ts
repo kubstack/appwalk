@@ -29,6 +29,38 @@ const MANIFEST = {
   privacyPolicyUrl: 'https://appwalk.dev/privacy',
 };
 
+// ChatGPT reads an icon, a website and a category only from a manifest in the portable format, which lies in the root.
+// What the two have in common is taken from the one for Claude: https://developers.openai.com/plugins/build/plugins
+const PORTABLE_MANIFEST = {
+  $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+  name: MANIFEST.name,
+  version: MANIFEST.version,
+  description: MANIFEST.description,
+  author: MANIFEST.author,
+  homepage: MANIFEST.homepage,
+  repository: MANIFEST.repository,
+  license: MANIFEST.license,
+  keywords: MANIFEST.keywords,
+  extensions: {
+    'com.openai': {
+      interface: {
+        displayName: MANIFEST.displayName,
+        shortDescription: 'Find bugs in your web app', // at most 30 characters
+        longDescription: MANIFEST.description,
+        developerName: MANIFEST.author.name,
+        category: 'Developer Tools',
+        capabilities: [],
+        websiteURL: MANIFEST.homepage,
+        supportURL: MANIFEST.supportUrl,
+        privacyPolicyURL: MANIFEST.privacyPolicyUrl,
+        defaultPrompt: ['Find bugs on https://your-app.example'],
+        composerIcon: './assets/icon.png',
+        logo: './assets/icon.png',
+      },
+    },
+  },
+};
+
 const SKILL = {
   name: 'walk',
   description:
@@ -44,11 +76,14 @@ export function buildPlugin(directory: string, appwalkPackage = `${packageJson.n
   };
   rmSync(directory, { recursive: true, force: true });
   write('.claude-plugin/plugin.json', `${JSON.stringify(MANIFEST, null, 2)}\n`);
+  write('plugin.json', `${JSON.stringify(PORTABLE_MANIFEST, null, 2)}\n`);
   write(
     `skills/${SKILL.name}/SKILL.md`,
     `---\n${stringify(SKILL, { lineWidth: 0 })}---\n\n${guideText(appwalkPackage)}\n`,
   );
-  cpSync(join(root, 'plugin/icon.png'), join(directory, MANIFEST.icon));
+  for (const icon of [MANIFEST.icon, PORTABLE_MANIFEST.extensions['com.openai'].interface.logo]) {
+    cpSync(join(root, 'plugin/icon.png'), join(directory, icon));
+  }
   cpSync(join(root, 'plugin/README.md'), join(directory, 'README.md'));
   cpSync(join(root, 'LICENSE'), join(directory, 'LICENSE'));
 }
