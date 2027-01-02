@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.12.0](https://github.com/kubstack/appwalk/compare/v0.11.0...v0.12.0) (2027-01-02)
+
+
+### Features
+
+* restore the data before every flow ([#180](https://github.com/kubstack/appwalk/issues/180)) ([054032b](https://github.com/kubstack/appwalk/commit/054032b7a6ee4bdf848f290d67517ba98ba646f2)), refs [#178](https://github.com/kubstack/appwalk/issues/178)
+
+
+### Bug Fixes
+
+* give the right command when a browser is missing, and in a chat before the setup ([#204](https://github.com/kubstack/appwalk/issues/204)) ([38353e2](https://github.com/kubstack/appwalk/commit/38353e21706affba5f97992e7ffb5e4f47477fc3))
+* keep the permissions of the Playwright config in generated tests ([#206](https://github.com/kubstack/appwalk/issues/206)) ([a402341](https://github.com/kubstack/appwalk/commit/a40234145d7cef1a8d84a3cd727682f654481916))
+* say in the log that coverage is incomplete only when the report does ([#205](https://github.com/kubstack/appwalk/issues/205)) ([2f1d52d](https://github.com/kubstack/appwalk/commit/2f1d52de513e0840dbdfbc5dc03b1f484871e7e0))
+* tell that a button is covered when a fixed bar never leaves it ([#199](https://github.com/kubstack/appwalk/issues/199)) ([95e1896](https://github.com/kubstack/appwalk/commit/95e1896c9ac4d6d1c65bbaeed3bdc63e94183186))
+
 ## [0.11.0](https://github.com/kubstack/appwalk/compare/v0.10.3...v0.11.0) (2027-01-02)
 
 
