@@ -20,19 +20,19 @@ Built your app with AI? AI personas use it like real people and show you what's 
 
 ## Get started
 
-**In Claude**, with your subscription, without an API key:
-
-1. Open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready. In Claude Code, run `/plugin install appwalk --marketplace kubstack/appwalk`.
-2. Ask in a new chat, in your own words, such as "Find bugs on https://your-app.example", or "Test only the checkout at https://your-app.example/cart".
-
-**In ChatGPT**, also with your subscription, just send:
+**In Claude or ChatGPT**, with your subscription, without an API key. Nothing to install, just send this in a new chat:
 
 ```text
 Test https://your-app.example with the npm package @kubstack/appwalk.
 Start by running: npx -y @kubstack/appwalk chat
 ```
 
-If the report file is missing at the end, ask for it.
+Only one part? Add it to the message, such as "Test only the checkout. The total should include shipping." If the report file is missing at the end, ask for it.
+
+**Testing more often? Add the plugin**, once. Then just ask in your own words, such as "Find bugs on https://your-app.example".
+
+- **Claude:** open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL, turn on **Sync automatically** to get new versions, and click **Sync**. Then open Appwalk in the list and click **Add** once more. In Claude Code, run `/plugin install appwalk --marketplace kubstack/appwalk`.
+- **ChatGPT:** on a computer, download `appwalk-plugin.zip` under Assets of the [latest release](https://github.com/kubstack/appwalk/releases/latest). Open [Plugins](https://chatgpt.com/plugins), choose **Add > Upload plugin archive**, select the zip, click **Add plugin** and connect it. It isn't in ChatGPT's own directory, so it doesn't update by itself: for a new version, download and upload it again.
 
 Test only apps you own or have permission to test. Appwalk has no telemetry: what it reads in your app goes to the AI you chose, and [nothing comes to us](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#where-your-data-goes).
 

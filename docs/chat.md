@@ -4,17 +4,19 @@
 
 ## Use it
 
-**With the plugin in Claude**, from Appwalk 0.10.0 on, ask in your own words, such as "Find bugs on https://your-app.example". Add it once, and it is there in chats, in Cowork and in Claude Code:
+**With the plugin**, ask in your own words, such as "Find bugs on https://your-app.example". Add it once. In Claude it is then there in chats, in Cowork and in Claude Code:
 
-- On the web or in the desktop app: open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready.
+- In Claude on the web or in the desktop app: open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL, turn on **Sync automatically** to get new versions, and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready.
 - In Claude Code: `/plugin install appwalk --marketplace kubstack/appwalk`
+- In ChatGPT, on a computer: download `appwalk-plugin.zip` under Assets of the [latest release](https://github.com/kubstack/appwalk/releases/latest). Open [Plugins](https://chatgpt.com/plugins), choose **Add > Upload plugin archive**, select the zip, click **Add plugin** and connect it.
 
-Each version of the plugin runs the version of Appwalk it was made for. A new release of Appwalk brings a new version of both.
+Each version of the plugin runs the version of Appwalk it was made for. A new release of Appwalk brings a new version of both. In ChatGPT the plugin is not in the official directory and does not update by itself: download and upload the new version again.
 
-**Without the plugin**, or in ChatGPT, write to the assistant, on the web or on a phone:
+**Without the plugin**, in Claude or ChatGPT, send this message, on the web or on a phone. There is nothing to add:
 
 ```text
-Use the npm package @kubstack/appwalk (npx -y @kubstack/appwalk chat) and test https://your-app.example
+Test https://your-app.example with the npm package @kubstack/appwalk.
+Start by running: npx -y @kubstack/appwalk chat
 ```
 
 Say how much to test, because the address is only where the personas start:
