@@ -129,7 +129,7 @@ Locator selection follows this order: `data-testid`, stable `id` or app-owned at
 
 The plugin brings Appwalk to an assistant without a prompt to copy. It has no code of its own: `scripts/build-plugin.ts` makes it from the guide of `appwalk chat` (`src/chat/guide.ts`), so the two never differ, and from `plugin/`, which holds the page and the icon of its listing. The guide is inside the plugin rather than read from the package, because a plugin directory has to see what the assistant is told to do.
 
-It names one exact version of the package. The guide and the program it describes therefore always belong together, also for users who have an older plugin. That is why the built plugin is not on `main`, where the guide is often ahead of the last release: the release workflow puts it on the branch `plugin` once the package is on npm. `.claude-plugin/marketplace.json` on `main` points there. See [Releasing](../.github/RELEASING.md).
+It names one exact version of the package. The guide and the program it describes therefore always belong together, also for users who have an older plugin. That is why the built plugin is not on `main`, where the guide is often ahead of the last release: the release workflow puts it on the branch `plugin` once the package is on npm, and attaches it to the GitHub Release as a zip for ChatGPT. `.claude-plugin/marketplace.json` on `main` points there. See [Releasing](../.github/RELEASING.md).
 
 ## Testing strategy
 
