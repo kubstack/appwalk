@@ -125,6 +125,8 @@ async function jsonFrom(argument = '{}'): Promise<Record<string, unknown>> {
 async function prepare(settings: Record<string, unknown>, prepared?: WalkFiles): Promise<Answer> {
   // These come first: without the site or a browser, whatever else is missing does not matter yet.
   if (typeof settings.url === 'string' && URL.canParse(settings.url)) await assertSiteAllowed(settings.url);
+  // Loads the browser library, which the commands during a walk do without.
+  const { assertBrowserAvailable } = await import('./browser.js');
   await assertBrowserAvailable();
   const files = prepared ?? newWalk();
   const setup = describeSetup(planWalk(settings, files.session), settings);
@@ -136,12 +138,6 @@ async function prepare(settings: Record<string, unknown>, prepared?: WalkFiles):
   };
 }
 
-/** Loads the browser library, which the commands during a walk do without. */
-async function assertBrowserAvailable(): Promise<void> {
-  const browser = await import('./browser.js');
-  await browser.assertBrowserAvailable();
-}
-
 /** Repeats what an earlier walk had confirmed. There is nothing to decide in it, so it starts at once. */
 async function check(folder: string | undefined, settings: Record<string, unknown>): Promise<Answer> {
   if (!folder) throw new Error('Name the folder of the earlier walk, the one with its report.html.');
@@ -150,7 +146,6 @@ async function check(folder: string | undefined, settings: Record<string, unknow
   const { readStoredWalk } = await import('../execution/stored-walk.js');
   const { url } = planCheck(settings, readStoredWalk(checks).manifest.url);
   await assertSiteAllowed(url);
-  await assertBrowserAvailable();
   removeOldWalks(({ mailbox }) => isWalkRunning(mailbox));
   const files = newWalk();
   saveSetup(files, { ...settings, checks });
