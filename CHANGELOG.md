@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.11.0](https://github.com/kubstack/appwalk/compare/v0.10.3...v0.11.0) (2027-01-02)
+
+
+### Features
+
+* check a walk again without a model, and keep tests of problems apart ([#192](https://github.com/kubstack/appwalk/issues/192)) ([3ef34db](https://github.com/kubstack/appwalk/commit/3ef34db6344512eaaab2c1a45d02d97f9ff491d5))
+* show the plugin in ChatGPT with its icon, and attach it to each release as a zip ([#194](https://github.com/kubstack/appwalk/issues/194)) ([1434dab](https://github.com/kubstack/appwalk/commit/1434dabdd9c528851177689e28a894751c711d2c))
+
+
+### Bug Fixes
+
+* count a persona that finished the whole scope as finished ([#196](https://github.com/kubstack/appwalk/issues/196)) ([98ec126](https://github.com/kubstack/appwalk/commit/98ec1262768698435777e63f3a52c9f6a35a1f63))
+* tell in a check that something that should not be shown is gone ([#197](https://github.com/kubstack/appwalk/issues/197)) ([e8e6d32](https://github.com/kubstack/appwalk/commit/e8e6d3246e280f46d10b9ba84bbbccd145e5e242))
+
 ## [0.10.3](https://github.com/kubstack/appwalk/compare/v0.10.2...v0.10.3) (2027-01-01)
 
 
