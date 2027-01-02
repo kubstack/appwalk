@@ -239,6 +239,7 @@ What else to know:
 - Personas go one after another, because they share the data. `maxConcurrentPersonas` above 1 is refused.
 - Run the generated tests with `--workers=1`, for the same reason. They contain the command and the path to its folder, so they need the project around them. [`generate`](commands.md#generate) and [`check`](commands.md#check) take the command from `--config`, because a walk does not store it.
 - What the last flow or test did stays in the application.
+- An expectation such as "the order is there exactly once" is reliable only when the data is restored. Otherwise the check can find the order of an earlier flow, although this flow ordered nothing.
 - Appwalk shows the command before it runs it, hides the passwords it knows in its output, and does not give it the key of the AI provider. Nothing from a page or from the AI gets into it.
 - It works only on the command line, not [in a chat](chat.md#settings), where an assistant writes the settings.
 
