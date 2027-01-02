@@ -75,7 +75,7 @@ async function runGeneratedSuite(
     response.end(APP_PAGE);
   },
   codegenOptions: Partial<CodegenOptions> = {},
-  packageJson?: { type?: string },
+  projectFiles: Record<string, string> = {},
 ): Promise<{ status: number | null; output: string; spec: string }> {
   const server = createServer(handler);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -83,7 +83,7 @@ async function runGeneratedSuite(
   // Below the repository so `playwright/test` resolves exactly as it does for a user with a local install.
   const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-run-'));
   try {
-    if (packageJson) writeFileSync(join(directory, 'package.json'), JSON.stringify(packageJson));
+    for (const [name, content] of Object.entries(projectFiles)) writeFileSync(join(directory, name), content);
     const flows = typeof flowsOrBuilder === 'function' ? flowsOrBuilder(url) : flowsOrBuilder;
     const suite = writeGeneratedSuite(directory, flows, { url, ...codegenOptions });
     writeFileSync(suite.specs[0]!.path, readFileSync(suite.specs[0]!.path, 'utf8') + '\n' + probe);
@@ -909,6 +909,48 @@ test('copy buttons work in generated tests, whichever context they run in', asyn
   assert.match(run.output, /3 passed/);
 });
 
+test('generated tests keep the permissions of the Playwright config they run with', async () => {
+  const steps = (url: string): EvidenceEntry[] => [
+    { ...entry('navigate', { url }), result: { url, snapshot: '' } },
+    entry('click', { locator: 'role=button[name="Nearest station"]' }),
+    entry('click', { locator: 'role=button[name="Copy"]' }),
+    ...['Found', 'Copied'].map((text, index): EvidenceEntry => {
+      const expectation = { expectationIndex: index + 1, assertion: 'visible', locator: `text="${text}"` } as const;
+      return {
+        ...entry('verifyExpectation', expectation),
+        result: { url, snapshot: '', expectation: { ...expectation, status: 'met', detail: '' } },
+      };
+    }),
+  ];
+  const run = await runGeneratedSuite(
+    (url) => [
+      { name: 'Finds the nearest station', entries: steps(url) },
+      { name: 'Finds it in a second tab', entries: [entry('openInNewTab'), ...steps(url)] },
+    ],
+    // Needs no page, so it also runs where the other browser is not installed.
+    `test('keeps the permissions in another browser', ({ permissions }) => expect(permissions).toEqual(['geolocation']));`,
+    (_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        `<button onclick="navigator.geolocation.getCurrentPosition(() => (this.textContent = 'Found'))">Nearest station</button>
+         <button onclick="navigator.clipboard.writeText('link').then(() => (this.textContent = 'Copied'))">Copy</button>`,
+      );
+    },
+    {},
+    {
+      'playwright.config.ts': `export default {
+        use: { permissions: ['geolocation'], geolocation: { latitude: 50.08, longitude: 14.43 } },
+        projects: [
+          { name: 'chromium', use: { browserName: 'chromium' }, grepInvert: /another browser/ },
+          { name: 'firefox', use: { browserName: 'firefox' }, grep: /another browser/ },
+        ],
+      };`,
+    },
+  );
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /3 passed/);
+});
+
 test('a test of a page the flow only opened passes when there are more records, and fails when they are gone', async () => {
   const observations = [
     { assertion: 'containsText', locator: 'main', value: '1 active · 3 archived' },
@@ -1170,7 +1212,7 @@ for (const packageJson of [{ type: 'commonjs' }, {}, { type: 'module' }]) {
           },
           uploadInputs: new UploadInputPolicy(inputs),
         },
-        packageJson,
+        { 'package.json': JSON.stringify(packageJson) },
       );
       assert.equal(run.status, 0, run.output);
       assert.match(run.output, /4 passed/);
