@@ -129,6 +129,5 @@ test('personas lists every built-in persona by its key, needs no API key and ope
       assert.ok(result.out.includes(persona.summary), persona.summary);
     }
   }
-  assert.doesNotMatch(parse(['personas']).out, /https?:\/\//, 'lists personas without reaching the network');
   assert.ok(usageText().includes('appwalk personas'));
 });

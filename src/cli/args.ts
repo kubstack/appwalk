@@ -43,7 +43,7 @@ function personasText(): string {
   });
   return [
     ...sections,
-    'Pick one with --persona <key> on `run` or `explore`. See docs/personas.md for the full briefs.',
+    'Pick one with --persona <key> on `run` or `explore`. See https://github.com/kubstack/appwalk/blob/main/docs/personas.md for the full briefs.',
   ].join('\n\n');
 }
 
