@@ -140,8 +140,9 @@ async function exploreAndVerify(
 ): Promise<ExplorationRun> {
   const logger = appLogger.child({ runId, persona: args.personaName ?? runName });
   const createModel = driver ? undefined : configuredModel(args, redactor);
-  const session = new RunSession(runId, args, redactor, logger, driver?.launchOptions);
+  const session = new RunSession(runId, args, redactor, logger, driver?.launchOptions, signal);
   try {
+    await session.restoreData();
     const browser = await logger.task('Launching browser', () => session.lifecycle.launchBrowser());
     const application = await session.prepareApplication(browser);
     const record = new RunRecord(session, evidenceLog);

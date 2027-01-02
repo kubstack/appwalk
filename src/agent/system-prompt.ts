@@ -25,6 +25,10 @@ function timezoneGuidance(timezone?: string): string {
   return `\n\nYour browser is set to the time zone ${timezone}. When this run started, it was ${now.format(new Date())} there.`;
 }
 
+/** Without it, a record that is gone in the next flow looks like lost data. */
+const RESTORED_DATA_GUIDANCE =
+  ' The user has the data of the application restored before every flow. So what an earlier flow created may be gone, and what it changed or used up may be back as it was: that is not a problem of the application. What is lost within one flow still is.';
+
 export function buildSystemPrompt(
   maxSteps: number,
   hasScreenshots: boolean,
@@ -32,6 +36,7 @@ export function buildSystemPrompt(
   scope?: string,
   expectations: string[] = [],
   uploadListing?: UploadInputListing,
+  restoresData = false,
 ): string {
   const screenshotNote = hasScreenshots
     ? '\n\nYou also get a screenshot alongside the accessibility tree after every action. Use it when an element has no useful accessible name — an icon-only button, a canvas element — to figure out what it is and where it is.'
@@ -94,7 +99,7 @@ Locator syntax — this is a Playwright locator string, not a plain CSS selector
 - An id or attribute that encodes one specific record from live, frequently-changing data (a search result, a price, a schedule entry, a queue position — often a long generated number) is not a stable locator: the exact same search or query run again later can return different underlying records with different ids, even though the application behaved correctly both times. For a \`verifyExpectation\` or any check you intend to still hold on a later run, target that content positionally or structurally instead (e.g. the first result inside its list/table container, a heading scoped by \`nth=0\`) rather than by that record's own id. The same holds for a record the current flow itself just created (an order, a ticket, a post, an uploaded file): it gets a new id on every run, so a link or locator carrying that id still points at the old record when the flow runs again. Reach it the way a user finds their newest item: at the end of its list where the application puts new entries, the first or the last (\`nth=0\` or \`nth=-1\`), never at a position counted from somewhere in between, which shifts as the list grows; or by a link or button text that does not contain the id.
 - The interactive-elements section is a compact DOM supplement, not a second accessibility tree. Use its locator hints for div-only controls, and use the screenshot when the element is visible but has no reliable semantic or stable DOM signal. Each line has the shape role "name" | locator: value | href: url — the human-readable role "name" part at the start is there so you can identify the element, not something to send as a locator. Only the string after "locator:" is a valid locator; e.g. from the line link "View products" | locator: [data-testid="navbar-products-link"] | href: /catalog, the locator to use is [data-testid="navbar-products-link"], not link "View products" — that whole phrase is not Playwright syntax and will fail to parse.
 
-Every flow is replayed later from a fresh start, after this run has already changed the application, so it may only depend on what it created itself. If the application already holds something this flow did not put there (items in a cart, a half-finished draft, a filter or setting left by an earlier session), do not build the flow on it: clear it first when the application lets you (remove the items, discard the draft, reset the filter), otherwise create what the flow needs yourself and do not count on what was already there. A flow built on leftover state works once and cannot be replayed.
+Every flow is replayed later from a fresh start, after this run has already changed the application, so it may only depend on what it created itself. If the application already holds something this flow did not put there (items in a cart, a half-finished draft, a filter or setting left by an earlier session), do not build the flow on it: clear it first when the application lets you (remove the items, discard the draft, reset the filter), otherwise create what the flow needs yourself and do not count on what was already there. A flow built on leftover state works once and cannot be replayed.${restoresData ? RESTORED_DATA_GUIDANCE : ''}
 
 When something fails twice in a row, don't just retry the same idea with small tweaks — change strategy. Try a different path through the page (scroll for more content, navigate directly to a likely URL, go back and take a different link) instead of only adjusting the locator syntax.${formCorrectionGuidance}${meaningfulDefinition}
 

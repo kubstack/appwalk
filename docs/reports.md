@@ -26,6 +26,7 @@ appwalk-output/
     keyboard.ts               # presses a key as the run did, when a flow used the keyboard
     created-number.ts         # reads the number the application gives to a record, when a test works with one it created
     number-change.ts          # reads a number before the test changes it, when a test checks by how much it changed
+    restore-data.ts           # puts the data back before every test, with `restoreData`
     suite-file.ts             # finds the login, session, response and upload files next to the tests, when they need one
     fixtures.ts               # shared response fixture loader, when response mocking is used
     fixtures/                 # baseline JSON and compact variant patch descriptors
@@ -56,6 +57,7 @@ The execution ID combines an ISO timestamp and a short random suffix. This keeps
 | `keyboard.ts`                   | Playwright users              | Presses a key on a control that is ready for it and has the focus, as the run did.                                                                                                                                                                 |
 | `created-number.ts`             | Playwright users              | Reads the number the application gives to a record the test creates, such as an order, for the steps after it.                                                                                                                                     |
 | `number-change.ts`              | Playwright users              | Reads a number before the test changes it, such as how many tasks a button counts, and checks by how much it changed.                                                                                                                              |
+| `restore-data.ts`               | Playwright users              | Runs the command from [`restoreData`](configuration.md#restoring-the-data) before every test.                                                                                                                                                      |
 | `suite-file.ts`                 | Playwright users              | Finds the files that belong to the tests in the folder of the running test, in CommonJS and ES module projects alike.                                                                                                                              |
 | `fixtures.ts` and `fixtures/`   | Playwright users              | Shared response replay helper, captured baseline JSON, and response-variant patch descriptors.                                                                                                                                                     |
 
@@ -196,6 +198,8 @@ Replay starts in a clean browser, not in a clean application: what the explorati
 
 Appwalk concludes this from the order of things: the replay came across a text that exploring saw only later, after a request that saves something. A clock or a random number does not match that, but a value that moves on slowly by itself can. So it is a likely reason, not a certain one, and the flow stays unconfirmed. When the pages show nothing of the kind, the report says nothing about it.
 
+If you have a command that puts the data back, Appwalk can run it before every flow, so that such a flow can be repeated: see [Restoring the data](configuration.md#restoring-the-data).
+
 ## Report interpretation
 
 `report.html` opens with the result in one line, how the flows ended as a bar and numbers (select one to see those flows; a result that no flow came to is left out), and the tabs. Every persona and every flow has a page of its own with its own address (`report.html#run-1-flow-2`), so a single problem can be linked. Read it in this order:
@@ -257,13 +261,13 @@ Up to 0.10.3 all tests were in one file, `discovered.spec.ts`, and `report.json`
 
 [`appwalk check`](commands.md#check) repeats, without a model, what a walk had confirmed, and compares. It repeats the steps the way the replay does, so it knows more than whether a test passed: whether the same problem is there again, or the step failed for another reason.
 
-| Result          | Meaning                                                                                                                                                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Stopped working | It worked in the walk and does not now. The page names what was looked for, what was there then and what is there now.                                                                                                   |
-| Still there     | The same check of the problem failed in the same way, or the page is still [faulty](#faulty-pages).                                                                                                                      |
-| Cannot tell     | The repetition says nothing about the application: the data is different, requests were blocked, the check could not be reached, or it failed for [another reason](#a-check-that-fails-again). The reason is next to it. |
-| Gone            | The check that showed the problem holds now, or the page is not faulty any more.                                                                                                                                         |
-| Still works     | The flow ended as it did in the walk.                                                                                                                                                                                    |
+| Result          | Meaning                                                                                                                                                                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stopped working | It worked in the walk and does not now. The page names what was looked for, what was there then and what is there now.                                                                                                                                                                   |
+| Still there     | The same check of the problem failed in the same way, or the page is still [faulty](#faulty-pages).                                                                                                                                                                                      |
+| Cannot tell     | The repetition says nothing about the application: the data is different or could not be [restored](configuration.md#restoring-the-data), requests were blocked, the check could not be reached, or it failed for [another reason](#a-check-that-fails-again). The reason is next to it. |
+| Gone            | The check that showed the problem holds now, or the page is not faulty any more.                                                                                                                                                                                                         |
+| Still works     | The flow ended as it did in the walk.                                                                                                                                                                                                                                                    |
 
 **Other data.** An application has other data after a while, and a copy of it may never have had the same. When a page shows something else in the place the failure is about, before the flow has saved anything itself, the result is **Cannot tell**, with both texts. An intended change of the application looks the same, so judge those by eye. What a flow changes itself, such as a total that goes up by one, is compared by how much it changed.
 

@@ -5,6 +5,7 @@ import type { SafetyConfig } from '../safety/guard.js';
 import { normalizeOrigin } from '../safety/origin-policy.js';
 import { addressKeysOf } from '../security/address-keys.js';
 import type { AddressKeys } from '../security/address-parameters.js';
+import type { RestoreCommand } from './restore-data.js';
 
 /** Everything an execution is told, whoever tells it: the command line, a config file or a chat. */
 export interface RunOptions {
@@ -34,6 +35,8 @@ export interface RunOptions {
   accountName: string;
   /** Directory of files the agent may upload; defaults to ./agent-inputs/uploads. */
   uploadsDir?: string;
+  /** Puts the data of the application back before every flow, its replay and its test. */
+  restoreData?: RestoreCommand;
   screenshots: boolean;
   trace: boolean;
   responseVariantMax?: number;
@@ -102,6 +105,8 @@ export function optionsFromConfig(config: AppwalkConfig, resolvePath: (path: str
         ? { allow: safety.allow, block: safety.block, ignoreBlocked: safety.ignoreBlocked }
         : undefined,
     safetyConfigPath: path(safety?.config),
+    restoreData:
+      config.restoreData === undefined ? undefined : { command: config.restoreData, directory: resolvePath('.') },
     uploadsDir: path(config.uploads?.dir),
     scope: config.scope,
     expectations: config.expect,
@@ -115,6 +120,11 @@ export function optionsFromConfig(config: AppwalkConfig, resolvePath: (path: str
 export function assertRunnable(options: RunOptions): void {
   assertKnownPersonas(options);
   assertExpectationScopes(options);
+  if (options.restoreData && options.maxConcurrentPersonas > 1) {
+    throw new Error(
+      'restoreData needs the personas to go one after another: it would change the data under the ones still exploring. Leave maxConcurrentPersonas out, or set it to 1.',
+    );
+  }
 }
 
 function assertKnownPersonas(options: RunOptions): void {

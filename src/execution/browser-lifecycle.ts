@@ -112,6 +112,8 @@ export interface FlowStarterOptions {
   lifecycle: BrowserLifecycle;
   /** The browser's storage right after the run's setup (login or a supplied session) — nothing a flow added. */
   baseline: FlowBaselineState;
+  /** Puts the data of the application back. No page of the previous flow is open by then, so none can save over it. */
+  restoreData?: () => Promise<void>;
   /** A new baseline when the flow that just ended made the last one useless, or nothing to keep it. */
   renewBaseline?: (browser: Browser) => Promise<FlowBaselineState | undefined>;
   /** Decides how the page is opened, where the baseline may not be enough. */
@@ -127,7 +129,7 @@ export interface FlowStarterOptions {
  * also while the page opens, the flow starts in a new one.
  */
 export function createFlowStarter(options: FlowStarterOptions): (previousPage: Page, address: string) => Promise<Page> {
-  const { lifecycle, renewBaseline, logger } = options;
+  const { lifecycle, renewBaseline, restoreData, logger } = options;
   const { openFlowStart = (_browser, _address, fromBaseline) => fromBaseline() } = options;
   let { baseline } = options;
   const openFromBaseline = async (browser: Browser, address: string): Promise<Page> => {
@@ -151,6 +153,11 @@ export function createFlowStarter(options: FlowStarterOptions): (previousPage: P
     const previousContext = previousPage.context();
     const browser = previousContext.browser();
     if (!browser) throw new Error('Cannot start the next flow: the previous page has no browser.');
+    if (restoreData) {
+      // Only the pages: the trace of their context is saved when the next one is ready.
+      await Promise.all(previousContext.pages().map((page) => page.close().catch(() => undefined)));
+      await restoreData();
+    }
     const running = await runningBrowser(browser, lifecycle);
     const page = await openIn(running, address).catch(async (error: unknown) => {
       if (running.isConnected()) throw error;

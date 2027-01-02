@@ -45,9 +45,11 @@ export interface ReplaySetup {
   uploadInputs: UploadInputPolicy;
   /** Browser storage right after the run's setup; every flow after the first starts from it. */
   baselineStorageState: FlowBaselineState;
-  /** Set when the baseline signs nobody in, as a flow ended its session (see `endsSession`) or the application keeps
-   * the login only in the open page: the replay then signs in itself. */
+  /** Set when the baseline may sign nobody in, as a flow ended its session (see `endsSession`), restoring the data could
+   * have, or the application keeps the login only in the open page: the replay then signs in itself. */
   signInAgain?: boolean;
+  /** Puts the data of the application back, before the browser opens it. */
+  restoreData: () => Promise<void>;
   getBlockedRequests: () => readonly BlockedRequest[];
   navigateOrLogin: (
     page: Page,
@@ -152,6 +154,7 @@ export async function executeReplay(setup: ReplaySetup, plan: ReplayPlan): Promi
   const { args, flow, persona, redactor, flowLogger, guardOptions, uploadInputs, getBlockedRequests } = setup;
   const { trackedContexts, browsers } = setup;
   const { actions, expectedExpectations, tracePath, createdNumbers, scenario } = plan;
+  await setup.restoreData();
   let recorder: EvidenceRecorder | undefined;
   let traceSession: TraceSession | undefined;
   /** Off until the start page is open: getting there is not part of the flow. */

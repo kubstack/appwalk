@@ -135,11 +135,11 @@ class RunRecheck {
     private readonly move: MoveAddress,
     private readonly options: RecheckOptions,
   ) {
-    const { args, redactor, launchOptions } = options;
+    const { args, redactor, launchOptions, signal } = options;
     const { persona, name, account, scope, expectations } = run;
     const [own] = createPersonaRuns({ ...args, runs: [{ name, persona, account, scope, expect: expectations }] });
     const logger = appLogger.child({ runId: run.id, persona: runNameOf(run) });
-    this.session = new RunSession(run.id, own!.args, redactor, logger, launchOptions);
+    this.session = new RunSession(run.id, own!.args, redactor, logger, launchOptions, signal);
     this.session.phase = 'replay';
   }
 
@@ -183,6 +183,7 @@ class RunRecheck {
       for (const { verdict, title } of items) session.logger.info(`${VERDICT_LABEL[verdict]}: ${title}`);
       return { items, browser: replayBrowser };
     } catch (error) {
+      if (this.options.signal?.aborted) return { items: [], browser };
       // What went wrong here says nothing about the other flows.
       const reason = `It could not be repeated: ${logError(error)}`;
       session.logger.warn(`${stored.title}: ${reason}`);
@@ -206,7 +207,8 @@ class RunRecheck {
         guardOptions: session.guardOptions,
         uploadInputs: session.uploadInputs,
         baselineStorageState,
-        signInAgain: this.signsInAgain(),
+        signInAgain: session.restoresData || this.signsInAgain(),
+        restoreData: () => session.restoreData(),
         getBlockedRequests: () => session.blockedRequests('replay'),
         navigateOrLogin,
         setActiveRecorder: (recorder) => {

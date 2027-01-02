@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import type { LaunchOptions } from 'playwright';
 import { accountsOf } from '../accounts.js';
 import { defaultRunOptions, type RunOptions } from '../execution/run-options.js';
+import type { RestoreCommand } from '../execution/restore-data.js';
 import { readStoredWalk, requireAccounts } from '../execution/stored-walk.js';
 import { EXIT_CODES } from '../exit-codes.js';
 import { renderRecheckPage } from '../report/recheck-page.js';
@@ -34,6 +35,8 @@ export interface RecheckRequest {
   configuredUrl?: string;
   /** A walk stores no login. Everything else is repeated the way the walk did it. */
   login: RecheckLogin;
+  /** The command that puts the data back before every flow, which a walk does not store either. */
+  restoreData?: RestoreCommand;
   launchOptions?: LaunchOptions;
   signal?: AbortSignal;
 }
@@ -50,7 +53,7 @@ export async function checkWalkAgain(
   request: RecheckRequest,
   redactorFor: (options: RunOptions) => Redactor,
 ): Promise<FinishedRecheck> {
-  const { login, launchOptions, signal } = request;
+  const { login, restoreData, launchOptions, signal } = request;
   const walk = readStoredWalk(request.walk);
   const url = addressToCheck(walk.manifest.url, request);
   requireAccounts(walk.manifest.runs, accountsOf(login), 'checking it again');
@@ -59,6 +62,7 @@ export async function checkWalkAgain(
     ...defaultRunOptions(),
     ...conditionsAt(walk.manifest.conditions, move),
     ...loginAt(login, move),
+    restoreData,
     url,
   };
   const redactor = redactorFor(args);

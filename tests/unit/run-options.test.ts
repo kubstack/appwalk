@@ -32,6 +32,17 @@ test('URL rules can stand in the config itself', () => {
   );
 });
 
+test('the command that restores the data runs in the folder of the config, and only between personas in turn', () => {
+  const options = optionsFromConfig(validateConfig({ version: 1, restoreData: './reset.sh' }, 'test'), inConfigFolder);
+  assert.deepEqual(options.restoreData, { command: './reset.sh', directory: '/config/.' });
+  for (const restoreData of ['', ['./reset.sh'], 5]) {
+    assert.throws(() => validateConfig({ version: 1, restoreData }, 'test'), /restoreData must be a command/);
+  }
+  const run = { ...defaultRunOptions(), url: 'https://shop.test', restoreData: options.restoreData };
+  assert.doesNotThrow(() => assertRunnable(run));
+  assert.throws(() => assertRunnable({ ...run, maxConcurrentPersonas: 2 }), /one after another/);
+});
+
 test('options are refused when a run names no known persona or has expectations without a scope', () => {
   const options = { ...defaultRunOptions(), url: 'https://shop.test' };
   assert.doesNotThrow(() => assertRunnable(options));

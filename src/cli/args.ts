@@ -153,13 +153,14 @@ const LOGIN = ['email', 'password', 'loginUrl', 'storageStatePath', 'accounts'] 
   keyof RunOptions
 >;
 
+/** What a config gives the `generate` command: every login, the origins it allows and how to restore the data. */
 export function applyConfigGenerationInputs(args: CliArgs, config: AppwalkConfig): void {
-  fillFromConfig(args, config, [...LOGIN, 'allowOrigins']);
+  fillFromConfig(args, config, [...LOGIN, 'allowOrigins', 'restoreData']);
 }
 
-/** A check repeats what the walk did the way it did it, so a config can only give it the login. */
-export function applyConfigLogin(args: CliArgs, config: AppwalkConfig): void {
-  fillFromConfig(args, config, LOGIN);
+/** A check repeats what the walk did the way it did it, so a config can only give it what a walk does not store. */
+export function applyConfigCheckInputs(args: CliArgs, config: AppwalkConfig): void {
+  fillFromConfig(args, config, [...LOGIN, 'restoreData']);
 }
 
 export function applyConfig(args: CliArgs): CliArgs {

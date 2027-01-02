@@ -40,12 +40,18 @@ import { GENERATED_ADDRESS_KEY_HELPER } from './templates/address-key-template.j
 import { GENERATED_AUTH_HELPER } from './templates/auth-template.js';
 import { GENERATED_CONSENT_HELPER } from './templates/consent-template.js';
 import { GENERATED_FIXTURES_HELPER } from './templates/fixtures-template.js';
+import { generatedRestoreDataHelper } from './templates/restore-data-template.js';
 import { GENERATED_SUITE_FILE_HELPER } from './templates/suite-file-template.js';
 import { formatTestTitle } from './test-title.js';
 
 /** Copy buttons work in the run that found the flow (see `createBrowserLifecycle`), so they have to work in its test. */
 const ALLOW_COPYING = `// Lets copy buttons work: an automated Chromium refuses to write to the clipboard.
 test.use({ permissions: ({ browserName }, use) => use(browserName === 'chromium' ? ['clipboard-write'] : undefined) });`;
+
+/** The tests share the data, so they also take turns in a project that runs the tests of a file side by side. */
+const RESTORE_DATA = `// Every test starts with the same data, as its flow did.
+test.describe.configure({ mode: 'default' });
+test.beforeEach(restoreData);`;
 
 /** Whether a flow scrolls without a target, which its test does with the same in-page function the run used. */
 function usesLocatorlessScroll(entries: EvidenceEntry[]): boolean {
@@ -136,6 +142,7 @@ function importLines(tested: readonly TestedFlow[], options: CodegenOptions): st
     ...(tested.some(({ usesFixtures }) => usesFixtures)
       ? ["import { installFixtures, loadScenario } from './fixtures.js';"]
       : []),
+    ...(options.restoreData ? ["import { restoreData } from './restore-data.js';"] : []),
     ...helpersOf(flows).map(({ file, name }) => `import { ${name} } from './${file}.js';`),
     ...(namesSuiteFiles(flows, options) ? ["import { suiteFile } from './suite-file.js';"] : []),
     ...(downloads ? ["import { stat } from 'node:fs/promises';"] : []),
@@ -203,6 +210,7 @@ function specOf(
     SPEC_COMMENT[expected],
     ...importLines(tested, options),
     ...sharedCode(tested.map(({ flow }) => flow)),
+    ...(options.restoreData ? [RESTORE_DATA] : []),
     ...testBlocks(tested, options),
   ];
   return {
@@ -256,7 +264,11 @@ export function generateSpecBundle(given: FlowEntries[], options: CodegenOptions
   });
   const hasFixtures = fixturePlan.artifacts.length > 0;
   const needsSuiteFile =
-    namesSuiteFiles(flows, options) || needs.accounts.size > 0 || needs.keyParameters.size > 0 || hasFixtures;
+    namesSuiteFiles(flows, options) ||
+    needs.accounts.size > 0 ||
+    needs.keyParameters.size > 0 ||
+    hasFixtures ||
+    options.restoreData !== undefined;
 
   return {
     specs: [specOf('pass', tested, options), specOf('fail', tested, options)].filter((spec) => spec !== undefined),
@@ -264,6 +276,9 @@ export function generateSpecBundle(given: FlowEntries[], options: CodegenOptions
       { relativePath: 'consent.ts', content: GENERATED_CONSENT_HELPER },
       ...helpersOf(flows).map(({ file, content }) => ({ relativePath: `${file}.ts`, content })),
       ...(needsSuiteFile ? [{ relativePath: 'suite-file.ts', content: GENERATED_SUITE_FILE_HELPER }] : []),
+      ...(options.restoreData
+        ? [{ relativePath: 'restore-data.ts', content: generatedRestoreDataHelper(options.restoreData) }]
+        : []),
       ...(needs.accounts.size > 0 ? [{ relativePath: 'auth.ts', content: GENERATED_AUTH_HELPER }] : []),
       ...(needs.keyParameters.size > 0
         ? [{ relativePath: 'address-key.ts', content: GENERATED_ADDRESS_KEY_HELPER }]

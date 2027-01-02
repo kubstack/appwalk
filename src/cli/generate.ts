@@ -63,6 +63,7 @@ export function generateFromManifest(args: CliArgs): void {
     accounts: toCodegenAccounts(accounts),
     allowedOrigins: args.allowOrigins,
     uploadInputs: createUploadInputPolicy(args.uploadsDir),
+    restoreData: args.restoreData,
   });
   for (const flow of generatedSuite.skippedFlows) {
     appLogger.warn(`Flow "${flow.name}" was not generated: ${flow.reason}`);

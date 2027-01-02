@@ -73,6 +73,7 @@ The settings are the fields of the [configuration file](configuration.md), check
 
 - `maxConcurrentPersonas`: personas take turns, because one conversation leads them all.
 - `browser`: Chromium only.
+- `restoreData`: not available. It runs a command on the computer, and here the assistant writes the settings, so a page could talk it into another one.
 - `responses.maxVariants`: the assistant proposes the scenarios, so no model of their own is needed.
 
 By default Appwalk only reads: whatever could change something on the site is stopped and not tried, and the result and the report name it. `safety.allow` in a chat takes only addresses of the tested application.

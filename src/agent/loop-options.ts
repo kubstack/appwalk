@@ -35,6 +35,8 @@ export interface AgentLoopOptions {
   /** Opens the page the next flow starts on: a fresh, prepared page at the starting address, whose browser state is
    * the run's baseline, with the previous flow's context closed. The CLI always supplies one (`createFlowStarter`); without it the previous flow's page and state are carried over. */
   startFlowPage?: (previousPage: Page, address: string) => Promise<Page>;
+  /** The data of the application is put back before every flow (`startFlowPage` does it), which the agent has to know. */
+  restoresData?: boolean;
   /** Called when the browser was gone in the middle of a flow, with the position of that flow. */
   onBrowserLost?: (flowIndex: number) => void;
   /** Called whenever a tool switches the active page (a new tab, a reopened browser) — the

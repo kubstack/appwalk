@@ -4,13 +4,13 @@ import { appLogger, setAppLogger } from '../logging/logger-state.js';
 import { Logger } from '../logging/logger.js';
 import { checkWalkAgain, recheckExitCode } from '../recheck/start.js';
 import { renderRecheckSummary } from '../report/recheck-summary.js';
-import { applyConfigLogin, type CliArgs } from './args.js';
+import { applyConfigCheckInputs, type CliArgs } from './args.js';
 import { withProcessCancellation } from './cancellation.js';
 
 /** The `check` command: repeats what an earlier walk had confirmed, without a model. */
 export async function checkAgain(args: CliArgs): Promise<void> {
   const config = args.configPath ? loadAppwalkConfig(args.configPath) : undefined;
-  if (config) applyConfigLogin(args, config);
+  if (config) applyConfigCheckInputs(args, config);
   validateLogin({ ...args }, 'CLI options');
   const { result: finished, cancelledBy } = await withProcessCancellation('stopping the check', (signal) =>
     checkWalkAgain(
@@ -19,6 +19,7 @@ export async function checkAgain(args: CliArgs): Promise<void> {
         url: args.checkedUrl,
         configuredUrl: config?.url,
         login: args,
+        restoreData: args.restoreData,
         signal,
       },
       (options) => {

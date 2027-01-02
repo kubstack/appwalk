@@ -65,6 +65,11 @@ test('an environment reference is a name of letters, digits and _, in either cas
   }
 });
 
+test('the command that restores the data keeps its variables, for the shell that runs it', () => {
+  const command = `restore --token ${REFERENCE('APPWALK_SURELY_UNSET:-none')}`;
+  withConfig([`restoreData: ${command}`], (path) => assert.equal(loadAppwalkConfig(path).restoreData, command));
+});
+
 test('paths written in a config are relative to the config, whatever directory the command runs in', () => {
   withConfig(
     [
