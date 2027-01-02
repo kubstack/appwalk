@@ -14,7 +14,9 @@ In Claude Code:
 /plugin install appwalk --marketplace kubstack/appwalk
 ```
 
-In Claude on the web or in the desktop app, open **Plugins**, choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready.
+In Claude on the web or in the desktop app, open **Plugins**, choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL, turn on **Sync automatically** to get new versions, and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready.
+
+In ChatGPT, on a computer, download `appwalk-plugin.zip` under Assets of the [latest release](https://github.com/kubstack/appwalk/releases/latest). Open [Plugins](https://chatgpt.com/plugins), choose **Add > Upload plugin archive**, select the zip, click **Add plugin** and connect it. This way it doesn't update by itself: for a new version, download and upload it again.
 
 ## Use it
 
@@ -27,6 +29,8 @@ Ask in your own words, with the address of your app:
 No app at hand? Try it on the website of Appwalk: "Find bugs on https://appwalk.dev." It needs no account.
 
 The address is only where the personas start, so say when you want just one part tested. The assistant recommends what to test in your app, what to verify and which personas to send, shows you the whole setup and starts after you agree. At the end you get the problems with the steps to repeat them, the report as an HTML file, and Playwright tests of what was confirmed, which run without AI.
+
+After you fixed something, say so in the same chat: "I fixed the total, check it again." The assistant repeats what was confirmed and tells you what is gone, what is still there and what stopped working.
 
 Test only apps you own or have permission to test. The assistant asks about it before a walk that may change something, enters unusual data or tries to open what should be closed. By default Appwalk only reads: it stops whatever would change data in your app until you allow it.
 

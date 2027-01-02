@@ -1,0 +1,41 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "appwalk",
+  "version": "0.11.0",
+  "description": "Built your app with AI? AI personas use it like real people and show you what's broken, with steps your AI can follow to fix it.",
+  "author": {
+    "name": "Jakub Mareš",
+    "url": "https://github.com/kubzej"
+  },
+  "homepage": "https://appwalk.dev",
+  "repository": "https://github.com/kubstack/appwalk.git",
+  "license": "MIT",
+  "keywords": [
+    "testing",
+    "qa",
+    "bug-finding",
+    "exploratory-testing",
+    "playwright",
+    "web-app"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Appwalk",
+        "shortDescription": "Find bugs in your web app",
+        "longDescription": "Built your app with AI? AI personas use it like real people and show you what's broken, with steps your AI can follow to fix it.",
+        "developerName": "Jakub Mareš",
+        "category": "Developer Tools",
+        "capabilities": [],
+        "websiteURL": "https://appwalk.dev",
+        "supportURL": "https://github.com/kubstack/appwalk/issues",
+        "privacyPolicyURL": "https://appwalk.dev/privacy",
+        "defaultPrompt": [
+          "Find bugs on https://your-app.example"
+        ],
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      }
+    }
+  }
+}

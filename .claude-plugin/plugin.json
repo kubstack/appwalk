@@ -1,7 +1,7 @@
 {
   "name": "appwalk",
   "displayName": "Appwalk",
-  "version": "0.10.3",
+  "version": "0.11.0",
   "description": "Built your app with AI? AI personas use it like real people and show you what's broken, with steps your AI can follow to fix it.",
   "author": {
     "name": "Jakub Mareš",
