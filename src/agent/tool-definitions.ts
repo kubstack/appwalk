@@ -425,6 +425,13 @@ export const TOOL_DEFINITIONS: Array<ToolDefinition & { name: StepName }> = [
           description:
             'Only with outcome `problem`, when the system prompt supplied a numbered list of expectations: the numbers of those that do not hold because of the problem. Judge by what each one says, not by which number you gave to a check: an expectation about totals holds although a name is missing after a reload. An empty list says that the problem breaks none of them.',
         },
+        scopeLeft: {
+          type: 'array',
+          maxItems: 20,
+          items: { type: 'string', minLength: 1, maxLength: 500 },
+          description:
+            'Only with outcome `not_tested`, when the user asked for a scope: each part which that scope names and no flow has finished, this one included, in the words of the scope and with why. The user is told that these parts are not finished. Go by the completed flows: a part that one of them finished is not left, and a variation or a further flow that the scope does not name is no part of it. An empty list says that flows have finished everything the scope names.',
+        },
         pageFault: {
           type: 'string',
           enum: [...FAULT_LABELS, 'none'],

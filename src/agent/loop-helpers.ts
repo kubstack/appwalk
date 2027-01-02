@@ -31,7 +31,7 @@ export const NOTHING_DONE =
 /** The answer to a flow of a walk with a scope that ends as not tested before anything was done in it. The agent says so
  * when it cannot go on, whether or not something of the scope is left, so it is asked which of the two it is. */
 export const NOTHING_DONE_OF_SCOPE =
-  'Not recorded: nothing was done in this flow yet. If the actions left are enough for a different flow, go on with it. If they are not, and a part of the scope the user asked for was never tried, call `flowComplete` once more with outcome `not_tested`: its `summary` is shown to the user, so name in it that part and why you did not come to it. If every part was tried, end the exploration.';
+  'Not recorded: nothing was done in this flow yet. If the actions left are enough for a different flow, go on with it. If they are not, and no flow has finished some part of the scope the user asked for, call `flowComplete` once more with outcome `not_tested` and name each such part in `scopeLeft`, with why it was not finished: the user is told so. If every part was finished, end the exploration, or send an empty `scopeLeft`.';
 
 /** What an agent that was sent back is told about going on without answering. */
 const MOVING_ON =
@@ -145,6 +145,14 @@ export function readCompletion(
     ),
     problemPageFault,
   };
+}
+
+/** The parts of the scope that no flow has finished, as the agent says, in one text: '' when nothing is left. An agent
+ * that leaves that open may only have told it in its summary, which then counts: a part that was missed must not go
+ * unnoticed. */
+export function readScopeLeft(input: Record<string, unknown>, redactor: Redactor): string {
+  const parts = (input.scopeLeft as string[] | undefined) ?? [input.summary as string];
+  return redactor.text(parts.join('; ').replaceAll('.; ', '; '));
 }
 
 /** The failed checks the agent named, with every failed check of a user's own expectation it named none of, unless a
