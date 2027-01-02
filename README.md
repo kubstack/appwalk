@@ -31,7 +31,7 @@ Only one part? Add it to the message, such as "Test only the checkout. The total
 
 **Testing more often? Add the plugin**, once. Then just ask in your own words, such as "Find bugs on https://your-app.example".
 
-- **Claude:** open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more. To get new versions by themselves, turn on **Sync automatically** for the marketplace. In Claude Code, run `/plugin install appwalk --marketplace kubstack/appwalk`.
+- **Claude:** open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more. Turn on **Sync automatically** to get new versions. In Claude Code, run `/plugin install appwalk --marketplace kubstack/appwalk`.
 - **ChatGPT:** on a computer, download `appwalk-plugin.zip` under Assets of the [latest release](https://github.com/kubstack/appwalk/releases/latest). Open [Plugins](https://chatgpt.com/plugins), choose **Add > Upload plugin archive**, select the zip, click **Add plugin** and connect it. It isn't in ChatGPT's own directory, so it doesn't update by itself: for a new version, download and upload it again.
 
 Test only apps you own or have permission to test. Appwalk has no telemetry: what it reads in your app goes to the AI you chose, and [nothing comes to us](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#where-your-data-goes).
