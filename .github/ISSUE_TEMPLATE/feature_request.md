@@ -2,7 +2,7 @@
 name: Feature request
 about: Suggest an idea for Appwalk
 title: ''
-labels: enhancement
+labels: feature
 assignees: ''
 ---
 
