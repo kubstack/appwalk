@@ -49,6 +49,18 @@ test('an absence check passes once the locator was seen present, by a check or b
   });
 });
 
+test('an absence check that failed while exploring holds in a repetition that never saw what it names', async () => {
+  await withPage(async (page) => {
+    const repeated = async (status: 'violated' | 'unknown', input: Record<string, unknown>) => {
+      const check = { expectationIndex: 1, locator: '#row-1x', ...input } as Parameters<typeof verifyExpectation>[1];
+      return statusOf(await verifyExpectation(page, check, 0, { explored: { ...check, status } }));
+    };
+    assert.equal(await repeated('violated', { assertion: 'hidden' }), 'met');
+    assert.equal(await repeated('violated', { assertion: 'count', expectedCount: 0 }), 'met');
+    assert.equal(await repeated('unknown', { assertion: 'hidden' }), 'unknown', 'nobody has ever seen it');
+  });
+});
+
 test('an absence check finds what it names in the pages the flow went through', async () => {
   await withPage(async (page) => {
     await executeToolCall(page, { id: 'a', name: 'click', input: { locator: 'role=button >> nth=0' } });

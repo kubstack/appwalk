@@ -19,6 +19,8 @@ interface Shop {
   savesNotes: boolean;
   notes: string[];
   wide: boolean;
+  /** Whether the order of somebody else opens for anyone. */
+  opensOrders: boolean;
   down: boolean;
 }
 
@@ -29,6 +31,7 @@ const fresh = (): Shop => ({
   savesNotes: true,
   notes: [],
   wide: true,
+  opensOrders: true,
   down: false,
 });
 
@@ -46,7 +49,12 @@ function shop(state: Shop): Server {
       if (req.url === '/wide') {
         return res.end(`<main><h1>Prices</h1><div style="width:${state.wide ? 3000 : 100}px">A table</div></main>`);
       }
-      res.end(`<main><h1>Shop</h1><a href="/wide">Prices</a>
+      if (req.url === '/orders/6') {
+        return res.end(
+          `<main>${state.opensOrders ? '<h1>Order 6</h1><p>Adam Novak</p>' : '<h1>Not found</h1>'}</main>`,
+        );
+      }
+      res.end(`<main><h1>Shop</h1><a href="/wide">Prices</a> <a href="/orders/6">Newest order</a>
         <p id="total">Total ${state.orders[5]} CZK</p><button id="use">Use the discount</button><p id="price"></p>
         <button id="ask">Contact</button><p id="answer"></p>
         <ul>${state.notes.map((note) => `<li>${note}</li>`).join('')}</ul>
@@ -82,6 +90,12 @@ const SCRIPT: ScriptedStep[] = [
   click('role=link[name="Prices"]'),
   call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'role=heading[name="Prices"]' }),
   works('Open the prices'),
+  click('role=link[name="Newest order"]'),
+  call('verifyExpectation', { expectationIndex: 1, assertion: 'hidden', locator: 'text="Adam Novak"' }),
+  call('flowComplete', {
+    ...{ title: 'Open the order of somebody else', summary: 'It opens', outcome: 'problem' },
+    ...{ problem: 'Anyone can open any order', failedChecks: [1], brokenExpectations: [], pageFault: 'none' },
+  }),
   { type: 'text', text: 'Done.' },
 ];
 
@@ -103,7 +117,7 @@ before(async () => {
   );
   walk = join(output, readdirSync(output)[0]!);
   const { flows } = JSON.parse(readFileSync(join(walk, 'discovery.json'), 'utf8'));
-  assert.equal(flows.length, 5, log);
+  assert.equal(flows.length, 6, log);
   for (const flow of flows) assert.ok(flow.replayConfirmed || flow.finding?.status === 'confirmed', log);
 });
 
@@ -139,6 +153,7 @@ describe('appwalk check', { concurrency: 3 }, () => {
     assert.equal(code, 0, log);
     assert.match(log, /✗ still there +Use the discount/);
     assert.match(log, /✗ still there +The page \/wide is wider than the screen/);
+    assert.match(log, /✗ still there +Open the order of somebody else/);
     assert.match(log, /✓ still works +4 flows/);
     assert.match(page, /The discount is taken off twice/);
     assert.match(page, /“To pay 800 CZK”/, 'the page says what the element said');
@@ -150,14 +165,16 @@ describe('appwalk check', { concurrency: 3 }, () => {
       contact: false,
       savesNotes: false,
       wide: false,
+      opensOrders: false,
     });
     assert.equal(code, 1, log);
     assert.match(log, /✓ gone +Use the discount/);
     assert.match(log, /✓ gone +The page \/wide/);
+    assert.match(log, /✓ gone +Open the order of somebody else/, 'what should not be shown was on no page now');
     assert.match(log, /✗ stopped working +Ask for the contact\n +looked for: “Call us”/);
     assert.match(log, /✗ stopped working +Save a note\n +looked for: “Call Eva”/, 'by the name of the walk');
     assert.match(log, /✓ still works +2 flows/);
-    assert.match(page, /2 things stopped working, 2 problems are gone/);
+    assert.match(page, /2 things stopped working, 3 problems are gone/);
   });
 
   test('other data is not called a fault', async () => {

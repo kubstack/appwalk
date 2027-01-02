@@ -305,7 +305,7 @@ async function evaluateCheck(
   page: Page,
   check: ExpectationCheck,
   timeoutMs: number,
-  usesEarlierPages: boolean,
+  { usesEarlierPages, explored }: { usesEarlierPages: boolean; explored?: ExploredCheck },
 ): Promise<CheckOutcome | undefined> {
   const { assertion, locator: locatorInput, expectedCount } = check;
   const locator = locatorInput ? resolveLocator(page, locatorInput) : undefined;
@@ -330,7 +330,10 @@ async function evaluateCheck(
   if (noFocusToKeep) return { status: 'unknown', detail: noFocusToKeep };
 
   const isAbsenceCheck = assertion === 'hidden' || (assertion === 'count' && expectedCount === 0);
-  if (usesEarlierPages && isAbsenceCheck && !(await wasLocatorSeen(page, locatorInput!))) {
+  // A check that failed while exploring found there what should not be there, so its locator is known to match it. Once
+  // the problem is repaired, it is on no page any more.
+  const wasThere = explored?.status === 'violated';
+  if (usesEarlierPages && isAbsenceCheck && !wasThere && !(await wasLocatorSeen(page, locatorInput!))) {
     return {
       status: 'unknown',
       detail: `Locator ${locatorInput} matched nothing at any point in this flow, so its absence does not show that anything went away. Check that it is present before the action that should remove it, then check it again afterwards.`,
@@ -451,7 +454,7 @@ export async function verifyExpectation(
   let notes: Partial<ExpectationObservation> = {};
   try {
     const first = usesEarlierPages ? await numbersAtFirst(page, check) : undefined;
-    const asItIs = (timeoutMs: number) => evaluateCheck(page, check, timeoutMs, usesEarlierPages);
+    const asItIs = (timeoutMs: number) => evaluateCheck(page, check, timeoutMs, { usesEarlierPages, explored });
     const repeated =
       explored && (await repeatChange(page, check, { explored, first, timeoutMs: pollTimeoutMs }, () => asItIs(0)));
     const outcome = repeated ?? (await asItIs(pollTimeoutMs));
