@@ -44,9 +44,15 @@ import { generatedRestoreDataHelper } from './templates/restore-data-template.js
 import { GENERATED_SUITE_FILE_HELPER } from './templates/suite-file-template.js';
 import { formatTestTitle } from './test-title.js';
 
-/** Copy buttons work in the run that found the flow (see `createBrowserLifecycle`), so they have to work in its test. */
-const ALLOW_COPYING = `// Lets copy buttons work: an automated Chromium refuses to write to the clipboard.
-test.use({ permissions: ({ browserName }, use) => use(browserName === 'chromium' ? ['clipboard-write'] : undefined) });`;
+/**
+ * Copy buttons work in the run that found the flow (see `createBrowserLifecycle`), so they have to work in its test.
+ * `test.use` replaces what the user's Playwright config sets, so the test adds to the permissions from there.
+ */
+const ALLOW_COPYING = `// Lets copy buttons work: an automated Chromium refuses to write to the clipboard. Your own permissions stay.
+test.use({
+  permissions: ({ browserName, permissions }, use) =>
+    use(browserName === 'chromium' ? [...(permissions ?? []), 'clipboard-write'] : permissions),
+});`;
 
 /** The tests share the data, so they also take turns in a project that runs the tests of a file side by side. */
 const RESTORE_DATA = `// Every test starts with the same data, as its flow did.
