@@ -16,6 +16,7 @@ import { configurePageTimeouts, type BrowserLifecycle } from '../browser/actions
 import { watchBrowserMessages } from '../browser/browser-message.js';
 import { watchDialogs } from '../browser/dialog.js';
 import { watchFileWindows } from '../browser/file-window.js';
+import { explainMissingBrowser } from '../browser/missing-browser.js';
 import { openStartPage } from '../browser/open-page.js';
 import { logError, type Logger } from '../logging/logger.js';
 import { guardNewContext, type SafetyRequestOptions } from '../safety/guard.js';
@@ -220,7 +221,10 @@ export class BrowserTracker {
     // its own. The signals are handled by `withProcessCancellation`, which closes the browsers itself.
     const env = browserEnvironment(this.launchOptions.env);
     const options = { ...this.launchOptions, env, handleSIGINT: false, handleSIGTERM: false };
-    return this.track(await browserType.launch(options));
+    const browser = await browserType.launch(options).catch((error: unknown) => {
+      throw explainMissingBrowser(error, browserType.name() as BrowserEngine);
+    });
+    return this.track(browser);
   }
 
   track(browser: Browser): Browser {

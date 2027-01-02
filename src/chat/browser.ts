@@ -16,7 +16,7 @@ import { platform, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { chromium, type LaunchOptions } from 'playwright';
-import packageJson from '../../package.json' with { type: 'json' };
+import { installCommand } from '../browser/missing-browser.js';
 import { appLogger } from '../logging/logger-state.js';
 import { environmentProxy } from './proxy.js';
 
@@ -27,9 +27,8 @@ const NPM_BROWSER = '@sparticuz/chromium';
 const NPM_BROWSER_VERSION = '158.0.1';
 const LAUNCH_TIMEOUT_MS = 20_000;
 
-/** What to do where Appwalk cannot install a browser by itself. A browser fits one version of Playwright, so it is
- * installed with the one that this very version of Appwalk brings. */
-const NO_BROWSER = `No browser was found, so Appwalk cannot open the site. Install one with \`npx -p ${packageJson.name}@${packageJson.version} -- playwright install chromium\`, then use the same command of Appwalk again.`;
+/** What to do where Appwalk cannot install a browser by itself. */
+const NO_BROWSER = `No browser was found, so Appwalk cannot open the site. Install one with \`${installCommand('chromium')}\`, then use the same command of Appwalk again.`;
 
 /** How to start a browser that works here, with the network and the certificates of this environment. It is tried first,
  * because an installed browser does not have to run. `folder` is the walk's own, for what its browser needs. */
