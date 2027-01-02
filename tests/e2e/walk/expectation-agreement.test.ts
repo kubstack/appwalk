@@ -179,7 +179,7 @@ test('a locator of a text over several elements is unknown and says how to check
 test('the faults of an element are measured in the run and in the generated test alike', async () => {
   const check = { assertion: 'lacksFault', locator: 'h1', value: 'low-contrast' } as const;
   const spec = generatedTest(check);
-  const measure = /function displayFaults\([\s\S]*?\n\}/.exec(spec)?.[0];
+  const measure = /async function displayFaults\([\s\S]*?\n\}/.exec(spec)?.[0];
   const assertion = /await expect\.poll\(.*displayFaults.*/.exec(spec)?.[0];
   assert.ok(measure && assertion, spec);
   await withPage(async (page) => {
