@@ -1,4 +1,5 @@
 import type { ExecutionReport } from '../report/contract.js';
+import { coverageGaps } from '../report/coverage-gaps.js';
 import type { RunOptions } from './run-options.js';
 import type { createExecutionDirectory } from './execution-directory.js';
 import { skippedTestsNotice, type GeneratedSuiteOutput } from './generated-suite.js';
@@ -16,6 +17,19 @@ export interface FinishedExecution {
 /** Everything after the exploration: the discovery files, the tests of what was confirmed, and the report. With
  * `explore` no tests are generated. */
 export function finishExecution(
+  batch: ExplorationBatch,
+  args: RunOptions,
+  execution: ReturnType<typeof createExecutionDirectory>,
+  command: ExecutionReport['command'],
+): FinishedExecution {
+  const finished = reportExecution(batch, args, execution, command);
+  // Said of the finished report, because what one run left open another may have verified.
+  const gaps = coverageGaps(finished.report.runs);
+  if (gaps.length > 0) appLogger.warn(`Coverage incomplete: ${gaps.join(', ')}`);
+  return finished;
+}
+
+function reportExecution(
   batch: ExplorationBatch,
   args: RunOptions,
   execution: ReturnType<typeof createExecutionDirectory>,
