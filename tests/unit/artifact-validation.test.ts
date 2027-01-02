@@ -288,3 +288,14 @@ test('a run records which account it signed in as and how, and a bad value is re
 test('a manifest no longer carries the login setup, so a stored one is rejected', () => {
   assert.throws(() => loadedFrom(manifestWith({ setup: { requiresLogin: true } })), /setup/);
 });
+
+test('a manifest keeps how the walk used the application, and refuses what it does not know there', () => {
+  const rules = { allow: ['https://example.test/api'] };
+  const conditions = { browserEngine: 'chromium', allowDestructive: false, allowOrigins: [], safetyRules: rules };
+  const load = (changes: Record<string, unknown>) =>
+    loadedFrom(manifestWith({ conditions: { ...conditions, ...changes } }));
+  load({});
+  assert.throws(() => load({ allowDestructive: 'yes' }), /conditions\.allowDestructive/);
+  assert.throws(() => load({ browserEngine: 'netscape' }), /conditions\.browserEngine/);
+  assert.throws(() => load({ safetyRules: { let: [] } }), /safetyRules\.let/);
+});

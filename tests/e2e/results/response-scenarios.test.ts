@@ -121,7 +121,7 @@ test('a scenario starts like the replay of its flow, also after a flow that sign
     assert.match(lastOf(0), /Lamp: Cancelled/);
     assert.match(lastOf(2), /Lamp: Returned/, 'the changed response reaches the new tab too');
 
-    const tests = readFileSync(join(execution, 'discovered.spec.ts'), 'utf8');
+    const tests = readFileSync(join(execution, 'working.spec.ts'), 'utf8');
     assert.match(tests, /test\('See the order — Cancelled order'/);
     assert.match(tests, /test\('See the order in two tabs — Returned order'/);
   } finally {

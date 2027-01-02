@@ -163,7 +163,7 @@ const problem = {
 // Every command is a program of its own, which takes a while to start, so the walks run side by side.
 describe('appwalk chat', { concurrency: true }, () => {
   test('an assistant prepares a walk, leads it command by command and gets the result, the report and the tests', async () => {
-    await withChat(async ({ site, run, act }) => {
+    await withChat(async ({ site, call, run, act }) => {
       assert.match((await run('start')).text, /Nothing is prepared/);
       const settings = { url: `${site}/`, scope: 'Look at an order', runs: [{ persona: 'noah' }] };
       assert.match((await run('prepare', JSON.stringify(settings))).text, /Scope: Look at an order\n/);
@@ -185,8 +185,17 @@ describe('appwalk chat', { concurrency: true }, () => {
       assert.match(readFileSync(report, 'utf8'), /Open an order/);
       assert.match(text, /give them the original report\.html/i);
       assert.match(text, /Tests to offer: 1 Playwright test\(s\)/);
-      assert.ok(existsSync(join(dirname(report), 'discovered.spec.ts')));
+      assert.ok(existsSync(join(dirname(report), 'working.spec.ts')));
       assert.equal((await run('look')).text, text, 'the result stays after the walk has ended');
+
+      const checked = await call('check', dirname(report));
+      assert.match(
+        checked.text,
+        /This check is called walk-\w+[\s\S]*## Still works\n<page_content>\n- Open an order\n/,
+      );
+      assert.ok(existsSync(/^Result as a page: (.*)$/m.exec(checked.text)![1]!));
+      const refused = await call('check', dirname(report), '{"runs":[]}');
+      assert.ok(refused.failed && refused.text.includes('"runs" cannot be set for a check'));
     });
   });
 

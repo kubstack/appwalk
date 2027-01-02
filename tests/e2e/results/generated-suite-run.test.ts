@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
 import { writeGeneratedSuite } from '../../../src/execution/generated-suite.js';
 import type { CodegenOptions } from '../../../src/codegen/suite-types.js';
@@ -85,13 +85,13 @@ async function runGeneratedSuite(
   try {
     if (packageJson) writeFileSync(join(directory, 'package.json'), JSON.stringify(packageJson));
     const flows = typeof flowsOrBuilder === 'function' ? flowsOrBuilder(url) : flowsOrBuilder;
-    const output = writeGeneratedSuite(directory, flows, { url, ...codegenOptions });
-    writeFileSync(output.specPath, readFileSync(output.specPath, 'utf8') + '\n' + probe);
+    const suite = writeGeneratedSuite(directory, flows, { url, ...codegenOptions });
+    writeFileSync(suite.specs[0]!.path, readFileSync(suite.specs[0]!.path, 'utf8') + '\n' + probe);
     // Asynchronous on purpose: the app under test is served from this very process.
     const result = await new Promise<{ status: number | null; output: string }>((resolve) => {
       const child = spawn(
         join(process.cwd(), 'node_modules', '.bin', 'playwright'),
-        ['test', 'discovered.spec.ts', '--workers=1', '--reporter=line'],
+        ['test', ...suite.specs.map(({ path }) => basename(path)), '--workers=1', '--reporter=line'],
         { cwd: directory },
       );
       let output = '';
@@ -103,7 +103,8 @@ async function runGeneratedSuite(
         resolve({ status, output });
       });
     });
-    return { status: result.status, output: result.output, spec: readFileSync(output.specPath, 'utf8') };
+    const spec = suite.specs.map(({ path }) => readFileSync(path, 'utf8')).join('\n');
+    return { status: result.status, output: result.output, spec };
   } finally {
     rmSync(directory, { recursive: true, force: true });
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -784,6 +785,61 @@ test('the test of a flow that reports a problem fails while the application has 
   assert.equal(broken.status, 1, broken.output);
   assert.match(broken.output, /toHaveCount/);
   assert.equal(fixed.status, 0, fixed.output);
+});
+
+test('the test of what should have been refused passes on a refusal, and not on a page that failed to load', async () => {
+  const input = { expectationIndex: 1, assertion: 'hidden', locator: 'text="Jane Roe"' };
+  const exposed = {
+    ...entry('verifyExpectation', input),
+    result: { url: '', snapshot: '', expectation: { ...input, status: 'violated', detail: '' } },
+  } as EvidenceEntry;
+  const flows: SuiteFlows = [
+    { name: 'Open the order of somebody else', reportsProblem: true, entries: [entry('reload'), exposed] },
+  ];
+  const page = '<!doctype html><h1>Order</h1><p></p>';
+  const filled = `${page}<script>fetch('/order').then((answer) => answer.text()).then((text) => (document.querySelector('p').textContent = text))</script>`;
+  const serving =
+    (html: string, status = 200, order: [number, string] = [200, '']): RequestListener =>
+    (request, response) => {
+      const [code, body] = request.url === '/order' ? order : [status, html];
+      response.writeHead(code, { 'content-type': 'text/html' });
+      response.end(body);
+    };
+  const runOn = (app: RequestListener) => runGeneratedSuite(flows, '', app);
+
+  const [shown, refused, refusedByData, blank, failedPage, failedData] = await Promise.all([
+    runOn(serving(filled, 200, [200, 'Jane Roe'])),
+    runOn(serving('<!doctype html><p>Not allowed</p>', 403)),
+    runOn(serving(filled, 200, [403, 'Not allowed'])),
+    runOn(serving('<!doctype html>')),
+    runOn(serving('<!doctype html><h1>Something went wrong</h1>', 500)),
+    runOn(serving(filled, 200, [502, ''])),
+  ]);
+  assert.match(shown.output, /toBeVisible/);
+  assert.equal(shown.status, 1, shown.output);
+  assert.equal(refused.status, 0, refused.output);
+  assert.equal(refusedByData.status, 0, refusedByData.output);
+  assert.match(blank.output, /The page shows nothing/);
+  assert.match(failedPage.output, /The server failed to answer the page[^]*HTTP 500/);
+  assert.match(failedData.output, /The server failed to answer the page[^]*HTTP 502/);
+});
+
+test('a test of a problem that a server error led to does not ask for a page without one', async () => {
+  const input = { expectationIndex: 1, assertion: 'hidden', locator: 'text="Saved"' };
+  const saidSaved = {
+    ...entry('verifyExpectation', input),
+    result: { url: '', snapshot: '', expectation: { ...input, status: 'violated', detail: '' } },
+  } as EvidenceEntry;
+  const reload = { ...entry('reload'), network: [{ method: 'GET', url: 'http://app.test/save', status: 500 }] };
+  const run = await runGeneratedSuite(
+    [{ name: 'Save while the server fails', reportsProblem: true, entries: [reload, saidSaved] }],
+    '',
+    (request, response) => {
+      response.writeHead(request.url === '/save' ? 500 : 200, { 'content-type': 'text/html' });
+      response.end("<!doctype html><p>Not saved</p><script>fetch('/save')</script>");
+    },
+  );
+  assert.equal(run.status, 0, run.output);
 });
 
 test('a check that something is gone waits for the answers of the page, also in a tab or browser opened later', async () => {

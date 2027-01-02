@@ -20,6 +20,12 @@ import type { ExpectedTestResult, FlowEntries } from './suite-types.js';
 
 const PROBLEM_CHECK_COMMENT = '// Did not hold when Appwalk ran this flow: the test fails until the problem is fixed.';
 
+/** What should not be there is not on a page that failed to load either, so a test of it first asks for the page. */
+const PAGE_LOADED_STATEMENT =
+  "await expect.poll(() => page.locator('body').ariaSnapshot(), 'The page shows nothing').not.toBe('');";
+const SERVER_ANSWERED_STATEMENT =
+  "expect(requests.serverErrorsOn(page), 'The server failed to answer the page').toEqual([]);";
+
 /** The checks that show the problem of a flow, or undefined for a flow that reports none. */
 export type ProblemChecks = ReadonlySet<EvidenceEntry> | undefined;
 
@@ -29,14 +35,22 @@ export function problemChecksIn(entries: readonly EvidenceEntry[], flow: FlowEnt
 
 /**
  * The lines that repeat the check of one step. A check that did not hold is only written when it shows the problem the
- * flow reports, for the agent may as well have looked in the wrong place. It is written the way it should hold, so the test fails while the application has the problem. A later check of the same
- * expectation that did hold only records the wrong result, so it is left out: it would fail once the problem is fixed.
+ * flow reports, for the agent may as well have looked in the wrong place. It is written the way it should hold, so the
+ * test fails while the application has the problem. A later check of the same expectation that did hold only records the
+ * wrong result, so it is left out: it would fail once the problem is fixed.
+ *
+ * `serverFailed` says that the server failed to answer something in the run too, or that Appwalk staged such a failure.
+ * Then the test cannot ask for a page without one.
  */
 export function checkStatements(
   entry: EvidenceEntry,
   earlier: readonly EvidenceEntry[],
   problemChecks: ProblemChecks,
-  { numbersMayChange = false, change }: { numbersMayChange?: boolean; change?: string } = {},
+  {
+    numbersMayChange = false,
+    change,
+    serverFailed = false,
+  }: { numbersMayChange?: boolean; change?: string; serverFailed?: boolean } = {},
 ): string[] {
   const observation = validateCodegenExpectation(entry.result?.expectation);
   if (!observation) return [];
@@ -46,7 +60,13 @@ export function checkStatements(
     (numbersMayChange && observation.status === 'met' ? numberlessStatement(observation) : null) ??
     expectationToStatement(observation, framesOfLastKey(earlier));
   if (!statement) return [];
-  if (observation.status === 'violated') return problemChecks?.has(entry) ? [PROBLEM_CHECK_COMMENT, statement] : [];
+  if (observation.status === 'violated') {
+    if (!problemChecks?.has(entry)) return [];
+    const pageLoaded = holdsBeforeLoading(observation)
+      ? [PAGE_LOADED_STATEMENT, ...(serverFailed ? [] : [SERVER_ANSWERED_STATEMENT])]
+      : [];
+    return [...pageLoaded, PROBLEM_CHECK_COMMENT, statement];
+  }
   const showsWrongResult = earlier.some(
     (other) =>
       problemChecks?.has(other) && other.result?.expectation?.expectationIndex === observation.expectationIndex,
@@ -90,11 +110,13 @@ export function checksByPosition(toolCalls: readonly EvidenceEntry[]): Map<numbe
   return positions;
 }
 
-export function expectedResultOf(flow: FlowEntries): ExpectedTestResult {
+/** What the test of a flow should do, or undefined when the flow reports a problem that none of its checks shows: its test
+ * would pass with the problem there, so there is none. */
+export function expectedResultOf(flow: FlowEntries): ExpectedTestResult | undefined {
   const problemChecks = problemChecksIn(flow.entries, flow);
   if (!problemChecks) return 'pass';
   const showsProblem = [...problemChecks].some((entry) => checkStatements(entry, [], problemChecks).length > 0);
-  return showsProblem ? 'fail' : 'unsure';
+  return showsProblem ? 'fail' : undefined;
 }
 
 /** The iframes the last key before a check was pressed in. */

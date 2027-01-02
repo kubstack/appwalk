@@ -55,8 +55,13 @@ const done = (title: string) => call('flowComplete', { title, summary: title, ou
 const ADD_TASK = [fill('Task', 'Buy oat milk'), click('Add'), check('visible', 'text="Buy oat milk"')];
 const COUNTER = check('visible', 'role=button[name="Tasks (2)"]');
 
+function specsIn(execution: string): string {
+  const files = readdirSync(execution).filter((name) => name.endsWith('.spec.ts'));
+  return files.map((name) => readFileSync(join(execution, name), 'utf8')).join('\n');
+}
+
 function runSuite(directory: string): Promise<string> {
-  writeFileSync(join(directory, 'playwright.config.ts'), "export default { testMatch: 'discovered.spec.ts' };\n");
+  writeFileSync(join(directory, 'playwright.config.ts'), "export default { testMatch: '*.spec.ts' };\n");
   const child = spawn(
     process.execPath,
     [join(process.cwd(), 'node_modules/playwright/cli.js'), 'test', '--reporter=list', '--workers=1'],
@@ -98,10 +103,10 @@ async function walk(
     const execution = join(directory, 'out', readdirSync(join(directory, 'out'))[0]!);
     const { flows } = JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8')).runs[0];
     assert.equal(flows[0]?.replayConfirmed || flows[0]?.finding?.status === 'confirmed', true, log);
-    const spec = readFileSync(join(execution, 'discovered.spec.ts'), 'utf8');
+    const spec = specsIn(execution);
     const again = join(directory, 'again');
     const generated = await runCli(['generate', execution, '--output', again], { cwd: directory, modelPort: 0 });
-    assert.equal(readFileSync(join(again, readdirSync(again)[0]!, 'discovered.spec.ts'), 'utf8'), spec, generated.log);
+    assert.equal(specsIn(join(again, readdirSync(again)[0]!)), spec, generated.log);
     await examine({ flows, execution, spec, state, requests });
   } finally {
     for (const each of [server, model]) {

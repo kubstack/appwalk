@@ -57,3 +57,9 @@ jobs:
           tree=$(git write-tree --prefix=dist-plugin/)
           commit=$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "Appwalk ${GITHUB_REF_NAME}")
           git push origin "$commit:refs/heads/plugin"
+          git archive --format=zip --output appwalk-plugin.zip "$commit"
+      # ChatGPT takes the plugin as a file. The website and the docs send people to the release for it.
+      - name: Attach the plugin to the release
+        run: gh release upload "$GITHUB_REF_NAME" appwalk-plugin.zip --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

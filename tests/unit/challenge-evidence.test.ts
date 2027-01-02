@@ -82,3 +82,12 @@ test("a failure of another site's request, such as an analytics beacon, is no ev
   ];
   assert.equal(hasMinimumChallengeEvidence([], network, runtimeErrors, ORIGINS), false);
 });
+
+test('what failed on a page of another site is not evidence', () => {
+  const elsewhere = new Set([...ORIGINS, 'https://elsewhere.test']);
+  const network: NetworkEntry[] = [
+    { method: 'GET', url: 'https://elsewhere.test/api', status: 500, foreignPage: true },
+  ];
+  const runtimeErrors: RuntimeErrorEntry[] = [{ kind: 'page_error', message: 'x is not defined', foreignPage: true }];
+  assert.equal(hasMinimumChallengeEvidence([], network, runtimeErrors, elsewhere), false);
+});

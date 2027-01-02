@@ -6,6 +6,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries below are generated and maintained by [release-please](https://github.com/googleapis/release-please) from Conventional Commits PR titles. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
+## [0.11.0](https://github.com/kubstack/appwalk/compare/v0.10.3...v0.11.0) (2027-01-02)
+
+
+### Changed behaviour
+
+* The generated tests are in two files instead of `discovered.spec.ts`: `working.spec.ts` has the tests of what worked, `broken.spec.ts` those of the problems, which fail until the problem is fixed. To run both at once, add `--workers=1`. In `report.json` they are in `artifacts.tests`, which replaces `artifacts.testSuite`. See [Two files with tests](https://github.com/kubstack/appwalk/blob/main/docs/reports.md#two-files-with-tests).
+* A persona that finished everything the scope asked for no longer counts as unfinished because it could not start one more flow. A run that ended with exit code `3` only because of that now ends with `0`.
+
+
+### Features
+
+* check a walk again without a model, and keep tests of problems apart ([#192](https://github.com/kubstack/appwalk/issues/192), [#197](https://github.com/kubstack/appwalk/issues/197)) ([3ef34db](https://github.com/kubstack/appwalk/commit/3ef34db6344512eaaab2c1a45d02d97f9ff491d5))
+* show the plugin in ChatGPT with its icon, and attach it to each release as a zip ([#194](https://github.com/kubstack/appwalk/issues/194)) ([1434dab](https://github.com/kubstack/appwalk/commit/1434dabdd9c528851177689e28a894751c711d2c))
+
+
+### Bug Fixes
+
+* count a persona that finished the whole scope as finished ([#196](https://github.com/kubstack/appwalk/issues/196)) ([98ec126](https://github.com/kubstack/appwalk/commit/98ec1262768698435777e63f3a52c9f6a35a1f63))
+
+## [0.10.3](https://github.com/kubstack/appwalk/compare/v0.10.2...v0.10.3) (2027-01-01)
+
+
+### Changed behaviour
+
+* A confirmed problem that the application should have refused, such as another customer's order that opens, now gets a generated test too. It fails until the problem is fixed, so a suite you generate again may have more failing tests than before. See [Reports](https://github.com/kubstack/appwalk/blob/main/docs/reports.md).
+* Generated tests of one account sign in once and go on from that login, instead of signing in for every test. They sign in again when the application asks for it.
+* A key in the address, such as `?access=...`, is no longer written into the generated tests. They read it from `.secrets.json` beside them, or from `APPWALK_ADDRESS_<PARAMETER>` in CI. See [A key in the address](https://github.com/kubstack/appwalk/blob/main/docs/configuration.md#a-key-in-the-address).
+* Errors on a page of another site, such as one that a link opened, no longer count against the application, so a run that used to end as inconclusive because of them may now pass.
+
+
+### Bug Fixes
+
+* judge a login only after the application has answered it ([#170](https://github.com/kubstack/appwalk/issues/170)) ([ad28bbc](https://github.com/kubstack/appwalk/commit/ad28bbca502b1136303ecefc490a23b5a33ed8da))
+* leave errors of another site's page out of the application's results ([#189](https://github.com/kubstack/appwalk/issues/189)) ([552a5a6](https://github.com/kubstack/appwalk/commit/552a5a6bec832a91f9b7c280cf706ecffad542e6)), refs [#187](https://github.com/kubstack/appwalk/issues/187)
+* let a page settle after it opens and press keys in a generated test as the run did ([#177](https://github.com/kubstack/appwalk/issues/177)) ([5a79bae](https://github.com/kubstack/appwalk/commit/5a79bae6a32484a75c2458365529512c4a5d7cf3))
+* notice an application with one address also when pages are opened ([#176](https://github.com/kubstack/appwalk/issues/176)) ([fe8dd5c](https://github.com/kubstack/appwalk/commit/fe8dd5c146f32044bee173f1ba221612819608a7))
+* open the given address first in every test and keep a key in it out of the files ([#171](https://github.com/kubstack/appwalk/issues/171)) ([8e1819c](https://github.com/kubstack/appwalk/commit/8e1819cbf0f5bcd6a36b23e775ae1c9afc91ec84))
+* see what a page shows in an element without a box of its own ([#168](https://github.com/kubstack/appwalk/issues/168)) ([782f78c](https://github.com/kubstack/appwalk/commit/782f78c368a4e9dd4bb2c14195b0952361150243))
+* sign in once for the generated tests of an account ([#174](https://github.com/kubstack/appwalk/issues/174)) ([d7557ea](https://github.com/kubstack/appwalk/commit/d7557eac0e080a602ba4d68534df951b54d51537))
+* write a test for a confirmed problem the application should have refused ([#190](https://github.com/kubstack/appwalk/issues/190)) ([b267f10](https://github.com/kubstack/appwalk/commit/b267f10fc1745f6327528918272486409c4540b2)), refs [#188](https://github.com/kubstack/appwalk/issues/188)
+
 ## [0.10.2](https://github.com/kubstack/appwalk/compare/v0.10.1...v0.10.2) (2027-01-01)
 
 

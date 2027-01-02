@@ -305,7 +305,7 @@ async function evaluateCheck(
   page: Page,
   check: ExpectationCheck,
   timeoutMs: number,
-  usesEarlierPages: boolean,
+  { usesEarlierPages, explored }: { usesEarlierPages: boolean; explored?: ExploredCheck },
 ): Promise<CheckOutcome | undefined> {
   const { assertion, locator: locatorInput, expectedCount } = check;
   const locator = locatorInput ? resolveLocator(page, locatorInput) : undefined;
@@ -330,7 +330,10 @@ async function evaluateCheck(
   if (noFocusToKeep) return { status: 'unknown', detail: noFocusToKeep };
 
   const isAbsenceCheck = assertion === 'hidden' || (assertion === 'count' && expectedCount === 0);
-  if (usesEarlierPages && isAbsenceCheck && !(await wasLocatorSeen(page, locatorInput!))) {
+  // A check that failed while exploring found there what should not be there, so its locator is known to match it. Once
+  // the problem is repaired, it is on no page any more.
+  const wasThere = explored?.status === 'violated';
+  if (usesEarlierPages && isAbsenceCheck && !wasThere && !(await wasLocatorSeen(page, locatorInput!))) {
     return {
       status: 'unknown',
       detail: `Locator ${locatorInput} matched nothing at any point in this flow, so its absence does not show that anything went away. Check that it is present before the action that should remove it, then check it again afterwards.`,
@@ -407,14 +410,29 @@ async function evaluateCheck(
 
 /** What a replay needs to tell whether the check fails there the same way. Only a note on the check, so what cannot be
  * read is left out. */
-async function findingsOfFailure(page: Page, { locator }: ExpectationCheck): Promise<FailedCheckFindings> {
-  const read = (reading: Promise<number | undefined>) => reading.catch(() => undefined);
+async function findingsOfFailure(page: Page, { assertion, locator }: ExpectationCheck): Promise<FailedCheckFindings> {
+  const read = <T>(reading: Promise<T | undefined>) => reading.catch(() => undefined);
   const pageStatus = await read(pageErrorStatus(page));
-  const matched = locator ? await read(resolveLocator(page, locator).count()) : undefined;
+  const element = locator ? resolveLocator(page, locator) : undefined;
+  const matched = element && (await read(element.count()));
+  const said = element && matched === 1 ? await read(textInstead(element, assertion)) : undefined;
   return {
     ...(pageStatus === undefined ? {} : { pageStatus }),
     ...(matched === undefined ? {} : { matched }),
+    ...(said === undefined ? {} : { said }),
   };
+}
+
+/** What an element says in place of the text or the value that a check looked for. A long one tells a person nothing. */
+async function textInstead(element: Locator, assertion: ExpectationAssertion): Promise<string | undefined> {
+  const options = { timeout: ACTION_TIMEOUT_MS };
+  const text =
+    assertion === 'containsText'
+      ? (await element.innerText(options)).replace(/\s+/g, ' ').trim()
+      : assertion === 'value'
+        ? await element.inputValue(options)
+        : undefined;
+  return text !== undefined && text.length <= MAX_MATCHED_TEXT_CHARS ? text : undefined;
 }
 
 /**
@@ -436,7 +454,7 @@ export async function verifyExpectation(
   let notes: Partial<ExpectationObservation> = {};
   try {
     const first = usesEarlierPages ? await numbersAtFirst(page, check) : undefined;
-    const asItIs = (timeoutMs: number) => evaluateCheck(page, check, timeoutMs, usesEarlierPages);
+    const asItIs = (timeoutMs: number) => evaluateCheck(page, check, timeoutMs, { usesEarlierPages, explored });
     const repeated =
       explored && (await repeatChange(page, check, { explored, first, timeoutMs: pollTimeoutMs }, () => asItIs(0)));
     const outcome = repeated ?? (await asItIs(pollTimeoutMs));

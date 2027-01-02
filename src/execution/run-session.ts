@@ -13,7 +13,7 @@ import { openStartPage } from '../browser/open-page.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { Logger } from '../logging/logger.js';
 import { installDestructiveActionGuard, type BlockedRequest, type SafetyConfig } from '../safety/guard.js';
-import { createOriginPolicy } from '../safety/origin-policy.js';
+import { createOriginPolicy, isForeignSite } from '../safety/origin-policy.js';
 import type { Redactor } from '../security/redaction.js';
 import { storageStateSecrets } from '../security/storage-state-secrets.js';
 import { createUploadInputPolicy, type UploadInputPolicy } from '../security/upload-inputs.js';
@@ -80,7 +80,7 @@ export async function navigateOrLogin(
 }
 
 /** The URL rules of the options and those of the file they name, taken together. */
-function loadSafetyConfig({ safetyRules, safetyConfigPath }: RunOptions): SafetyConfig | undefined {
+export function loadSafetyConfig({ safetyRules, safetyConfigPath }: RunOptions): SafetyConfig | undefined {
   if (!safetyConfigPath) return safetyRules;
   const file = JSON.parse(readFileSync(safetyConfigPath, 'utf-8')) as SafetyConfig;
   if (!safetyRules) return file;
@@ -191,7 +191,10 @@ export class RunSession {
     redactor.learn(storageStateSecrets(baselineStorageState));
     // Start recording after setup so login and token-refresh traffic never become application
     // fixtures. Also context-scoped, for the same reason.
-    const recorder = new EvidenceRecorder(context, logger, { redactor });
+    const recorder = new EvidenceRecorder(context, logger, {
+      redactor,
+      isForeignSite: (url) => isForeignSite(this.guardOptions.originPolicy, url),
+    });
     this.activeRecorder = recorder;
     if (args.trace) {
       this.trace = await createTraceSession(context, join(args.output, `trace-exploration-${this.runId}.zip`), logger);

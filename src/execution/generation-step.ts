@@ -1,8 +1,14 @@
+import { basename } from 'node:path';
 import { logError } from '../logging/logger.js';
 import type { ReportIssue } from '../report/contract.js';
 import { createUploadInputPolicy } from '../security/upload-inputs.js';
 import { logCodegenCompleted, logCodegenPlan } from './codegen-log.js';
-import { toCodegenAccounts, writeGeneratedSuite, type GeneratedSuiteOutput } from './generated-suite.js';
+import {
+  NO_FAILING_CHECK,
+  toCodegenAccounts,
+  writeGeneratedSuite,
+  type GeneratedSuiteOutput,
+} from './generated-suite.js';
 import { accountsOf } from '../accounts.js';
 import { appLogger } from '../logging/logger-state.js';
 import { addressKeysIn, type RunOptions } from './run-options.js';
@@ -12,8 +18,6 @@ import type { ReportGeneration } from './report.js';
 export interface GenerationStepResult {
   /** The written suite; absent when nothing could be generated. */
   suite?: GeneratedSuiteOutput;
-  /** How many of the confirmed flows became tests. */
-  generatedFlows: number;
   /** What the report records about the generation. */
   generation: ReportGeneration;
 }
@@ -48,9 +52,15 @@ export function generateTestSuite(batch: ExplorationBatch, args: RunOptions): Ge
   if (!failure) {
     for (const flow of skipped) appLogger.warn(`Flow "${flow.name}" was not generated: ${flow.reason}`);
   }
-  const skippedIndexes = new Set(skipped.map((flow) => flow.index));
-  const generated = flows.filter((_, index) => !skippedIndexes.has(index));
-  if (suite) logCodegenCompleted(appLogger, 'run', generated);
+  for (const index of suite?.uncheckedProblems ?? [])
+    appLogger.info(`Flow "${flows[index]!.name}" gets no test: it reports a problem. ${NO_FAILING_CHECK}`);
+  if (suite) {
+    logCodegenCompleted(
+      appLogger,
+      'run',
+      suite.tests.map(({ flowIndex }) => flows[flowIndex]!),
+    );
+  }
 
   const issues: ReportIssue[] = failure
     ? [{ source: 'generation', severity: 'error', message: `No tests were generated: ${failure}` }]
@@ -61,12 +71,17 @@ export function generateTestSuite(batch: ExplorationBatch, args: RunOptions): Ge
       }));
   return {
     suite,
-    generatedFlows: generated.length,
     generation: {
-      generatedFlowCount: generated.length,
       fixtures: suite?.fixtureHelperPath ? 'fixtures.ts' : undefined,
-      skippedFlowIndexes: [...skippedIndexes],
+      specs: suite?.specs.map(({ path, expected }) => ({ file: basename(path), expected })),
       tests: suite?.tests,
+      untested: [
+        ...skipped.map(({ index, reason }) => ({
+          flowIndex: index,
+          reason: `It could not be made into a test: ${reason}`,
+        })),
+        ...(suite?.uncheckedProblems ?? []).map((index) => ({ flowIndex: index, reason: NO_FAILING_CHECK })),
+      ],
       issues,
     },
   };

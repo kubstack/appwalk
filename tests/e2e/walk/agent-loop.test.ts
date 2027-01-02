@@ -1442,11 +1442,12 @@ test('a check under the number of an expectation that does not exist is refused,
 });
 
 test('a persona that has no actions left for a part of the scope says which one, after being asked', async () => {
-  const notTested = (id: string, summary: string): ProviderTurn => ({
+  const notTested = (id: string, summary: string, scopeLeft?: string[]): ProviderTurn => ({
     type: 'tool_call',
-    toolCall: { id, name: 'flowComplete', input: { summary, outcome: 'not_tested' } },
+    toolCall: { id, name: 'flowComplete', input: { summary, outcome: 'not_tested', scopeLeft } },
   });
   const first = [clickTurn('1'), completeTurn('2'), notTested('3', 'The budget is used up.')];
+  const toTheEnd = [clickTurn('4'), clickTurn('5'), clickTurn('6'), clickTurn('7')];
   const cases: Array<{ label: string; scope?: string; then: ProviderTurn[]; notFinished?: string; flows: number }> = [
     {
       label: 'said again',
@@ -1460,8 +1461,27 @@ test('a persona that has no actions left for a part of the scope says which one,
     {
       label: 'the last flow ended without its result',
       scope: 'Order and pay',
-      then: [clickTurn('4'), clickTurn('5'), clickTurn('6'), clickTurn('7'), notTested('8', 'Paying was not reached.')],
+      then: [...toTheEnd, notTested('8', 'Paying was not reached.')],
       notFinished: 'Paying was not reached.',
+      flows: 2,
+    },
+    {
+      label: 'named apart from the summary',
+      scope: 'Order and pay',
+      then: [notTested('4', 'No actions left.', ['Pay: no actions were left.', 'Print the receipt.'])],
+      notFinished: 'Pay: no actions were left; Print the receipt.',
+      flows: 1,
+    },
+    {
+      label: 'said again that nothing is left',
+      scope: 'Order and pay',
+      then: [notTested('4', 'Every part was finished.', [])],
+      flows: 1,
+    },
+    {
+      label: 'nothing is left after a last flow without its result',
+      scope: 'Order and pay',
+      then: [...toTheEnd, notTested('8', 'Every part was finished before.', [])],
       flows: 2,
     },
     { label: 'no scope', then: [notTested('4', 'Nothing left.'), notTested('5', 'Nothing left.')], flows: 1 },

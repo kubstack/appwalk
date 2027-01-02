@@ -195,7 +195,8 @@ function hasFailedRequest(
 ): boolean {
   const origins = originsOf(ctx);
   const httpFailure = network.some(
-    (entry) => entry.status !== undefined && entry.status >= 400 && isFlowRequest(entry.url, origins),
+    (entry) =>
+      !entry.foreignPage && entry.status !== undefined && entry.status >= 400 && isFlowRequest(entry.url, origins),
   );
   const transportFailure =
     runtimeErrors?.some(
@@ -203,6 +204,7 @@ function hasFailedRequest(
         error.kind === 'request_failed' &&
         !error.lifecycle &&
         !error.safetyRelated &&
+        !error.foreignPage &&
         (error.url === undefined || isFlowRequest(error.url, origins)),
     ) ?? false;
   return httpFailure || transportFailure;

@@ -3,12 +3,22 @@ import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { text as readText } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
+import { resolve } from 'node:path';
 import { EXIT_CODES } from '../exit-codes.js';
-import { findWalk, newWalk, readSetup, removeOldWalks, removeSessions, saveSetup, type WalkFiles } from './files.js';
+import {
+  checkedWalk,
+  findWalk,
+  newWalk,
+  readSetup,
+  removeOldWalks,
+  removeSessions,
+  saveSetup,
+  type WalkFiles,
+} from './files.js';
 import { ASK_FOR_CONSENT, guideText } from './guide.js';
 import { sameLogins } from './login-settings.js';
 import { askWalk, isWalkRunning } from './mailbox.js';
-import { describeSetup, planWalk } from './setup.js';
+import { describeSetup, planCheck, planWalk } from './setup.js';
 import { assertSiteAllowed } from './site-access.js';
 import type { Answer } from './walk.js';
 import type { WalkRequest } from './walk-process.js';
@@ -76,6 +86,8 @@ async function run(command: string | undefined, rest: string[]): Promise<Answer>
       return rest.length > 1 ? prepare(await jsonFrom(rest[1]), findWalk(rest[0])) : prepare(await jsonFrom(rest[0]));
     case 'start':
       return start(findWalk(rest[0]));
+    case 'check':
+      return check(rest[0], await jsonFrom(rest[1]));
     case 'act': {
       const files = findWalk(rest[0]);
       const action = rest[1];
@@ -123,11 +135,31 @@ async function prepare(settings: Record<string, unknown>, prepared?: WalkFiles):
   };
 }
 
+/** Repeats what an earlier walk had confirmed. There is nothing to decide in it, so it starts at once. */
+async function check(folder: string | undefined, settings: Record<string, unknown>): Promise<Answer> {
+  if (!folder) throw new Error('Name the folder of the earlier walk, the one with its report.html.');
+  const checks = resolve(folder);
+  // Reading a walk loads the browser library, which the other commands do without.
+  const { readStoredWalk } = await import('../execution/stored-walk.js');
+  const { url } = planCheck(settings, readStoredWalk(checks).manifest.url);
+  await assertSiteAllowed(url);
+  removeOldWalks(({ mailbox }) => isWalkRunning(mailbox));
+  const files = newWalk();
+  saveSetup(files, { ...settings, checks });
+  const answer = await start(files);
+  return { ...answer, text: `This check is called ${files.name}.\n\n${answer.text}` };
+}
+
 async function start(files: WalkFiles): Promise<Answer> {
   if (isWalkRunning(files.mailbox)) {
     throw new Error('This walk is already running. Go on with it, or end it with `stop`.');
   }
   if (existsSync(files.loginForgotten)) {
+    if (checkedWalk(readSetup(files))) {
+      throw new Error(
+        'This check has finished, and Appwalk then removed the login it was given. Use `check` again with all settings.',
+      );
+    }
     throw new Error(
       `This walk has finished, and Appwalk then removed the login it was given. To walk again, use \`prepare ${files.name}\` with all settings, the login included, then \`start\`.`,
     );

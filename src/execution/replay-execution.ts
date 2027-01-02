@@ -10,6 +10,7 @@ import type { RunOptions } from './run-options.js';
 import { EvidenceRecorder } from '../evidence/recorder.js';
 import type { ExpectationObservation } from '../types.js';
 import type { UploadInputPolicy } from '../security/upload-inputs.js';
+import { isForeignSite } from '../safety/origin-policy.js';
 import { installDestructiveActionGuard, type BlockedRequest, type SafetyRequestOptions } from '../safety/guard.js';
 import { replay, type ReplayAction, type ReplayResult, type ReplayScenario } from '../verify/replay.js';
 import type { Logger } from '../logging/logger.js';
@@ -34,7 +35,7 @@ import {
 /** What every replay in a run uses, whether it repeats a flow or a scenario derived from it. */
 export interface ReplaySetup {
   replayBrowser: Browser;
-  flow: FlowResult;
+  flow: Pick<FlowResult, 'startAddress' | 'outcome'>;
   flowIndex: number;
   args: RunOptions;
   persona?: Persona;
@@ -193,7 +194,10 @@ export async function executeReplay(setup: ReplaySetup, plan: ReplayPlan): Promi
     } catch (error) {
       throw new SessionStartError((error as Error).message, { cause: error });
     }
-    recorder = new EvidenceRecorder(context, flowLogger, { redactor });
+    recorder = new EvidenceRecorder(context, flowLogger, {
+      redactor,
+      isForeignSite: (url) => isForeignSite(guardOptions.originPolicy, url),
+    });
     setup.setActiveRecorder(recorder);
     if (tracePath) traceSession = await createTraceSession(context, tracePath, flowLogger);
     const openedInFull = getBlockedRequests().length === blockedBefore;

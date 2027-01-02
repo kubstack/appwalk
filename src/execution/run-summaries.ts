@@ -121,12 +121,15 @@ export function summarizeSafety(
   };
 }
 
+/** The errors for the report. One from a page of another site stays in the evidence only: it says nothing about the
+ * application. */
 export function summarizeRuntimeErrors(
   entries: Array<{ error: RuntimeErrorEntry; phase: 'exploration' | 'replay'; flowIndex?: number }>,
 ): ReportRuntimeError[] {
   const grouped = new Map<string, ReportRuntimeError>();
   for (const entry of entries) {
     const { error, phase, flowIndex } = entry;
+    if (error.foreignPage) continue;
     const key = JSON.stringify([
       phase,
       flowIndex,
@@ -156,7 +159,9 @@ export function classifyReplayFailure(
   // A password field on the page, not a "Sign in" link somewhere in its header.
   const authenticationSnapshot = /\btextbox\b[^\n]*(?:password|passwd)/i.test(result.finalSnapshot);
   const unauthorizedResponse = runtimeErrors.some(
-    (error) => error.status === 401 || error.status === 403 || /status(?: of)? (?:401|403)/i.test(error.message),
+    (error) =>
+      !error.foreignPage &&
+      (error.status === 401 || error.status === 403 || /status(?: of)? (?:401|403)/i.test(error.message)),
   );
   if (/\/login(?:[/?#]|$)/i.test(result.finalUrl) || authenticationSnapshot || unauthorizedResponse)
     return 'authentication';
@@ -181,7 +186,7 @@ export function classifyReplayFailure(
  * Without this, a flow that never observed anything at all (e.g. two bare navigates with no
  * `waitFor`/`verifyExpectation`) trivially "passes" on every replay, since replaying the same
  * non-observation reproduces the same non-observation. Navigation noise and errors caused by the safety guard say nothing about the
- * application, so they are not evidence; nor does a request to another site (an analytics beacon), by the rule that
+ * application, so they are not evidence; nor does anything that failed on a page of another site, nor a request to another site (an analytics beacon), by the rule that
  * decides which requests belong to a flow (`isFlowRequest`, given the flow's origins).
  */
 export function hasMinimumChallengeEvidence(
@@ -194,7 +199,11 @@ export function hasMinimumChallengeEvidence(
     expectedExpectations.some((expectation) => expectation.status !== 'unknown') ||
     network.some(
       (entry) =>
-        !entry.simulated && entry.status !== undefined && entry.status >= 400 && isFlowRequest(entry.url, origins),
+        !entry.simulated &&
+        !entry.foreignPage &&
+        entry.status !== undefined &&
+        entry.status >= 400 &&
+        isFlowRequest(entry.url, origins),
     ) ||
     runtimeErrors.some(
       (error) => isApplicationError(error) && (error.url === undefined || isFlowRequest(error.url, origins)),

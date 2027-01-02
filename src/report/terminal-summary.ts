@@ -1,12 +1,18 @@
 import { join } from 'node:path';
 import { chip, dim, paint, streamSupportsColor, type LogTone } from '../logging/logger.js';
 import { EXIT_CODES } from '../exit-codes.js';
-import { describeOutcome, type ExecutionReport, type OutcomeDescription } from './contract.js';
+import { describeOutcome, type ExecutionReport, type OutcomeDescription, type ReportFlowTest } from './contract.js';
 
 export interface ArtifactRow {
   label: string;
   value: string;
 }
+
+/** What the files with the tests are called in the lists. */
+export const SPEC_LABEL: Record<ReportFlowTest['expected'], string> = {
+  pass: 'tests of what works',
+  fail: 'tests of problems',
+};
 
 /** A dim label + plain value, aligned to the widest label in the group. No border, no bar —
  * just indentation, matching how every other line in the app expresses structure. */
@@ -86,7 +92,10 @@ export function renderExecutionSummary(
     { label: 'report html', value: path(report.artifacts.reportHtml) },
     { label: 'discovery', value: path(report.artifacts.discovery) },
     { label: 'evidence', value: path(report.artifacts.evidence) },
-    ...(report.artifacts.testSuite ? [{ label: 'test suite', value: path(report.artifacts.testSuite) }] : []),
+    ...(['pass', 'fail'] as const).flatMap((expected) => {
+      const file = report.artifacts.tests?.[expected];
+      return file ? [{ label: SPEC_LABEL[expected], value: path(file) }] : [];
+    }),
     ...(report.artifacts.fixtures ? [{ label: 'fixtures', value: path(report.artifacts.fixtures) }] : []),
   ];
   const outcome = outcomeFor(report);

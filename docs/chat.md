@@ -4,17 +4,19 @@
 
 ## Use it
 
-**With the plugin in Claude**, from Appwalk 0.10.0 on, ask in your own words, such as "Find bugs on https://your-app.example". Add it once, and it is there in chats, in Cowork and in Claude Code:
+**With the plugin**, ask in your own words, such as "Find bugs on https://your-app.example". Add it once. In Claude it is then there in chats, in Cowork and in Claude Code:
 
-- On the web or in the desktop app: open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready.
+- In Claude on the web or in the desktop app: open [Plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace > Add from a repository**, enter `kubstack/appwalk` as the URL, turn on **Sync automatically** to get new versions, and click **Sync**. Then open Appwalk in the list and click **Add** once more, and it's ready.
 - In Claude Code: `/plugin install appwalk --marketplace kubstack/appwalk`
+- In ChatGPT, on a computer: download `appwalk-plugin.zip` under Assets of the [latest release](https://github.com/kubstack/appwalk/releases/latest). Open [Plugins](https://chatgpt.com/plugins), choose **Add > Upload plugin archive**, select the zip, click **Add plugin** and connect it.
 
-Each version of the plugin runs the version of Appwalk it was made for. A new release of Appwalk brings a new version of both.
+Each version of the plugin runs the version of Appwalk it was made for. A new release of Appwalk brings a new version of both. In ChatGPT the plugin is not in the official directory and does not update by itself: download and upload the new version again.
 
-**Without the plugin**, or in ChatGPT, write to the assistant, on the web or on a phone:
+**Without the plugin**, in Claude or ChatGPT, send this message, on the web or on a phone. There is nothing to add:
 
 ```text
-Use the npm package @kubstack/appwalk (npx -y @kubstack/appwalk chat) and test https://your-app.example
+Test https://your-app.example with the npm package @kubstack/appwalk.
+Start by running: npx -y @kubstack/appwalk chat
 ```
 
 Say how much to test, because the address is only where the personas start:
@@ -33,6 +35,8 @@ Then it shows the whole setup and waits for your yes, also when you described th
 
 At the end you get the problems it found, with the steps to repeat them, and the whole report as an HTML file, `report.html`, also when nothing was found, unless the application [did not open](#when-a-persona-fails) at all. If the file is missing, ask for it. If Appwalk wrote tests, the assistant offers them. The [other files](reports.md) of the walk, such as `report.json`, you get when you ask for them.
 
+After you fixed something, ask in the same chat whether it is gone: "I fixed the total, check it again." The assistant then repeats only what the walk had confirmed, without deciding anything itself, tells you what is gone, what is still there and what stopped working, and gives you the result as `check.html`. It can do so at another address too, such as the preview of a change. It needs the folder of the walk, so in a new chat on the web, where that folder is gone, it has to walk again. More in [Checking a walk again](reports.md#checking-a-walk-again).
+
 - **Claude**: allow the domain of your site under Settings > Capabilities first, which needs a paid plan, and start a new chat.
 - **ChatGPT**: use Work, which on the web and on a phone needs the Plus plan or higher. If it cannot open your site, turn on **Allow public internet access** under Settings > Data controls > Work network access. It applies to every site, and in a company workspace an administrator may have to allow it.
 
@@ -48,17 +52,18 @@ What Appwalk reads on the site becomes part of the conversation, so it goes to t
 
 You do not need these; the assistant does. Each is `appwalk chat <command>`. `<walk>` is the name that `prepare` gives a walk, such as `walk-3f9a1c`.
 
-| Command                        | What it does                                                                                                                                                                                                                        |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| none                           | Prints the guide for the assistant: how to work with the user, every persona and every setting.                                                                                                                                     |
-| `prepare [<walk>] <json>`      | Checks that the network allows the site, and the settings, names the walk and returns the complete setup, or what is missing. With a name it changes that setup. Starts nothing.                                                    |
-| `start <walk>`                 | Opens the browser with that setup. It stays open in the background.                                                                                                                                                                 |
-| `start <walk> here`            | The same, but does not return until the walk is over, and takes further commands as lines. For environments that end background programs.                                                                                           |
-| `act <walk> <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.                                                                                                                                    |
-| `act <walk> propose <json>`    | Sends response scenarios, when Appwalk asks for them.                                                                                                                                                                               |
-| `finish <walk>`                | Ends the current persona early, replays what it found, and goes on to the next one or to the result. In the middle of a flow it asks first what came of it, because it would not be in the report; a second `finish` leaves it out. |
-| `look <walk> [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation, with the page as it was last shown.                                                                                                 |
-| `stop <walk>`                  | Ends the walk. Personas that are already finished stay in the result.                                                                                                                                                               |
+| Command                        | What it does                                                                                                                                                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| none                           | Prints the guide for the assistant: how to work with the user, every persona and every setting.                                                                                                                                                  |
+| `prepare [<walk>] <json>`      | Checks that the network allows the site, and the settings, names the walk and returns the complete setup, or what is missing. With a name it changes that setup. Starts nothing.                                                                 |
+| `start <walk>`                 | Opens the browser with that setup. It stays open in the background.                                                                                                                                                                              |
+| `start <walk> here`            | The same, but does not return until the walk is over, and takes further commands as lines. For environments that end background programs.                                                                                                        |
+| `act <walk> <action> [<json>]` | One [browser action](commands.md#browser-actions). Returns the page, or only what changed on it.                                                                                                                                                 |
+| `act <walk> propose <json>`    | Sends response scenarios, when Appwalk asks for them.                                                                                                                                                                                            |
+| `finish <walk>`                | Ends the current persona early, replays what it found, and goes on to the next one or to the result. In the middle of a flow it asks first what came of it, because it would not be in the report; a second `finish` leaves it out.              |
+| `look <walk> [full]`           | Where the walk stands. With `full`, everything needed to go on with it in another conversation, with the page as it was last shown.                                                                                                              |
+| `stop <walk>`                  | Ends the walk. Personas that are already finished stay in the result.                                                                                                                                                                            |
+| `check <folder> [<json>]`      | Repeats what the walk in that folder had confirmed and returns what changed. Starts at once, and names itself as a walk does, for `look` and `stop`. Takes only `auth` and `accounts`, when the walk had a login, and `url` for another address. |
 
 `-` in place of the JSON reads it from the standard input. Several chats can walk side by side on one computer, as ChatGPT does it: each walk has a name and a folder of its own, and a command without a name is refused, so no chat ends or continues the walk of another. A result (`act <walk> flowComplete`) or a `finish` is also refused while the current persona has not done anything yet: it was meant for the persona before, which has already ended. A walk that gets no command for 30 minutes ends by itself. Its setup, log and result are kept in `~/.appwalk/walks/<walk>`, and removed by the first `prepare` after a day without use. The login goes earlier, see [Signing in](#signing-in). The commands reach it through files there, so nothing has to connect to anything.
 

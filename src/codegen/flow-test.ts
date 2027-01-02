@@ -47,9 +47,6 @@ function settledFirst(checks: ReadonlyArray<{ needsSettling: boolean; lines: str
   return checks.flatMap(({ lines }, index) => (index === first ? [settled, ...lines] : lines));
 }
 
-const PROBLEM_UNCHECKED_COMMENT =
-  '// Appwalk saw a problem in this flow, but no check failed: the test repeats what happened and does not catch the problem.';
-
 const NUMBER_UNKNOWN_COMMENT =
   '// The application gives the record of this flow another number on every run, and no text on its pages tells which one is new,\n// so this test is skipped. Find the new record in some other way, then change test.fixme to test.';
 
@@ -172,8 +169,7 @@ export function flowToTest(
   };
   const problemChecks = problemChecksIn(toolCalls, flow);
   const steps = stepLines(flow, toolCalls, problemChecks, options, setup);
-  const expected = expectedResultOf(flow);
-  const ending = expected === 'fail' ? null : endingAssertion(entries, toolCalls, problemChecks);
+  const ending = expectedResultOf(flow) === 'fail' ? null : endingAssertion(entries, toolCalls, problemChecks);
   const start = [
     ...(keepsPageBusy(toolCalls) ? ['test.slow();', `const expect = ${PATIENT_EXPECT_NAME};`] : []),
     ...(steps.some((line) => line.includes(FRESH)) ? UNIQUE_VARIABLE : []),
@@ -190,7 +186,6 @@ export function flowToTest(
       : body),
   ];
   return [
-    ...(expected === 'unsure' ? [PROBLEM_UNCHECKED_COMMENT] : []),
     ...reasonToSkip(flow, options),
     `${isSkipped(flow, options) ? 'test.fixme' : 'test'}('${escapeJsString(testTitle)}', async (${contexts.fixtures}) => {`,
     ...indented(lines),
@@ -258,6 +253,7 @@ function stepLines(
     !flow.checksUserExpectations &&
     setup.fixtureScenario === undefined &&
     onlyOpenedPages(toolCalls.slice(0, at), flow.startUrl ?? options.url);
+  const serverFailed = flow.entries.some(({ network }) => network.some(({ status = 0 }) => status >= 500));
   const steps = toolCalls.flatMap((entry, index) => [
     cutsOffAnswers(toolCalls, index) ? settledAfter(toolCalls.slice(0, index)) : null,
     stepStatement(entry, setup),
@@ -272,6 +268,7 @@ function stepLines(
         lines: checkStatements(toolCalls[at]!, toolCalls.slice(0, at), problemChecks, {
           numbersMayChange: numbersMayChange(at),
           change: changes.statementOf(toolCalls[at]!),
+          serverFailed,
         })
           // What a check saw after an earlier step can name a number that the test reads only later.
           .filter((line) => createdNumbersIn(line).every((number) => createdNumbers[number]!.afterStep <= index)),

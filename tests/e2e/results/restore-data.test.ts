@@ -73,13 +73,27 @@ const buy = (item: string): ScriptedStep[] => [
   call('flowComplete', { title: `Buy the ${item}`, summary: `Bought the ${item}`, outcome: 'as_expected' }),
 ];
 
+/** A problem that the shop has: it promises no free delivery. */
+const PROBLEM: ScriptedStep[] = [
+  ...buy('lamp').slice(0, 2),
+  call('verifyExpectation', { expectationIndex: 1, assertion: 'visible', locator: 'text="Free delivery"' }),
+  call('flowComplete', {
+    ...{ title: 'Look for free delivery', summary: 'It is missing', outcome: 'problem' },
+    ...{ problem: 'The delivery is not free', failedChecks: [2], brokenExpectations: [1], pageFault: 'none' },
+  }),
+];
+
 interface Walk {
   log: string;
-  flows: Array<{ replayConfirmed: boolean; replayFailure?: { reason: string } }>;
+  flows: Array<{ replayConfirmed: boolean; finding?: { status: string }; replayFailure?: { reason: string } }>;
   execution: string;
+  /** Checks the walk again with its config. */
+  check: () => Promise<{ code: number | null; log: string }>;
+  /** The script that restores the data. */
+  restoreScript: string;
 }
 
-/** Walks the shop, where the second flow buys the lamp again: it is there only when the data was restored. */
+/** Walks the shop, where every flow buys the lamp: after the first one it is there only when the data was restored. */
 async function walk(
   restoreScript: (base: string) => string,
   check: (walk: Walk, shop: ReturnType<typeof shopApplication>) => void | Promise<void>,
@@ -88,7 +102,7 @@ async function walk(
   const directory = mkdtempSync(join(process.cwd(), '.appwalk-generated-restore-'));
   const shop = shopApplication();
   const base = `http://127.0.0.1:${await listen(shop.server)}`;
-  const model = scriptedModel([...buy('lamp'), ...buy('lamp'), { type: 'text', text: 'done' }]);
+  const model = scriptedModel([...buy('lamp'), ...buy('lamp'), ...PROBLEM, { type: 'text', text: 'done' }]);
   writeFileSync(join(directory, 'restore.mjs'), restoreScript(base));
   writeFileSync(
     join(directory, 'appwalk.yaml'),
@@ -98,20 +112,23 @@ async function walk(
       'output: ./out',
       'provider: anthropic',
       'model: test-model',
-      'maxSteps: 8',
+      'maxSteps: 12',
+      'persona: noah',
+      'scope: Buying',
+      'expect: [An order says how it is delivered]',
       'restoreData: node restore.mjs',
       'auth: { email: a@shop.test, password: long-password }',
       'safety: { allowDestructive: true }',
     ].join('\n'),
   );
   try {
-    const { log } = await runCli(['run', '--config', 'appwalk.yaml'], {
-      cwd: directory,
-      modelPort: await listen(model),
-    });
+    const environment = { cwd: directory, modelPort: await listen(model) };
+    const { log } = await runCli(['run', '--config', 'appwalk.yaml'], environment);
     const execution = join(directory, 'out', readdirSync(join(directory, 'out'))[0]!);
     const { runs } = JSON.parse(readFileSync(join(execution, 'report.json'), 'utf8')) as { runs: Walk[] };
-    await check({ log, flows: runs[0]?.flows ?? [], execution }, shop);
+    const again = () => runCli(['check', execution, '--config', 'appwalk.yaml'], environment);
+    const script = join(directory, 'restore.mjs');
+    await check({ log, flows: runs[0]?.flows ?? [], execution, check: again, restoreScript: script }, shop);
   } finally {
     for (const server of [shop.server, model]) {
       server.closeAllConnections();
@@ -121,24 +138,18 @@ async function walk(
   }
 }
 
-function runTests(execution: string): Promise<string> {
+function runTests(execution: string, file: string): Promise<string> {
   return new Promise((resolve) => {
     const child = spawn(
       join(process.cwd(), 'node_modules', '.bin', 'playwright'),
-      ['test', 'discovered.spec.ts', '--workers=1', '--reporter=line'],
-      { cwd: specFolder(execution) },
+      ['test', file, '--workers=1', '--reporter=line'],
+      { cwd: execution },
     );
     let output = '';
     child.stdout.on('data', (chunk) => (output += chunk));
     child.stderr.on('data', (chunk) => (output += chunk));
     child.on('close', () => resolve(output));
   });
-}
-
-function specFolder(execution: string): string {
-  const spec = readdirSync(execution, { recursive: true }).find((file) => String(file).endsWith('discovered.spec.ts'));
-  assert.ok(spec, 'the walk generated tests');
-  return join(execution, String(spec), '..');
 }
 
 for (const [sessions, address] of [
@@ -148,33 +159,50 @@ for (const [sessions, address] of [
   test(`every flow, replay and generated test starts from the restored data in a session of its own, with the old ones ${sessions}`, async () => {
     await walk(
       (base) => `await fetch('${base}${address}');`,
-      async ({ log, flows, execution }, shop) => {
+      async ({ log, flows, execution, check, restoreScript }, shop) => {
         assert.deepEqual(
-          flows.map(({ replayConfirmed }) => replayConfirmed),
-          [true, true],
+          flows.map(({ replayConfirmed, finding }) => finding?.status ?? replayConfirmed),
+          [true, true, 'confirmed'],
           log,
         );
-        // The third time for the flow that the agent then did not begin.
-        assert.equal(shop.restores(), 3 + 2, 'the flows and their replays');
+        // The fourth time for the flow that the agent then did not begin.
+        assert.equal(shop.restores(), 4 + 3, 'the flows and their replays');
         assert.match(log, /Restoring the data: node restore\.mjs/);
         assert.doesNotMatch(readFileSync(join(execution, 'discovery.json'), 'utf8'), /restore\.mjs/);
-        for (const expected of [7, 9]) {
-          assert.match(await runTests(execution), /2 passed/);
+        // Twice in a row: what the first time bought is back.
+        for (const expected of [9, 11]) {
+          assert.match(await runTests(execution, 'working.spec.ts'), /2 passed/);
           assert.equal(shop.restores(), expected);
         }
+        if (sessions === 'kept') return;
+
+        const problem = await runTests(execution, 'broken.spec.ts');
+        assert.match(problem, /1 failed/);
+        assert.match(problem, /Free delivery/);
+        assert.equal(shop.restores(), 12);
+
+        const same = await check();
+        assert.equal(same.code, 0, same.log);
+        assert.match(same.log, /Still there: .*free delivery/i);
+        assert.equal(same.log.match(/Still works: /g)?.length, 2, same.log);
+        assert.equal(shop.restores(), 15);
+        writeFileSync(restoreScript, `console.error('the database is gone'); process.exit(1);`);
+        const notRestored = await check();
+        assert.equal(notRestored.code, 3, notRestored.log);
+        assert.match(notRestored.log, /could not be restored: .*the database is gone/);
       },
     );
   });
 
 test('data that cannot be restored before a replay leaves the flow unconfirmed and says so', async () => {
-  // Works for the two flows and fails from the first replay on.
+  // Works for the three flows and fails from the first replay on.
   const script = (base: string) => `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const runs = existsSync('runs.txt') ? Number(readFileSync('runs.txt', 'utf8')) : 0;
 writeFileSync('runs.txt', String(runs + 1));
-if (runs >= 2) { console.error('the database is gone'); process.exit(1); }
+if (runs >= 3) { console.error('the database is gone'); process.exit(1); }
 await fetch('${base}/restore');`;
   await walk(script, ({ log, flows }) => {
-    assert.equal(flows.length, 2, log);
+    assert.equal(flows.length, 3, log);
     for (const { replayConfirmed, replayFailure } of flows) {
       assert.equal(replayConfirmed, false);
       assert.equal(replayFailure?.reason, 'The data could not be restored before the replay.');

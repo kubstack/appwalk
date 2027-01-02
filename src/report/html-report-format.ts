@@ -105,6 +105,12 @@ export function renderTarget(target: string, unnamedKind = 'element'): string {
   return `<b class="target" title="${escapeHtml(target)}">${escapeHtml(name)}</b> <span class="muted">${escapeHtml(kind)}${which}</span>`;
 }
 
+/** The same without the markup: what the element is called, or the locator when it has no name. */
+export function targetInWords(target: string): string {
+  const name = describeLocator(target.replace(/ >> nth=\d+$/, ''))?.name;
+  return name ? `“${name}”` : target;
+}
+
 /** Generated code, with its strings set apart. */
 export function renderCode(code: string): string {
   const html = escapeHtml(code).replace(/&#39;(?:\\.|(?!&#39;).)*&#39;/g, (match) => `<i>${match}</i>`);

@@ -2,7 +2,7 @@ import type { ExpectationAssertion } from '../types.js';
 import type { CheckStep } from './expectation-results.js';
 import { escapeHtml, renderTarget } from './html-report-format.js';
 
-const ASSERTION_TEXT: Record<ExpectationAssertion, string> = {
+export const ASSERTION_TEXT: Record<ExpectationAssertion, string> = {
   visible: 'is visible',
   appeared: 'appeared',
   stayed: 'stayed',

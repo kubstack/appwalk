@@ -36,12 +36,13 @@ export const DISPLAY_FAULTS_NAME = 'displayFaults';
  * about is scrolled to, as a person would, and has a fault when nothing of it can be seen even then. On a look around
  * that says nothing: a closed menu or the next slide waits out of sight on purpose.
  *
- * What shows no text, such as a button with an icon or a field, is covered when at least half of its box is.
+ * What shows no text, such as a button with an icon or a field, is covered when at least half of its box is. So is any
+ * element asked about that lies under a bar fixed to the screen, when no scrolling brings at least half of it out.
  *
  * It is kept as source text for the reasons given at `SCROLL_ONE_SCREEN_SOURCE`, and follows the same rules. The
  * parameters have default values because those give them a type in a TypeScript test and mean nothing else.
  */
-export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = document.children[0], asked = true) {
+export const DISPLAY_FAULTS_SOURCE = `async function ${DISPLAY_FAULTS_NAME}(element = document.children[0], asked = true) {
   const CONTROLS = '${CONTROLS}';
   const FLOATING = 'dialog, [popover], [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [role="alert"], [role="status"]';
   const PICTURES = 'img, video, canvas, iframe, object, embed';
@@ -52,13 +53,15 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
 
   const unseen = asked ? viewFault() : '';
   const scrolled = asked ? scrollToElement() : [];
-  const boxCovered = boxCoverFault();
+  const boxCovered = boxCoverFault() || (await barCoverFault());
   // What lets the pointer through is painted all the same, so it has to be found at its place too.
   const allHit = new CSSStyleSheet();
   allHit.replaceSync('* { pointer-events: auto !important }');
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, allHit];
   try {
-    return [unseen, ...textFaults(), boxCovered, sizeFault(), pictureFault()].filter(Boolean).join('; ');
+    const texts = textFaults();
+    const covered = texts.some((fault) => fault.startsWith('covered')) ? '' : boxCovered;
+    return [unseen, ...texts, covered, sizeFault(), pictureFault()].filter(Boolean).join('; ');
   } finally {
     for (const { box, left, top } of scrolled) box.scrollTo({ left, top, behavior: 'instant' });
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== allHit);
@@ -170,32 +173,40 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
   function scrollToElement() {
     const [part] = areas();
     if (!part) return [];
-    // The page scrolls by the overflow of the root element, or by that of the body when the root sets none.
-    const page = document.scrollingElement ?? document.documentElement;
-    const [root, body] = [document.documentElement, document.body].map((box) => getComputedStyle(box));
-    const pageStyle = root.overflowY === 'visible' ? body : root;
+    const page = pageBox();
     const moved = [];
     for (const box of [...part.boxes.filter((around) => around !== page), page]) {
-      const { overflowX, overflowY } = box === page ? pageStyle : getComputedStyle(box);
+      const scrolls = scrollsBy(box);
       const view = box === page ? windowOf([]) : box.getBoundingClientRect();
       const { area } = areas()[0];
-      const left = canScroll(overflowX, box) ? distance(area.left, area.right, view.left, view.right) : 0;
-      const top = canScroll(overflowY, box) ? distance(area.top, area.bottom, view.top, view.bottom) : 0;
+      const left = scrolls.sideways ? distance(area.left, area.right, view.left, view.right) : 0;
+      const top = scrolls.down ? distance(area.top, area.bottom, view.top, view.bottom) : 0;
       if (left === 0 && top === 0) continue;
       moved.push({ box, left: box.scrollLeft, top: box.scrollTop });
       box.scrollBy({ left, top, behavior: 'instant' });
     }
     return moved;
 
-    function canScroll(overflow = '', box = element) {
-      return /auto|scroll/.test(overflow) || (box === page && overflow === 'visible');
-    }
-
     /** How far the middle of the element is from the middle of the view, or nothing while it is in it. */
     function distance(start = 0, end = 0, viewStart = 0, viewEnd = 0) {
       const middle = (start + end) / 2;
       return middle >= viewStart && middle <= viewEnd ? 0 : middle - (viewStart + viewEnd) / 2;
     }
+  }
+
+  function pageBox() {
+    return document.scrollingElement ?? document.documentElement;
+  }
+
+  /** In which directions a person can scroll a box. The page scrolls by the overflow of the root element, or by that of
+   * the body when the root sets none. */
+  function scrollsBy(box = element) {
+    const isPage = box === pageBox();
+    const root = getComputedStyle(document.documentElement);
+    const pageStyle = root.overflowY === 'visible' ? getComputedStyle(document.body) : root;
+    const { overflowX, overflowY } = isPage ? pageStyle : getComputedStyle(box);
+    const can = (overflow = '') => /auto|scroll/.test(overflow) || (isPage && overflow === 'visible');
+    return { sideways: can(overflowX), down: can(overflowY) };
   }
 
   function isMoving(item = element) {
@@ -288,19 +299,81 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
   function boxCoverFault() {
     // A picture often lies under its caption on purpose, so only a question brings it up.
     if ((!asked && element !== control) || !shown(element) || textLines().length > 0) return '';
+    const { covers, halfCovered } = lookAtBox();
+    return halfCovered ? 'covered (' + describeCover(covers[0]) + ')' : '';
+  }
+
+  /** What covers the box of the element now, and whether half of it is covered, or there to be seen. */
+  function lookAtBox(bars = false) {
     const { x, y, width, height } = element.getBoundingClientRect();
     const shares = [0.1, 0.3, 0.5, 0.7, 0.9];
-    const points = shares.flatMap((down) => shares.map((across) => ({ left: x + width * across, top: y + height * down })));
+    const points = shares
+      .flatMap((down) => shares.map((across) => ({ left: x + width * across, top: y + height * down })))
+      .filter(({ left, top }) => elementsAt(left, top).includes(element));
     const covers = points
-      .flatMap(({ left, top }) => coverAt(element, left, top))
+      .flatMap(({ left, top }) => coverAt(element, left, top, bars))
       .filter((cover) => !control || cover.closest('label')?.control !== control);
-    return covers.length < points.length / 2 ? '' : 'covered (' + describeCover(covers[0]) + ')';
+    const half = (shares.length * shares.length) / 2;
+    return { covers, halfCovered: covers.length >= half, halfSeen: points.length - covers.length >= half };
+  }
+
+  /**
+   * The cover of an element that stays under a bar fixed to the screen wherever the page is scrolled. Like the cover of
+   * a box, it is looked for while what lets the pointer through is not found at its place.
+   */
+  async function barCoverFault() {
+    if (!asked || !shown(element)) return '';
+    const { covers, halfCovered } = lookAtBox(true);
+    if (!halfCovered) return '';
+    // A bar may hide by a script while the page is scrolled, which takes a moment, so only the second try waits for it.
+    const freed = (await scrollingFrees(false)) || (await scrollingFrees(true));
+    return freed ? '' : 'covered (' + describeCover(covers[0]) + ', wherever the page is scrolled)';
+  }
+
+  /** Whether the element comes out from under everything while it is scrolled through the view, step by step. */
+  async function scrollingFrees(patient = false) {
+    const [STEPS, STEP_MS, SETTLE_MS] = [20, 50, 300];
+    const page = pageBox();
+    for (const box of [...boxesAround().filter((around) => around !== page), page]) {
+      const start = { left: box.scrollLeft, top: box.scrollTop };
+      const { sideways, down } = scrollsBy(box);
+      const ways = [
+        { across: 0, along: down ? box.clientHeight : 0 },
+        { across: sideways ? box.clientWidth : 0, along: 0 },
+      ];
+      try {
+        for (const { across, along } of ways) if (across + along > 0 && (await freedOnWay(box, start, across, along))) return true;
+      } finally {
+        box.scrollTo({ ...start, behavior: 'instant' });
+      }
+    }
+    return false;
+
+    async function freedOnWay(box = element, start = { left: 0, top: 0 }, across = 0, along = 0) {
+      let last = '';
+      for (let step = -STEPS; step <= STEPS; step++) {
+        const [left, top] = [start.left + (across * step) / STEPS, start.top + (along * step) / STEPS];
+        box.scrollTo({ left, top, behavior: 'instant' });
+        const place = box.scrollLeft + ' ' + box.scrollTop;
+        if (place === last) continue;
+        last = place;
+        if (patient) await pause(STEP_MS);
+        if (lookAtBox(true).halfSeen) return true;
+      }
+      if (patient) await pause(SETTLE_MS);
+      return lookAtBox(true).halfSeen;
+    }
+
+    function pause(ms = 0) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
   }
 
   /** What hides an element at a point: one element, or none. */
-  function coverAt(owner = element, x = 0, y = 0) {
+  function coverAt(owner = element, x = 0, y = 0, bars = false) {
     const stack = elementsAt(x, y);
-    return stack.slice(0, Math.max(0, stack.indexOf(owner))).filter((item) => hides(item, owner, x, y)).slice(0, 1);
+    const above = stack.slice(0, Math.max(0, stack.indexOf(owner)));
+    return above.filter((item) => hides(item, owner, x, y, bars)).slice(0, 1);
   }
 
   function describeCover(part = element) {
@@ -310,12 +383,13 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
   }
 
   /** Whether an element is painted over another at a point. What floats over a page, as an open menu or a header that
-   * stays in view, covers the page only for a while. */
-  function hides(item = element, owner = element, x = 0, y = 0) {
+   * stays in view, covers the page only for a while. What is fixed to the screen (bars) counts when asked for. */
+  function hides(item = element, owner = element, x = 0, y = 0, bars = false) {
     if (item.contains(owner) || owner.contains(item) || opacityOf(item) < 0.5) return false;
     const own = parentsOf(owner);
     const floats = parentsOf(item).some(
-      (parent) => !own.includes(parent) && (parent.matches(FLOATING) || /fixed|sticky/.test(getComputedStyle(parent).position)),
+      (parent) =>
+        !own.includes(parent) && (parent.matches(FLOATING) || (!bars && /fixed|sticky/.test(getComputedStyle(parent).position))),
     );
     if (floats) return false;
     const { backgroundColor, backgroundImage } = getComputedStyle(item);
@@ -432,7 +506,7 @@ export const DISPLAY_FAULTS_SOURCE = `function ${DISPLAY_FAULTS_NAME}(element = 
 const displayFaults = new Function(`return ${DISPLAY_FAULTS_SOURCE}`)() as (
   element: Element,
   asked?: boolean,
-) => string;
+) => Promise<string>;
 
 /** The display faults of the one element a locator finds, as the `lacksFault` check and its generated test read them. */
 export function displayFaultsOf(locator: Locator, timeout?: number): Promise<string> {
@@ -446,12 +520,12 @@ const MAX_LISTED = 25;
  * a page puts much of the rest in place when it is scrolled to. What is just moving or fading in is left for later.
  */
 export async function shownDisplayFaults(page: Page): Promise<string[]> {
-  const found = await page.evaluate<string[]>(`(() => {
+  const found = await page.evaluate<string[]>(`(async () => {
     ${DISPLAY_FAULTS_SOURCE}
     const CONTROLS = '${CONTROLS}';
     const moving = document.getAnimations().flatMap((animation) =>
       animation.playState === 'running' && animation.effect?.target ? [animation.effect.target] : []);
-    return Array.from(document.body?.querySelectorAll('*') ?? []).flatMap((element) => {
+    const listed = Array.from(document.body?.querySelectorAll('*') ?? [], async (element) => {
       const isControl = element.matches(CONTROLS);
       if (!isControl && element.parentElement.closest(CONTROLS) && !element.matches('img')) return [];
       const hasText = Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.nodeValue.trim());
@@ -460,11 +534,12 @@ export async function shownDisplayFaults(page: Page): Promise<string[]> {
       const [x, y] = [left + width / 2, top + height / 2];
       if (width <= 1 || height <= 1 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return [];
       if (moving.some((target) => target.contains(element))) return [];
-      const faults = ${DISPLAY_FAULTS_NAME}(element, false);
+      const faults = await ${DISPLAY_FAULTS_NAME}(element, false);
       if (!faults) return [];
       const name = element.getAttribute('aria-label') || element.getAttribute('alt') || element.innerText || element.title || element.id;
       return ['<' + element.localName + '> ' + JSON.stringify((name || '').trim().replace(/\\s+/g, ' ').slice(0, 60)) + ': ' + faults];
     });
+    return (await Promise.all(listed)).flat();
   })()`);
   const lines = [...new Set(found)];
   const omitted = lines.length - MAX_LISTED;

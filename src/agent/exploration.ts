@@ -38,6 +38,7 @@ import {
   openQuestionsAbout,
   pageObservation,
   readCompletion,
+  readScopeLeft,
   remainingBudgetLine,
   repeatedWritesNote,
   repeatsQuestion,
@@ -96,7 +97,8 @@ export class Exploration {
   private invalidFlowCompletes = 0;
   /** The model was asked whether a part of the scope is left, and has done nothing since. */
   private askedForRest = false;
-  private notFinished: string | undefined;
+  /** What the model said is left of the scope as it ended the exploration, '' for nothing. */
+  private scopeLeft: string | undefined;
   /** The model has ended the exploration, and at most completes the flow it is in. */
   private ending = false;
   /** Why the last answer of the model ended before the model was done with it. It then did not decide to stop. */
@@ -175,7 +177,7 @@ export class Exploration {
         const { toolCall } = turn;
         const input = this.completionInput(flow, toolCall);
         if ('error' in input) {
-          if (this.notFinished !== undefined) return this.result('agent_stopped');
+          if (this.scopeLeft !== undefined) return this.result('agent_stopped');
           if (this.invalidFlowCompletes >= MAX_INVALID_FLOW_COMPLETES) return this.result('no_progress');
           turn = await this.answer(toolCall, `Error: ${input.error}`);
           continue;
@@ -261,7 +263,7 @@ export class Exploration {
       exhausted: stopReason === 'budget_exhausted',
       stopReason,
       sharedAddress: this.shared.found,
-      notFinished: this.notFinished,
+      notFinished: this.scopeLeft || undefined,
       finalPage: this.page,
     };
   }
@@ -538,18 +540,18 @@ export class Exploration {
 
   /** The answer to the ending of a flow in which nothing was done. Said again after the question it asks, such an ending
    * tells what of the scope is left. */
-  private nothingDone({ outcome, summary }: Record<string, unknown>): string {
-    if (this.options.scope === undefined || outcome !== 'not_tested') return NOTHING_DONE;
-    if (this.askedForRest) this.endsWithout(this.redactor.text(summary as string));
+  private nothingDone(input: Record<string, unknown>): string {
+    if (this.options.scope === undefined || input.outcome !== 'not_tested') return NOTHING_DONE;
+    if (this.askedForRest) this.endWithScopeLeft(input);
     this.askedForRest = true;
     return NOTHING_DONE_OF_SCOPE;
   }
 
-  /** Keeps what the model said last of a part of the scope that the exploration ends without. */
-  private endsWithout(said: string): void {
+  /** Keeps what is left of the scope, from the `flowComplete` the exploration ends with. */
+  private endWithScopeLeft(input: Record<string, unknown>): void {
     if (this.options.scope === undefined) return;
-    this.notFinished = said;
-    this.options.logger?.warn(`    Not finished: ${said}`);
+    this.scopeLeft = readScopeLeft(input, this.redactor);
+    if (this.scopeLeft) this.options.logger?.warn(`    Not finished: ${this.scopeLeft}`);
   }
 
   private completionOf(flow: ActiveFlow, { input }: FlowEnding): ReturnType<typeof readCompletion> {
@@ -653,7 +655,7 @@ export class Exploration {
       pageFaultPictures: flow.pictures.ofPageFaults,
     });
     this.flow = undefined;
-    if (saidByAgent && completion.outcome === 'not_tested' && this.stepsRemaining <= 0) this.endsWithout(finalText);
+    if (saidByAgent && completion.outcome === 'not_tested' && this.stepsRemaining <= 0) this.endWithScopeLeft(input);
     if (problem) logger?.warn(`Flow ${this.flows.length}: possible problem — ${problem}`);
     logger?.success(`Flow ${this.flows.length} discovered${title ? `: ${title}` : ''}`);
     logger?.debug('flow.completed', 'Agent completed a flow', {

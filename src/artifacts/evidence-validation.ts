@@ -62,6 +62,7 @@ const toolInput: FieldCheck = (object, key, path, issues) => {
 const FOUND: FieldChecks<FailedCheckFindings> = {
   pageStatus: optionalInteger,
   matched: optionalInteger,
+  said: optionalText,
 };
 
 const NUMBERS_AT_FIRST: FieldChecks<NumbersAtFirst> = {
@@ -116,6 +117,7 @@ const NETWORK_ENTRY: FieldChecks<NetworkEntry> = {
   bodyTooLarge: optionalBoolean,
   simulated: optionalBoolean,
   fromScript: optionalBoolean,
+  foreignPage: optionalBoolean,
   body: optional(jsonValue),
 };
 
@@ -138,6 +140,7 @@ const RUNTIME_ERROR: FieldChecks<RuntimeErrorEntry> = {
   safetyRelated: optionalBoolean,
   lifecycle: optionalBoolean,
   simulated: optionalBoolean,
+  foreignPage: optionalBoolean,
 };
 
 const WEB_SOCKET_FRAME: FieldChecks<WebSocketFrameEntry> = {

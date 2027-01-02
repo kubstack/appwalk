@@ -15,12 +15,22 @@ function built(appwalkPackage?: string) {
     buildPlugin(directory, appwalkPackage);
     const read = (path: string) => readFileSync(join(directory, path), 'utf8');
     const manifest = JSON.parse(read('.claude-plugin/plugin.json')) as Record<string, string>;
+    const portable = JSON.parse(read('plugin.json')) as {
+      name: string;
+      version: string;
+      extensions: { 'com.openai': { interface: Record<'shortDescription' | 'composerIcon' | 'logo', string> } };
+    };
     const [, frontMatter, guide] = /^---\n([\s\S]*?)\n---\n\n([\s\S]*)$/.exec(read('skills/walk/SKILL.md'))!;
     return {
       manifest,
+      portable,
       skill: parse(frontMatter!) as { name: string; description: string },
       guide: guide!,
       hasIcon: existsSync(join(directory, manifest.icon!)),
+      hasPortableIcons: [
+        portable.extensions['com.openai'].interface.composerIcon,
+        portable.extensions['com.openai'].interface.logo,
+      ].every((icon) => existsSync(join(directory, icon))),
     };
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -58,4 +68,12 @@ test('the marketplace of the repository offers the plugin under its own name, fr
   assert.equal(plugin?.name, manifest.name);
   assert.deepEqual(plugin?.source, { source: 'github', repo: 'kubstack/appwalk', ref: 'plugin' });
   assert.ok(hasIcon);
+});
+
+test('ChatGPT finds the same plugin in its own manifest, with an icon', () => {
+  const { manifest, portable, hasPortableIcons } = built();
+  assert.equal(portable.name, manifest.name);
+  assert.equal(portable.version, manifest.version);
+  assert.ok(hasPortableIcons);
+  assert.ok(portable.extensions['com.openai'].interface.shortDescription.length <= 30, 'the limit of its directory');
 });

@@ -211,6 +211,8 @@ export interface ReportFlow {
   pageFaults?: ReportPageFault[];
   /** Set when a test was generated from the flow. */
   test?: ReportFlowTest;
+  /** Why a flow that replay repeated, or one with a confirmed problem, has no test although tests were written. */
+  noTest?: string;
 }
 
 export interface ReportResponseVariantAudit {
@@ -251,9 +253,9 @@ export interface ReportFlowTest {
   code: string;
   /** It is a `test.fixme`: it uses a value that had to be redacted and has to be filled in first. */
   skipped: boolean;
-  /** What it should do as long as the application stays as it is. `unsure`: the flow reports a problem that no check of
-   * the test shows. Appwalk does not run the test. */
-  expected: 'pass' | 'fail' | 'unsure';
+  /** What it should do as long as the application stays as it is: a test of a problem fails until that is fixed. Appwalk
+   * does not run the test. */
+  expected: 'pass' | 'fail';
 }
 
 export interface ReportIssue {
@@ -405,7 +407,8 @@ export interface ExecutionReport {
     reportHtml: string;
     discovery: string;
     evidence: string;
-    testSuite?: string;
+    /** The files with the tests, by what their tests should do (see `ReportFlowTest.expected`). */
+    tests?: Partial<Record<ReportFlowTest['expected'], string>>;
     fixtures?: string;
   };
 }

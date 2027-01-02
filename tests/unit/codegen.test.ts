@@ -13,7 +13,8 @@ import test from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
-import { generateSpec, generateSpecBundle } from '../../src/codegen/spec.js';
+import { generateSpecBundle } from '../../src/codegen/spec.js';
+import { generateSpec, specText } from '../generated-spec.js';
 import { escapeJsString, serializeJsValue, toLocatorExpression } from '../../src/codegen/locator.js';
 import { toPersistedEntry } from '../../src/execution/persisted-entry.js';
 import { skippedTestsNotice, writeGeneratedSuite } from '../../src/execution/generated-suite.js';
@@ -104,12 +105,12 @@ test('only a variant replays captured responses; the discovered flow it derives 
     { url: 'https://example.test' },
   );
 
-  assert.match(bundle.spec, /import \{ installFixtures, loadScenario \} from '\.\/fixtures\.js';/);
+  assert.match(specText(bundle), /import \{ installFixtures, loadScenario \} from '\.\/fixtures\.js';/);
   // The discovered flow runs against the real application; only the variant replays responses.
-  assert.doesNotMatch(bundle.spec, /loadScenario\('flow-001\.base'\)/);
-  assert.equal(bundle.spec.match(/installFixtures\(/g)?.length, 1);
-  assert.match(bundle.spec, /loadScenario\('flow-001-variant-001'\)/);
-  assert.doesNotMatch(bundle.spec, /const fixtures = \[/);
+  assert.doesNotMatch(specText(bundle), /loadScenario\('flow-001\.base'\)/);
+  assert.equal(specText(bundle).match(/installFixtures\(/g)?.length, 1);
+  assert.match(specText(bundle), /loadScenario\('flow-001-variant-001'\)/);
+  assert.doesNotMatch(specText(bundle), /const fixtures = \[/);
   const fixturesHelper = bundle.artifacts.find((artifact) => artifact.relativePath === 'fixtures.ts');
   assert.ok(fixturesHelper);
   assert.match(fixturesHelper.content, /selectFixture\(sequence\.fixtures, \+\+sequence\.requests\)/);
@@ -144,7 +145,7 @@ test('generated credential sidecar is immediately usable and owner-readable only
       '{\n  "accounts": {\n    "default": {\n      "username": "tester",\n      "password": "secret"\n    }\n  }\n}\n',
     );
     assert.equal(statSync(output.credentialsPath).mode & 0o777, 0o600);
-    assert.match(readFileSync(join(directory, 'discovered.spec.ts'), 'utf8'), /loginWithConfiguredCredentials/);
+    assert.match(readFileSync(join(directory, 'working.spec.ts'), 'utf8'), /loginWithConfiguredCredentials/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -164,7 +165,7 @@ test('generated suites copy supplied storage state beside the spec', () => {
     assert.equal(output.storageStatePaths.length, 1);
     const copiedPath = output.storageStatePaths[0]!;
     assert.equal(copiedPath, join(outputDirectory, '.storage-state.default.json'));
-    const spec = readFileSync(join(outputDirectory, 'discovered.spec.ts'), 'utf8');
+    const spec = readFileSync(join(outputDirectory, 'working.spec.ts'), 'utf8');
     assert.match(spec, /test\.describe\('default', \(\) => \{/);
     assert.match(
       spec,
@@ -220,7 +221,7 @@ test('a representative generated suite compiles as TypeScript', () => {
       },
     );
     const sourcePaths = [
-      output.specPath,
+      output.specs[0]!.path,
       join(directory, 'auth.ts'),
       join(directory, 'consent.ts'),
       output.fixtureHelperPath,
@@ -551,7 +552,7 @@ test('every flow starts from the same setup: later flows get no state of their o
     ],
     { url: 'https://example.test', accounts: { default: { username: 'tester', password: 'secret' } } },
   );
-  const spec = bundle.spec;
+  const spec = specText(bundle);
 
   // Both tests log in the same way on the plain ambient page; nothing is preloaded for the second.
   assert.match(spec, /test\('Browse catalog', async \(\{ page \}\) => \{/);
@@ -597,9 +598,9 @@ test('a flow without a device preset still uses the plain ambient page fixture',
 test('every generated suite dismisses a consent banner right after navigating, with no login configured', () => {
   const bundle = generateSpecBundle([{ name: 'Anonymous browse', entries: [] }], { url: 'https://example.test' });
 
-  assert.match(bundle.spec, /import \{ dismissConsentBanner \} from '\.\/consent\.js';/);
+  assert.match(specText(bundle), /import \{ dismissConsentBanner \} from '\.\/consent\.js';/);
   assert.match(
-    bundle.spec,
+    specText(bundle),
     /await page\.goto\('https:\/\/example\.test'\);\s*\n\s*await requests\.settled\(page\);\s*\n\s*await dismissConsentBanner\(page\);/,
   );
   const consentHelper = bundle.artifacts.find((artifact) => artifact.relativePath === 'consent.ts');
@@ -753,15 +754,15 @@ test('an uploadFile step is generated against a copy of the file beside the spec
       uploadInputs: new UploadInputPolicy(uploads),
     });
 
-    assert.match(bundle.spec, /setInputFiles\(\[suiteFile\('uploads', 'images\/avatar\.png'\)\]\)/);
-    assert.match(bundle.spec, /import \{ suiteFile \} from '\.\/suite-file\.js';/);
+    assert.match(specText(bundle), /setInputFiles\(\[suiteFile\('uploads', 'images\/avatar\.png'\)\]\)/);
+    assert.match(specText(bundle), /import \{ suiteFile \} from '\.\/suite-file\.js';/);
     assert.ok(bundle.artifacts.some((artifact) => artifact.relativePath === 'suite-file.ts'));
     assert.deepEqual(
       bundle.fileCopies.map((copy) => copy.relativePath),
       ['uploads/images/avatar.png'],
     );
     assert.equal(bundle.fileCopies[0]!.sourcePath, realpathSync(join(uploads, 'images', 'avatar.png')));
-    assert.doesNotMatch(bundle.spec, /agent-inputs/);
+    assert.doesNotMatch(specText(bundle), /agent-inputs/);
   });
 });
 
@@ -776,7 +777,7 @@ test('only successful uploads are copied, once, and a suite without uploads has 
 
     const plain = generateSpecBundle([{ name: 'Plain', entries: [] }], { url: 'https://example.test', uploadInputs });
     assert.deepEqual(plain.fileCopies, []);
-    assert.doesNotMatch(plain.spec, /suiteFile/);
+    assert.doesNotMatch(specText(plain), /suiteFile/);
     assert.ok(!plain.artifacts.some((artifact) => artifact.relativePath === 'suite-file.ts'));
   });
 });
@@ -842,7 +843,7 @@ test('writeGeneratedSuite copies the uploaded files and the suite with uploads c
       });
 
       assert.equal(readFileSync(join(directory, 'uploads', 'images', 'avatar.png'), 'utf8'), 'png-bytes');
-      const program = ts.createProgram([output.specPath, join(directory, 'consent.ts')], {
+      const program = ts.createProgram([output.specs[0]!.path, join(directory, 'consent.ts')], {
         target: ts.ScriptTarget.ES2023,
         module: ts.ModuleKind.NodeNext,
         moduleResolution: ts.ModuleResolutionKind.NodeNext,
@@ -880,7 +881,7 @@ test('a stored session wins over credentials: the suite neither calls nor ships 
     url: 'https://example.test',
     accounts: { default: { username: 'tester', password: 'secret' } },
   });
-  assert.match(credentialsOnly.spec, login);
+  assert.match(specText(credentialsOnly), login);
   assert.deepEqual(credentialsOnly.artifacts.map((artifact) => artifact.relativePath).sort(), [
     '.secrets.json',
     'auth.ts',
@@ -893,14 +894,14 @@ test('a stored session wins over credentials: the suite neither calls nor ships 
     url: 'https://example.test',
     accounts: { default: { storageStatePath: './session.json' } },
   });
-  assert.doesNotMatch(sessionOnly.spec, login);
+  assert.doesNotMatch(specText(sessionOnly), login);
 
   const both = generateSpecBundle(flows, {
     url: 'https://example.test',
     accounts: { default: { username: 'tester', password: 'secret', storageStatePath: './session.json' } },
   });
-  assert.doesNotMatch(both.spec, login, 'the call must not survive without its import');
-  assert.match(both.spec, /test\.use\(\{ storageState: '\.\/session\.json' \}\);/);
+  assert.doesNotMatch(specText(both), login, 'the call must not survive without its import');
+  assert.match(specText(both), /test\.use\(\{ storageState: '\.\/session\.json' \}\);/);
   assert.deepEqual(
     both.artifacts.map((artifact) => artifact.relativePath),
     ['consent.ts', 'requests.ts'],
@@ -922,7 +923,7 @@ test('a suite generated from both a session and credentials compiles and carries
     assert.equal(existsSync(join(directory, 'auth.ts')), false);
     assert.equal(existsSync(join(directory, '.secrets.json')), false);
     assert.equal(output.credentialsPath, undefined);
-    const program = ts.createProgram([output.specPath, join(directory, 'consent.ts')], {
+    const program = ts.createProgram([output.specs[0]!.path, join(directory, 'consent.ts')], {
       target: ts.ScriptTarget.ES2023,
       module: ts.ModuleKind.NodeNext,
       moduleResolution: ts.ModuleResolutionKind.NodeNext,
@@ -1074,10 +1075,10 @@ test('a page is left at once after another one opened, and only once it has sett
 test('a step that used the login account is generated as a reference to it, not as its value', () => {
   const bundle = generateSpecBundle([accountFlow()], { url: 'https://example.test', accounts: { default: ACCOUNT } });
 
-  assert.match(bundle.spec, /\.fill\(credentials\('default'\)\.username\);/);
-  assert.match(bundle.spec, /toContainText\('Note: ' \+ credentials\('default'\)\.username\);/);
-  assert.match(bundle.spec, /import \{ credentials, loginWithConfiguredCredentials \} from '\.\/auth\.js';/);
-  assert.doesNotMatch(bundle.spec, /\{\{credential|qa\.tester|s3cretpass/);
+  assert.match(specText(bundle), /\.fill\(credentials\('default'\)\.username\);/);
+  assert.match(specText(bundle), /toContainText\('Note: ' \+ credentials\('default'\)\.username\);/);
+  assert.match(specText(bundle), /import \{ credentials, loginWithConfiguredCredentials \} from '\.\/auth\.js';/);
+  assert.doesNotMatch(specText(bundle), /\{\{credential|qa\.tester|s3cretpass/);
   assert.deepEqual(bundle.artifacts.map((artifact) => artifact.relativePath).sort(), [
     '.secrets.json',
     'auth.ts',
@@ -1094,8 +1095,12 @@ test('the credentials file is shipped for references even when the suite does no
     accounts: { default: { ...ACCOUNT, storageStatePath: './session.json' } },
   });
 
-  assert.match(bundle.spec, /import \{ credentials \} from '\.\/auth\.js';/);
-  assert.doesNotMatch(bundle.spec, /loginWithConfiguredCredentials/, 'the session is used, so there is no login call');
+  assert.match(specText(bundle), /import \{ credentials \} from '\.\/auth\.js';/);
+  assert.doesNotMatch(
+    specText(bundle),
+    /loginWithConfiguredCredentials/,
+    'the session is used, so there is no login call',
+  );
   assert.ok(bundle.artifacts.some((artifact) => artifact.relativePath === '.secrets.json'));
   assert.ok(bundle.artifacts.some((artifact) => artifact.relativePath === 'auth.ts'));
 });
@@ -1146,10 +1151,12 @@ test('a URL check against the account is generated as a string check, not as a r
   );
 
   assert.match(
-    bundle.spec,
+    specText(bundle),
     /await expect\.poll\(\(\) => page\.url\(\)\)\.toContain\('\/users\/' \+ credentials\('default'\)\.username\);/,
   );
-  const referenceLine = bundle.spec.split('\n').find((line) => line.includes("credentials('default')"))!;
+  const referenceLine = specText(bundle)
+    .split('\n')
+    .find((line) => line.includes("credentials('default')"))!;
   assert.doesNotMatch(
     referenceLine,
     /RegExp/,
@@ -1175,9 +1182,9 @@ test('a flow that used a value Appwalk had to redact is kept as a skipped test w
     { url: 'https://example.test' },
   );
 
-  assert.match(bundle.spec, /test\.fixme\('Sign up', async/);
-  assert.match(bundle.spec, /test\('Browse', async/);
-  assert.match(bundle.spec, /Appwalk could not keep a value this flow used/);
+  assert.match(specText(bundle), /test\.fixme\('Sign up', async/);
+  assert.match(specText(bundle), /test\('Browse', async/);
+  assert.match(specText(bundle), /Appwalk could not keep a value this flow used/);
   assert.deepEqual(bundle.fixmeTests, ['Sign up']);
 });
 
@@ -1193,7 +1200,7 @@ test('a flow that opened an address whose secret was redacted is kept as a skipp
     url: 'https://example.test',
   });
 
-  assert.match(bundle.spec, /test\.fixme\('Reset', async/);
+  assert.match(specText(bundle), /test\.fixme\('Reset', async/);
   assert.deepEqual(bundle.fixmeTests, ['Reset']);
 });
 
@@ -1214,15 +1221,18 @@ test('a suite with references and a skipped flow compiles as TypeScript', () => 
       ],
       { url: 'https://example.test', accounts: { default: ACCOUNT } },
     );
-    const program = ts.createProgram([output.specPath, join(directory, 'auth.ts'), join(directory, 'consent.ts')], {
-      target: ts.ScriptTarget.ES2023,
-      module: ts.ModuleKind.NodeNext,
-      moduleResolution: ts.ModuleResolutionKind.NodeNext,
-      strict: true,
-      noEmit: true,
-      skipLibCheck: true,
-      types: ['node'],
-    });
+    const program = ts.createProgram(
+      [output.specs[0]!.path, join(directory, 'auth.ts'), join(directory, 'consent.ts')],
+      {
+        target: ts.ScriptTarget.ES2023,
+        module: ts.ModuleKind.NodeNext,
+        moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: ['node'],
+      },
+    );
     const errors = ts
       .getPreEmitDiagnostics(program)
       .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
@@ -1266,7 +1276,7 @@ test('a discovered flow with captured responses and no variant runs against the 
     ],
     { url: 'https://example.test' },
   );
-  assert.doesNotMatch(bundle.spec, /installFixtures|loadScenario|fixtures\.js/);
+  assert.doesNotMatch(specText(bundle), /installFixtures|loadScenario|fixtures\.js/);
   assert.deepEqual(
     bundle.artifacts.map((artifact) => artifact.relativePath).filter((path) => path.startsWith('fixtures')),
     [],
@@ -1395,7 +1405,6 @@ test('a check that did not hold is written into the test only when the flow repo
 
   assert.match(specOf(true), /the test fails until the problem is fixed\.\n\s+await expect\(.+\)\.toHaveCount\(1\);/);
   assert.doesNotMatch(specOf(false), /toHaveCount/);
-  assert.doesNotMatch(specOf(true), /no check failed/);
 
   // The missing links were checked as hidden, which holds for as long as the problem is there.
   const held = {
@@ -1405,7 +1414,7 @@ test('a check that did not hold is written into the test only when the flow repo
   const passing = generateSpec([{ name: 'Menu', entries: [held as EvidenceEntry], reportsProblem: true }], {
     url: 'https://example.test',
   });
-  assert.match(passing, /no check failed: [^\n]*does not catch the problem\.\ntest\(/);
+  assert.equal(passing, '', 'a test of it would pass with the problem there');
 });
 
 test('a failed check that does not show the problem stays out of the test', () => {
@@ -1420,8 +1429,7 @@ test('a failed check that does not show the problem stays out of the test', () =
 
   assert.doesNotMatch(specOf([3]), /mistaken/);
   assert.match(specOf([3]), /found[^]*until the problem is fixed[^]*wrong\S*total/);
-  assert.doesNotMatch(specOf([]), /mistaken|wrong\S*total/);
-  assert.match(specOf([]), /no check failed/);
+  assert.equal(specOf([]), '', 'no check shows the problem, so there is no test');
   assert.match(specOf(), /mistaken[^]*wrong\S*total/, 'nobody said which one it is');
 });
 
@@ -1451,6 +1459,7 @@ test('a text that looks like a reference to the login is typed as the text it is
         timestamp: '2026-01-01T00:00:00.000Z',
         toolCall: { name: 'fill', input: { locator: '#note', value } },
         result: { url: 'https://app.test/', snapshot: '- heading "{{credential:password}}" [level=1]' },
+        network: [],
       } as unknown as EvidenceEntry,
       new Redactor(['marta']),
       { username: 'marta', password: 'secret-1' },

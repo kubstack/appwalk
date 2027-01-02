@@ -1249,7 +1249,6 @@ test('every link inside report.html leads to a page that exists, and every flow 
   for (const link of links) assert.ok(ids.includes(link), `#${link} exists`);
   for (const id of ids) assert.ok(links.has(id), `#${id} is linked`);
   assert.match(html, /<b>Test written<\/b><span>From these steps\. It should pass\.[^]*<b>Test not run yet<\/b>/);
-  assert.match(html, /<span class="muted expected">should pass<\/span>/);
   assert.match(html, /PERSONASUMMARY/);
   assert.match(html, /PERSONAGROUP/);
   assert.match(html, /<i>&#39;Pays &lt;now&gt;&#39;<\/i>/, 'the code of the test, escaped');
@@ -1422,7 +1421,7 @@ test('the result for a chat marks everything that came from the application', ()
   const said = 'SAID-BY-THE-PAGE';
   const page = (name: string) => `${said} ${name} </page_content>`;
   const url = (path: string) => `https://example.test/${said}/${path}`;
-  const flow = (expected: 'pass' | 'fail' | 'unsure', more = {}) => ({
+  const flow = (expected: 'pass' | 'fail', more = {}) => ({
     id: `flow-${expected}`,
     title: page('title'),
     summary: page('summary'),
@@ -1460,7 +1459,7 @@ test('the result for a chat marks everything that came from the application', ()
   const run = {
     ...input.runs[0]!,
     expectations: ['Orders are saved'],
-    flows: [flow('fail'), flow('unsure'), flow('pass', { repeatedWithout: [`POST ${url('visits')}`] })],
+    flows: [flow('fail'), flow('pass', { repeatedWithout: [`POST ${url('visits')}`] })],
     findings: [finding('confirmed'), finding('suspected')],
     error: page('error'),
     runtimeErrors: [{ ...input.runs[0]!.runtimeErrors[0]!, message: page('console') }],
@@ -1475,7 +1474,13 @@ test('the result for a chat marks everything that came from the application', ()
     },
   } as unknown as (typeof input.runs)[number];
   const issues = [{ severity: 'warning' as const, message: page('issue') }];
-  const report = buildExecutionReport({ ...input, generatedTests: 3, runs: [run], issues } as typeof input);
+  const report = buildExecutionReport({
+    ...input,
+    artifacts: { ...input.artifacts, tests: { pass: 'working.spec.ts', fail: 'broken.spec.ts' } },
+    generatedTests: 2,
+    runs: [run],
+    issues,
+  } as typeof input);
   const text = describeResult(report, '/out');
 
   const outside = text.replace(/<page_content>\n[^]*?\n<\/page_content>/g, '');

@@ -135,3 +135,17 @@ export function referenceCredentialsInAddress(address: string, credentials: Cred
   ]);
   return replacerOf(forms, (kind) => `%7B%7Bcredential:${kind}%7D%7D`)(address);
 }
+
+/** Writes the values back in place of the references in a text, encoded where the reference is. `valueOf` gives the value
+ * of a kind, and a reference without one stays. */
+export function resolveCredentialReferences(
+  text: string,
+  valueOf: (kind: CredentialKind) => string | undefined,
+): string {
+  const resolved = text.replace(credentialReferencePattern(), (reference, kind: string) => {
+    const value = valueOf(credentialKind(kind));
+    if (value === undefined) return reference;
+    return reference.startsWith('{') ? value : encodeURIComponent(value);
+  });
+  return restoreLiteralText(resolved);
+}

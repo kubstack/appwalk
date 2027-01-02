@@ -93,7 +93,7 @@ test('a flow that cannot be generated leaves a report with the others generated 
     const result = generateTestSuite(batch, { ...batch.args, output: directory });
     const report = writeExecutionReport(batch, 'run', execution, result.generation);
 
-    assert.equal(result.generatedFlows, 2);
+    assert.equal(result.suite?.tests.length, 2);
     assert.equal(report.summary.generatedTests, 2);
     assert.deepEqual(
       report.runs.map((run) => run.generatedTests),
@@ -105,7 +105,50 @@ test('a flow that cannot be generated leaves a report with the others generated 
     assert.equal(report.issues[0]!.severity, 'warning');
     assert.equal(report.exitCode, 3);
     assert.equal(JSON.parse(readFileSync(join(directory, 'report.json'), 'utf8')).summary.generatedTests, 2);
-    assert.ok(report.artifacts.testSuite);
+    assert.deepEqual(report.artifacts.tests, { pass: 'working.spec.ts' });
+  });
+});
+
+test('what works and what is a problem go to files of their own, and a problem no check shows gets no test', () => {
+  const input = { expectationIndex: 1, assertion: 'visible' as const, locator: 'role=navigation' };
+  const withCheck = (name: string, sourceFlowIndex: number, status: 'met' | 'violated'): ConfirmedFlow => ({
+    ...flow(name, 'click'),
+    entries: [
+      {
+        ...entry('verifyExpectation', input),
+        result: { url: 'https://example.test/', snapshot: '', expectation: { ...input, status, detail: '' } },
+      },
+    ],
+    sourceFlowIndex,
+    reportsProblem: true,
+  });
+  const works = { ...flow('Buy', 'click'), sourceFlowIndex: 0 };
+  const flows = [works, withCheck('No menu', 1, 'violated'), withCheck('Odd total', 2, 'met')];
+  withBatch([flows], (batch, directory) => {
+    batch.runs[0]!.discovery = {
+      stopReason: 'completed',
+      flows: flows.map(({ name }) => ({ finalText: name, title: name, verified: true, outcome: 'problem' })),
+    } as unknown as ExplorationRun['discovery'];
+    batch.runs[0]!.replayConfirmedIds = [1, 2, 3];
+    batch.runs[0]!.findings = [{ flowIndex: 2, status: 'suspected', summary: 'The total is odd.' }];
+    const { generation } = generateTestSuite(batch, { ...batch.args, output: directory });
+    const report = writeExecutionReport(batch, 'run', execution, generation);
+
+    assert.deepEqual(report.artifacts.tests, { pass: 'working.spec.ts', fail: 'broken.spec.ts' });
+    const titlesIn = (file: string) =>
+      [...readFileSync(join(directory, file), 'utf8').matchAll(/^test\('([^']+)'/gm)].map(([, title]) => title);
+    assert.deepEqual(titlesIn('working.spec.ts'), ['Buy']);
+    assert.deepEqual(titlesIn('broken.spec.ts'), ['No menu']);
+    assert.equal(report.summary.generatedTests, 2);
+    assert.equal(report.issues.length, 0, 'a problem without a test is no fault of the run');
+    const [buy, , odd] = report.runs[0]!.flows;
+    assert.equal(buy!.noTest, undefined);
+    assert.equal(odd!.test, undefined);
+    assert.match(odd!.noTest!, /None of its checks fails/);
+
+    const html = readFileSync(join(directory, 'report.html'), 'utf8');
+    assert.match(html, /What works \(1\)[^]*playwright test working\.spec\.ts[^]*Problems \(1\)[^]*broken\.spec\.ts/);
+    assert.match(html, /<b>No test<\/b><span>None of its checks fails/);
   });
 });
 
@@ -137,7 +180,7 @@ test('when nothing can be generated the report is still written and fails the ex
       assert.equal(result.suite, undefined);
       assert.equal(report.summary.generatedTests, 0);
       assert.equal(report.runs[0]!.generatedTests, 0);
-      assert.equal(report.artifacts.testSuite, undefined);
+      assert.equal(report.artifacts.tests, undefined);
       assert.equal(report.issues[0]?.severity, 'error');
       assert.match(report.issues[0]!.message, /No tests were generated/);
       assert.equal(report.exitCode, 2);
