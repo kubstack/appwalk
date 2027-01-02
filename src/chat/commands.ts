@@ -35,7 +35,7 @@ const WALK_IS_GONE =
 export async function runChatCommand([command, ...rest]: string[]): Promise<number> {
   if (command === WALK_COMMAND) {
     const files = findWalk(rest[0]);
-    // Only this command needs the browser. The others stay quick to start without it.
+    // Only this command keeps a browser. Those during the walk stay quick to start without its library.
     const { runWalkProcess } = await import('./walk-process.js');
     await runWalkProcess(readSetup(files), files);
     return EXIT_CODES.success;
@@ -123,8 +123,9 @@ async function jsonFrom(argument = '{}'): Promise<Record<string, unknown>> {
 
 /** Prepares a new walk, or changes the setup of one that was prepared before. */
 async function prepare(settings: Record<string, unknown>, prepared?: WalkFiles): Promise<Answer> {
-  // Comes first: with a site that is not allowed, whatever else is missing does not matter yet.
+  // These come first: without the site or a browser, whatever else is missing does not matter yet.
   if (typeof settings.url === 'string' && URL.canParse(settings.url)) await assertSiteAllowed(settings.url);
+  await assertBrowserAvailable();
   const files = prepared ?? newWalk();
   const setup = describeSetup(planWalk(settings, files.session), settings);
   removeOldWalks(({ mailbox }) => isWalkRunning(mailbox));
@@ -135,6 +136,12 @@ async function prepare(settings: Record<string, unknown>, prepared?: WalkFiles):
   };
 }
 
+/** Loads the browser library, which the commands during a walk do without. */
+async function assertBrowserAvailable(): Promise<void> {
+  const browser = await import('./browser.js');
+  await browser.assertBrowserAvailable();
+}
+
 /** Repeats what an earlier walk had confirmed. There is nothing to decide in it, so it starts at once. */
 async function check(folder: string | undefined, settings: Record<string, unknown>): Promise<Answer> {
   if (!folder) throw new Error('Name the folder of the earlier walk, the one with its report.html.');
@@ -143,6 +150,7 @@ async function check(folder: string | undefined, settings: Record<string, unknow
   const { readStoredWalk } = await import('../execution/stored-walk.js');
   const { url } = planCheck(settings, readStoredWalk(checks).manifest.url);
   await assertSiteAllowed(url);
+  await assertBrowserAvailable();
   removeOldWalks(({ mailbox }) => isWalkRunning(mailbox));
   const files = newWalk();
   saveSetup(files, { ...settings, checks });
